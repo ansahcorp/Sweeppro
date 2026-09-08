@@ -6,7 +6,7 @@
 //   - LiveTransactionFeed — most recent sweeps with status dots
 // Data comes from GET /api/fund-flow/today (features.ts), not hardcoded.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Building2, Landmark, Wallet } from 'lucide-react';
 import type { TodayFundFlow } from '@sweeppro/shared';
 import { fmtMoney } from './ui';
@@ -70,9 +70,47 @@ interface SankeyProps {
   embedded?: boolean;
 }
 
+const SVG_W = 400; // viewBox width — Y values are measured px, X is normalized
+
 export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolume, embedded }: SankeyProps) {
   const [active, setActive] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+
+  // Measured card centers drive the ribbon endpoints. The reference hardcodes
+  // evenly-spaced rows in the SVG, but the cards are laid out with flex
+  // centering — with few nodes the two don't line up and ribbons detach from
+  // the cards. Measuring the DOM keeps ribbons glued to cards at any count.
+  const leftRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
+  const [rows, setRows] = useState<{ [k: string]: number }>({});
+  const [height, setHeight] = useState(384); // h-96
+
+  useEffect(() => {
+    const measure = () => {
+      const read = (el: HTMLElement | null) => {
+        if (!el) return {} as { [k: string]: number };
+        const box = el.getBoundingClientRect();
+        setHeight(Math.round(box.height));
+        const out: { [k: string]: number } = {};
+        for (const child of Array.from(el.children)) {
+          const name = child.getAttribute('data-node');
+          if (!name) continue;
+          const r = child.getBoundingClientRect();
+          out[name] = r.top - box.top + r.height / 2;
+        }
+        return out;
+      };
+      const l = read(leftRef.current);
+      const r = read(rightRef.current);
+      setRows({ ...l, ...r });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (leftRef.current) ro.observe(leftRef.current);
+    if (rightRef.current) ro.observe(rightRef.current);
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, [flows, targetAccounts]);
 
   // Re-key animated particles periodically, like the reference's 3s interval.
   useEffect(() => {
@@ -80,24 +118,28 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
     return () => clearInterval(t);
   }, []);
 
-  // Left nodes: distinct sources; right nodes: distinct targets. The reference
-  // stacks source cards evenly and routes each ribbon to targetIndex — we keep
-  // the same geometry but compute rows from data.
+  // Left nodes: distinct sources; right nodes: distinct targets.
   const sources = useMemo(() => {
     const map = new Map<string, number>();
     for (const f of flows) map.set(f.source, (map.get(f.source) ?? 0) + f.amount);
-    return [...map.entries()].sort((a, b) => b[1] - a[1]).map(([name, amount], i) => ({ name, amount, y: 50 + i * 60 }));
+    return [...map.entries()].sort((a, b) => b[1] - a[1]).map(([name, amount]) => ({ name, amount }));
   }, [flows]);
 
   const targets = useMemo(() => {
     const map = new Map<string, number>();
     for (const f of flows) map.set(f.target, (map.get(f.target) ?? 0) + f.amount);
-    return [...map.entries()].sort((a, b) => b[1] - a[1]).map(([name, amount], i) => ({ name, amount, y: 50 + i * 60 }));
+    return [...map.entries()].sort((a, b) => b[1] - a[1]).map(([name, amount]) => ({ name, amount }));
   }, [flows]);
 
-  const targetIndex = useMemo(() => new Map(targets.map((t, i) => [t.name, i])), [targets]);
   const maxAmount = Math.max(...flows.map(f => f.amount), 1);
-  const strokeWidth = (amount: number) => Math.max(8, (amount / maxAmount) * 60) / 8;
+  const strokeWidth = (amount: number) => Math.max(2.5, (amount / maxAmount) * 10);
+
+  const pathFor = (source: string, target: string) => {
+    const v = rows[source] ?? height / 2;
+    const k = rows[target] ?? height / 2;
+    const midX = SVG_W / 2;
+    return `M 0 ${v} C ${midX * 0.5} ${v}, ${midX * 0.5} ${k}, ${SVG_W} ${k}`;
+  };
 
   if (!flows.length) {
     return (
@@ -123,10 +165,10 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
       </div>
 
       <div className="relative h-96 overflow-hidden">
-        {/* left: source bank cards */}
-        <div className="absolute left-0 top-0 flex h-full w-44 flex-col justify-center gap-4 sm:w-48">
+        {/* left: source bank cards (data-node drives ribbon anchoring) */}
+        <div ref={leftRef} className="absolute left-0 top-0 flex h-full w-44 flex-col justify-center gap-4 sm:w-48">
           {sources.map(s => (
-            <div key={s.name} onMouseEnter={() => setActive(s.name)} onMouseLeave={() => setActive(null)}
+            <div key={s.name} data-node={s.name} onMouseEnter={() => setActive(s.name)} onMouseLeave={() => setActive(null)}
               className={`cursor-pointer rounded-lg border border-border bg-raised p-4 transition ${active === s.name ? 'border-accent/50 bg-accent/10' : ''}`}>
               <div className="flex items-center gap-3">
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-accent">
@@ -141,13 +183,11 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
           ))}
         </div>
 
-        {/* center: animated ribbons */}
-        <div className="absolute inset-y-0 left-44 right-44 flex items-center sm:left-48 sm:right-48">
-          <svg viewBox="0 0 400 300" preserveAspectRatio="none" className="h-full w-full">
+        {/* center: animated ribbons — endpoints track the measured card centers */}
+        <div className="pointer-events-none absolute inset-y-0 left-44 right-44 sm:left-48 sm:right-48">
+          <svg viewBox={`0 0 ${SVG_W} ${height}`} preserveAspectRatio="none" className="h-full w-full">
             {flows.map(f => {
-              const v = sources.find(s => s.name === f.source)?.y ?? 50;
-              const k = 50 + (targetIndex.get(f.target) ?? 0) * 60;
-              const d = `M 0 ${v} Q 200 ${v} 200 ${(v + k) / 2} Q 200 ${k} 400 ${k}`;
+              const d = pathFor(f.source, f.target);
               const isActive = active === f.source || active === f.target;
               const dim = active != null && !isActive;
               return (
@@ -160,7 +200,8 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
                   <circle r="3" fill="rgb(var(--c-accent))" opacity={dim ? 0.2 : 0.85}>
                     <animateMotion dur="3s" repeatCount="indefinite" path={d} />
                   </circle>
-                  <text x="200" y={(v + k) / 2 - 10} textAnchor="middle" fontSize="11"
+                  <text x={SVG_W / 2} y={((rows[f.source] ?? height / 2) + (rows[f.target] ?? height / 2)) / 2 - 10}
+                    textAnchor="middle" fontSize="11"
                     className="fill-text font-medium" opacity={isActive ? 1 : 0}
                     style={{ pointerEvents: 'none' }}>
                     {usd(f.amount)}
@@ -172,11 +213,11 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
         </div>
 
         {/* right: target account cards */}
-        <div className="absolute right-0 top-0 flex h-full w-44 flex-col justify-center gap-4 sm:w-48">
+        <div ref={rightRef} className="absolute right-0 top-0 flex h-full w-44 flex-col justify-center gap-4 sm:w-48">
           {targets.map(t => {
             const acct = targetAccounts.find(a => a.name === t.name);
             return (
-              <div key={t.name} onMouseEnter={() => setActive(t.name)} onMouseLeave={() => setActive(null)}
+              <div key={t.name} data-node={t.name} onMouseEnter={() => setActive(t.name)} onMouseLeave={() => setActive(null)}
                 className={`cursor-pointer rounded-lg border border-border bg-raised p-4 transition ${active === t.name ? 'border-emerald-500/50 bg-emerald-500/10' : ''}`}>
                 <div className="flex items-center gap-3">
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500">

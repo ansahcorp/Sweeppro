@@ -92,10 +92,12 @@ const FX_MID: Record<string, number> = {
 const FX_SPREAD_PCT = 0.45; // disclosed 45 bps retail spread
 const FX_QUOTE_TTL_MS = 5 * 60_000;
 
-function fxMid(from: string, to: string): number {
+/** Rate converting `from` → `to`. FX_MID[ccy] is the USD value of one unit,
+ *  so e.g. fxMid('NGN','USD') = (1/1532)/1 ≈ 0.000653. */
+export function fxMid(from: string, to: string): number {
   const f = FX_MID[from] ?? 1;
   const t = FX_MID[to] ?? 1;
-  return t / f;
+  return f / t;
 }
 
 function drift(mid: number): number {
@@ -1081,7 +1083,8 @@ featureRouter.get('/api/fund-flow/today', authOf, async (req: Aug, res: Response
     // Flows for the Sankey: banks (source) → portfolios (target). Successful
     // sweeps today win; fall back to the busiest recent day so the diagram is
     // never empty on a fresh account.
-    let flows = todaySweeps.filter(s => (SWEEP_OK as readonly string[]).includes(s.status));
+    const okStatus = (s: { status: string }) => (SWEEP_OK as readonly string[]).includes(s.status);
+    let flows = todaySweeps.filter(okStatus);
     if (!flows.length) {
       const anySweeps = await prisma.sweepTransaction.findMany({
         where: { userId, status: { in: [...SWEEP_OK] } },
@@ -1101,12 +1104,15 @@ featureRouter.get('/api/fund-flow/today', authOf, async (req: Aug, res: Response
     const accounts = flows.length
       ? await prisma.bankAccount.findMany({ where: { userId, id: { in: [...new Set(flows.map(s => s.accountId))] } } })
       : [];
+    /** Sweep amount normalized to USD via the source account's currency. */
+    const usdOf = (s: { accountId: string; amount: unknown }) =>
+      num(s.amount) * fxMid(accounts.find(a => a.id === s.accountId)?.currency ?? 'USD', 'USD');
     const portfolios = flows.length
       ? await prisma.portfolio.findMany({ where: { id: { in: [...new Set(flows.map(s => s.portfolioId))] } } })
       : [];
 
-    // Aggregate ribbons: source label → target label. Mirrors the reference's
-    // bank → sweep-target shape.
+    // Aggregate ribbons: source label → target label, normalized to USD so
+    // multi-currency sweeps (e.g. an NGN weekly sweep) render on one scale.
     const merged = new Map<string, number>();
     let totalVolume = 0;
     for (const s of flows) {
@@ -1114,8 +1120,9 @@ featureRouter.get('/api/fund-flow/today', authOf, async (req: Aug, res: Response
       const port = portfolios.find(p => p.id === s.portfolioId);
       const src = acc ? `${acc.institutionName || acc.bank} ••${acc.mask ?? '0000'}` : 'Unlinked account';
       const dst = port?.name ?? 'Treasury pool';
-      merged.set(`${src}→${dst}`, (merged.get(`${src}→${dst}`) ?? 0) + num(s.amount));
-      totalVolume += num(s.amount);
+      const usdAmount = num(s.amount) * fxMid(acc?.currency ?? 'USD', 'USD');
+      merged.set(`${src}→${dst}`, (merged.get(`${src}→${dst}`) ?? 0) + usdAmount);
+      totalVolume += usdAmount;
     }
     const ribbons = [...merged.entries()]
       .map(([k, amount]) => { const [source, target] = k.split('→'); return { source, target, amount }; })
@@ -1148,10 +1155,10 @@ featureRouter.get('/api/fund-flow/today', authOf, async (req: Aug, res: Response
 
     const body = {
       kpis: {
-        totalSwept: todaySweeps.filter(s => s.status !== 'failed').reduce((a, s) => a + num(s.amount), 0),
+        totalSwept: todaySweeps.filter(okStatus).reduce((a, s) => a + usdOf(s), 0),
         sweptSparkline: todaySeries,
         sweptChangePct: pctChange(todaySeries),
-        interestEarnings: weekSweeps.reduce((a, s) => a + num(s.interestAmount), 0),
+        interestEarnings: weekSweeps.reduce((a, s) => a + num(s.interestAmount) * fxMid(accounts.find(a2 => a2.id === s.accountId)?.currency ?? 'USD', 'USD'), 0),
         earningsSparkline: weekSeries.map(p => p.value),
         earningsChangePct: pctChange(weekSeries.map(p => p.value)),
         activeRules: rules.filter(r => r.active).length,
@@ -1171,8 +1178,8 @@ featureRouter.get('/api/fund-flow/today', authOf, async (req: Aug, res: Response
         const port = portfolios.find(p => p.id === s.portfolioId);
         return {
           id: s.id,
-          description: `${port?.name ?? 'Sweep'} — ${acc ? (acc.institutionName || acc.bank) : 'Account'}`,
-          amount: Math.round(num(s.amount)),
+          description: `${port?.name ?? 'Sweep'} — ${acc ? (acc.institutionName || acc.bank) : 'Account'}${acc && acc.currency !== 'USD' ? ` (${acc.currency})` : ''}`,
+          amount: Math.round(num(s.amount) * fxMid(acc?.currency ?? 'USD', 'USD')),
           status: s.status as 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed',
           at: new Date(s.sweptOutAt).toISOString(),
         };

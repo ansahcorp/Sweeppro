@@ -82,7 +82,7 @@ function plain<T>(obj: T): any {
 import * as Sentry from '@sentry/node';
 import PDFDocument from 'pdfkit';
 import { createInquiry, handlePersonaWebhook } from './persona.js';
-import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash } from './features.js';
+import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid } from './features.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -2058,27 +2058,53 @@ app.post('/api/ai/scenario', auth, async (req: Request, res) => {
     prisma.bankAccount.findMany({ where: { userId: req.userId! } }),
     prisma.portfolio.findMany({ where: { id: { in: allocation.map(a => a.portfolioId) } } }),
   ]);
-  const totalBalance = rawAccounts.reduce((s, a) => s + parseFloat(a.balance.toString()), 0);
-  const dailyExcess  = Math.max(0, totalBalance - threshold);
-  const freq         = Math.min(7, Math.max(1, frequencyPerWeek));
-  const sweepDays    = Math.round((freq / 7) * 365);
+  // Normalize every account to USD first — summing raw balances across
+  // currencies (e.g. a 96.4M NGN account) inflated "excess cash" by the FX
+  // rate and produced absurd projections.
+  const toUsd = (bal: string | number, ccy: string) =>
+    (typeof bal === 'number' ? bal : parseFloat(bal || '0')) * fxMid(ccy || 'USD', 'USD');
+  const totalBalanceUsd = rawAccounts.reduce((s, a) => s + toUsd(String(a.balance), a.currency), 0);
 
-  let blendedApy = 0, blendedRisk = 0, blendedLiq = 0;
+  // Sweeping model (overnight/short-duration): money above the threshold is
+  // what can ever be deployed — sweeps reuse the same cash, returning it to
+  // the bank between runs. Utilization = share of days cash is deployed,
+  // driven by sweep frequency and the portfolios' average duration.
+  const freq = Math.min(7, Math.max(1, frequencyPerWeek));
+  const deployableUsd = Math.max(0, totalBalanceUsd - threshold);
+
+  let blendedApy = 0, blendedRisk = 0, blendedLiq = 0, blendedDuration = 0;
   for (const a of allocation) {
     const p = rawPortfolios.find(x => x.id === a.portfolioId);
     if (!p) return res.status(400).json({ error: `Unknown portfolio ${a.portfolioId}` });
     const w = a.percent / 100;
-    blendedApy  += parseFloat(p.targetApy.toString()) * w;
+    blendedApy += parseFloat(p.targetApy.toString()) * w;
     blendedRisk += (p.riskScore ?? 3) * w;
-    blendedLiq  += p.liquidityDays * w;
+    blendedLiq += p.liquidityDays * w;
+    blendedDuration += (p.avgDurationDays ?? 1) * w;
   }
 
-  const expectedAnnualInterest = Math.round(dailyExcess * (blendedApy / 365) * sweepDays);
+  // Utilization: freq sweeps/week each holding cash ~duration days →
+  // freq/7 × duration of cash-days per week, capped at 100% (cash can only
+  // be deployed once). Weekday-only schedules cap at 5/7 implicitly via freq.
+  const utilization = Math.min(1, (freq / 7) * Math.min(Math.max(blendedDuration, 1), 7) / 7);
+
+  // Management fees drag the net yield (weighted by allocation).
+  let feeWeight = 0;
+  for (const a of allocation) {
+    const p = rawPortfolios.find(x => x.id === a.portfolioId)!;
+    feeWeight += parseFloat(p.managementFeePct.toString()) * (a.percent / 100);
+  }
+  const netApy = Math.max(0, blendedApy - feeWeight / 100);
+
+  const expectedAnnualInterest = deployableUsd * utilization * netApy;
+
   res.json({
-    expectedAnnualInterest,
-    effectiveApy:  Math.round(blendedApy  * 10000) / 100,
-    liquidityDays: Math.round(blendedLiq  * 10)    / 10,
-    riskScore:     Math.round(blendedRisk * 10)    / 10,
+    expectedAnnualInterest: Math.round(expectedAnnualInterest),
+    effectiveApy: Math.round(netApy * 10000) / 100,
+    liquidityDays: Math.round(blendedLiq * 10) / 10,
+    riskScore: Math.round(blendedRisk * 10) / 10,
+    deployableUsd: Math.round(deployableUsd),
+    utilizationPct: Math.round(utilization * 1000) / 10,
   });
 });
 

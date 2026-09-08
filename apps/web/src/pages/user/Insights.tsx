@@ -404,7 +404,9 @@ export default function Insights() {
               <div className="space-y-3">
                 {[
                   ['Expected annual interest', fmtMoney(scenario.data.expectedAnnualInterest)],
-                  ['Effective APY', `${scenario.data.effectiveApy}%`],
+                  ['Effective APY (net of fees)', `${scenario.data.effectiveApy}%`],
+                  ['Deployable excess', fmtMoney(scenario.data.deployableUsd)],
+                  ['Cash utilization', `${scenario.data.utilizationPct}%`],
                   ['Avg liquidity window', `${scenario.data.liquidityDays} days`],
                   ['Risk score', `${scenario.data.riskScore}/10`],
                 ].map(([k, v]) => (
@@ -414,6 +416,7 @@ export default function Insights() {
                   </div>
                 ))}
                 <p className="pt-2 text-xs text-muted">
+                  Model: your excess above the threshold (USD-normalized across currencies) is deployed {scenario.data.utilizationPct}% of the year — sweeps reuse the same cash, overnight-style — earning net APY on deployed cash.{' '}
                   {recommendation ? `vs. current strategy (${fmtMoney(recommendation.currentInterest)}/yr at ${fmtMoney(recommendation.currentThreshold)} threshold)` : 'Adjust sliders to compare strategies, then apply via the Optimization tab.'}
                 </p>
               </div>

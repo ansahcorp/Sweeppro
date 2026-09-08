@@ -405,6 +405,10 @@ export interface ScenarioResult {
   effectiveApy: number;
   liquidityDays: number;
   riskScore: number;
+  /** USD excess above the scenario threshold that can be deployed. */
+  deployableUsd: number;
+  /** Share of the year cash is actually deployed (freq × duration), in %. */
+  utilizationPct: number;
 }
 
 export interface AnomalyAlert {
