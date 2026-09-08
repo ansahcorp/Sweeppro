@@ -41,7 +41,7 @@ import { loadPersistedData, wirePersistence, markDirty } from './persist.js';
 import { recordUsage, aggregateUsage, loadUsage, flushUsage, wireUsagePersistence } from './usage.js';
 import { kvGet, kvSet, kvPatch } from './kv.js';
 import { generateReport } from './reports.js';
-import { testEmailConfig, testSmsConfig, sendNotificationEmail } from './mailer.js';
+import { testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer } from './mailer.js';
 import { dispatchWebhook, generateWebhookSecret, webhookDeliveries, pingWebhook, redeliverWebhook, type WebhookRegistration } from './webhooks.js';
 import { openApiSpec, adminOpenApiSpec } from './openapi.js';
 import { getRepoMarketSnapshot, warmRepoMarketCache } from './repoMarket.js';
@@ -115,6 +115,10 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // HSTS only matters over TLS; harmless locally, valuable in production.
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   // Relax CSP for the developer documentation UI (Scalar needs inline scripts + CDN)
   if (req.path === '/docs' || req.path.startsWith('/docs/') || req.path === '/admin-docs' || req.path === '/api/openapi.json' || req.path === '/api/admin/openapi.json') {
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' cdn.jsdelivr.net 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src *; font-src 'self' data:");
@@ -495,6 +499,10 @@ app.post('/api/auth/login', async (req, res) => {
 // Magic-link sign-in: the emailed link hits the SPA at /magic-login?token=…,
 // which posts the token here; a valid, unconsumed token issues a normal session.
 app.post('/api/auth/magic-login', async (req, res) => {
+  // Brute-force guard: token consumption is unauthenticated until it succeeds.
+  if (!rateLimit(`ml:${req.ip ?? 'unknown'}`, 10, 5 * 60_000)) {
+    return res.status(429).json({ error: 'Too many attempts — try again later' });
+  }
   const token = String((req.body as { token?: unknown })?.token ?? '');
   if (!token) return res.status(400).json({ error: 'token required' });
   const consumed = await consumeMagicLinkToken(token);
@@ -509,6 +517,9 @@ app.post('/api/auth/magic-login', async (req, res) => {
 });
 
 app.post('/api/auth/2fa/verify', async (req, res) => {
+  if (!rateLimit(`2fa:${req.ip ?? 'unknown'}`, 10, 5 * 60_000)) {
+    return res.status(429).json({ error: 'Too many attempts — try again later' });
+  }
   const vbody = validate(req, res, TotpChallengeSchema); if (!vbody) return;
   const { challengeId, code } = vbody;
   const challenge = twoFactorChallenges.get(challengeId);
@@ -3983,6 +3994,8 @@ if (process.env.NODE_ENV === 'test') {
     // Pull the first repo-market snapshot in the background so the market panel
     // and pricing engines have real rates ready before the first request arrives.
     warmRepoMarketCache();
+    // Verify the SMTP handshake once at boot (warn-only on failure).
+    void verifyMailer();
   });
 }
 

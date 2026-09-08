@@ -26,6 +26,7 @@ const RepoTrading = lazy(() => import('./pages/user/RepoTrading'));
 const BankLinks = lazy(() => import('./pages/user/BankLinks'));
 const Insights = lazy(() => import('./pages/user/Insights'));
 const Monitor = lazy(() => import('./pages/user/Monitor'));
+const FundFlowPage = lazy(() => import('./pages/user/FundFlow'));
 const PortfolioAnalysis = lazy(() => import('./pages/user/PortfolioAnalysis'));
 const Integrations = lazy(() => import('./pages/user/Integrations'));
 const AuditTrail = lazy(() => import('./pages/user/AuditTrail'));
@@ -130,6 +131,7 @@ export default function App() {
             <Route path="repo" element={<RequireVerified><RepoTrading /></RequireVerified>} />
             <Route path="analysis" element={<RequireVerified><PortfolioAnalysis /></RequireVerified>} />
             <Route path="monitor" element={<RequireVerified><Monitor /></RequireVerified>} />
+            <Route path="fund-flow" element={<RequireVerified><FundFlowPage /></RequireVerified>} />
             <Route path="banks" element={<RequireVerified><BankLinks /></RequireVerified>} />
             <Route path="insights" element={<RequireVerified><Insights /></RequireVerified>} />
             <Route path="integrations" element={<RequireVerified><Integrations /></RequireVerified>} />

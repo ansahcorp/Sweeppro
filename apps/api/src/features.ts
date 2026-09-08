@@ -16,14 +16,18 @@ import { db, sha, PLANS, billing } from './store.js';
 import { dailySeries, forecast, optimizeThreshold } from './forecast.js';
 import { repoTrades, repoPositionsFor, repoLedger } from './repoBroker.js';
 import { dispatchWebhook, generateWebhookSecret } from './webhooks.js';
-import { sendEmail } from './mailer.js';
+import { sendEmail, sendNotificationEmail, authEmailHtml } from './mailer.js';
+import { logger } from './logger.js';
 import { kvGet, kvSet } from './kv.js';
 import { validate, zEmail, zId, zName, zCurrency, zAmount } from './validate.js';
 import type { AppNotification } from '@sweeppro/shared';
 
-/** Fire-and-forget email with a graceful no-op fallback (mailer logs when unconfigured). */
+/** Fire-and-forget notification email (branded HTML, graceful on failure). */
 async function notifyEmail(to: string, subject: string, text: string): Promise<void> {
-  try { await sendEmail({ to, subject, text }); } catch { /* side-effect free when unconfigured */ }
+  try {
+    const title = subject.replace(/^SweepPro — /, '');
+    await sendNotificationEmail(to, title, text);
+  } catch { /* side-effect free when unconfigured */ }
 }
 
 // ── Request augmentation + helpers shared with index.ts ─────────────────────
@@ -635,7 +639,10 @@ function toCsv(rows: Record<string, unknown>[]): string {
   if (rows.length === 0) return '';
   const headers = Object.keys(rows[0]);
   const esc = (v: unknown) => {
-    const s = v == null ? '' : String(v);
+    let s = v == null ? '' : String(v);
+    // Formula injection guard: neutralize cells that spreadsheets would
+    // interpret as formulas (=, +, -, @, tab, CR) before quoting.
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [headers.join(','), ...rows.map(r => headers.map(h => esc(r[h])).join(','))].join('\n');
@@ -745,11 +752,23 @@ featureRouter.post('/api/auth/email/verify-request', authOf, async (req: Aug, re
   }
   const raw = crypto.randomBytes(24).toString('base64url');
   await prisma.authToken.create({
-    data: { id: `at${Date.now()}`, userId: user.id, tokenHash: tokenHash(raw), kind: 'email_verify', expiresAt: new Date(Date.now() + 24 * 3600_000) },
+    data: { id: `at${Date.now()}${crypto.randomBytes(4).toString('hex')}`, userId: user.id, tokenHash: tokenHash(raw), kind: 'email_verify', expiresAt: new Date(Date.now() + 24 * 3600_000) },
   });
   await prisma.userEmailState.update({ where: { userId: user.id }, data: { lastVerifySentAt: new Date() } });
   const base = process.env.APP_BASE_URL ?? 'http://localhost:5173';
-  await notifyEmail(user.email, 'Verify your SweepPro email', `Welcome to SweepPro.\n\nConfirm your email address:\n${base}/verify-email?token=${raw}\n\nThe link expires in 24 hours. If you didn't request this, ignore this email.`);
+  const url = `${base}/verify-email?token=${raw}`;
+  const r = await sendEmail({
+    to: user.email,
+    subject: 'SweepPro — Verify your email',
+    text: `Welcome to SweepPro.\n\nConfirm your email address:\n${url}\n\nThe link expires in 24 hours. If you didn't request this, ignore this email.`,
+    html: authEmailHtml('Verify email', url, 'The link expires in 24 hours and can be used once.'),
+  });
+  if (!r.ok) {
+    // Roll the rate-limit stamp back so the user can retry immediately.
+    await prisma.userEmailState.update({ where: { userId: user.id }, data: { lastVerifySentAt: new Date(0) } });
+    logger.error({ err: r.error }, 'verify-email delivery failed');
+    return res.status(502).json({ error: 'Email delivery failed — please retry shortly.' });
+  }
   res.json({ sent: true, expiresInSeconds: 24 * 3600 });
 });
 
@@ -791,10 +810,19 @@ featureRouter.post('/api/auth/magic-link/request', async (req: Request, res: Res
     if (state?.magicLinkEnabled) {
       const raw = crypto.randomBytes(24).toString('base64url');
       await prisma.authToken.create({
-        data: { id: `at${Date.now()}`, userId: user.id, tokenHash: tokenHash(raw), kind: 'magic_link', expiresAt: new Date(Date.now() + 15 * 60_000) },
+        data: { id: `at${Date.now()}${crypto.randomBytes(4).toString('hex')}`, userId: user.id, tokenHash: tokenHash(raw), kind: 'magic_link', expiresAt: new Date(Date.now() + 15 * 60_000) },
       });
       const base = process.env.APP_BASE_URL ?? 'http://localhost:5173';
-      await notifyEmail(user.email, 'Your SweepPro sign-in link', `Sign in with one click:\n${base}/magic-login?token=${raw}\n\nThe link expires in 15 minutes and can be used once.`);
+      const url = `${base}/magic-login?token=${raw}`;
+      // Auth-critical: the user is locked out if this fails, so surface errors
+      // in logs (response stays 200 — never disclose account existence).
+      const r = await sendEmail({
+        to: user.email,
+        subject: 'SweepPro — Your sign-in link',
+        text: `Sign in with one click:\n${url}\n\nThe link expires in 15 minutes and can be used once.`,
+        html: authEmailHtml('Sign in to SweepPro', url, 'The link expires in 15 minutes and can be used once.'),
+      });
+      if (!r.ok) logger.error({ err: r.error }, 'magic-link delivery failed');
     }
   }
   res.json({ sent: true });
@@ -1009,3 +1037,180 @@ export function setFeatureAuth(fn: typeof authMiddleware) { authMiddleware = fn;
 function authOf(req: Request, res: Response, next: () => void) { authMiddleware(req, res, next); }
 
 export { featureRouter };
+
+// ── Today's Fund Flow (real-time sweep monitor) ──────────────────────────────
+// One payload powering the "Today's Fund Flow" panel and the "Fund Flow
+// Visualization" on the Real-Time Monitor page. Sources: SweepTransaction for
+// flows (banks → portfolios), SweepRule/BankAccount for health, Wallet for
+// targets, AlertRule for violations.
+
+/** Sweep statuses that represent money that actually moved. */
+const SWEEP_OK = ['swept_out', 'returned', 'earned'] as const;
+
+// Short-lived cache for the fund-flow snapshot: the dashboard polls every 15s
+// and the aggregation runs ~6 queries; an 8s TTL collapses that to at most
+// one query burst per user per window without feeling stale.
+const fundFlowCache = new Map<string, { body: unknown; at: number }>();
+const FUND_FLOW_TTL_MS = 8_000;
+
+featureRouter.get('/api/fund-flow/today', authOf, async (req: Aug, res: Response) => {
+  const userId = req.userId!;
+  const cached = fundFlowCache.get(userId);
+  if (cached && Date.now() - cached.at < FUND_FLOW_TTL_MS) {
+    res.json(cached.body);
+    return;
+  }
+  try {
+    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+    const [todaySweeps, weekSweeps, rules, wallets, alerts] = await Promise.all([
+      prisma.sweepTransaction.findMany({
+        where: { userId, sweptOutAt: { gte: dayStart } },
+        orderBy: { sweptOutAt: 'desc' },
+        take: 50,
+      }),
+      prisma.sweepTransaction.findMany({
+        where: { userId, sweptOutAt: { gte: weekAgo }, status: { in: [...SWEEP_OK] } },
+        orderBy: { sweptOutAt: 'asc' },
+      }),
+      prisma.sweepRule.findMany({ where: { userId }, select: { active: true } }),
+      prisma.wallet.findMany({ where: { userId }, orderBy: { balance: 'desc' } }),
+      prisma.alertRule.findMany({ where: { userId, active: true } }),
+    ]);
+
+    // Flows for the Sankey: banks (source) → portfolios (target). Successful
+    // sweeps today win; fall back to the busiest recent day so the diagram is
+    // never empty on a fresh account.
+    let flows = todaySweeps.filter(s => (SWEEP_OK as readonly string[]).includes(s.status));
+    if (!flows.length) {
+      const anySweeps = await prisma.sweepTransaction.findMany({
+        where: { userId, status: { in: [...SWEEP_OK] } },
+        orderBy: { sweptOutAt: 'desc' }, take: 40,
+      });
+      const byDay = new Map<string, typeof anySweeps>();
+      for (const s of anySweeps) {
+        const d = new Date(s.sweptOutAt); d.setHours(0, 0, 0, 0);
+        const k = String(d.getTime());
+        (byDay.get(k) ?? byDay.set(k, []).get(k)!).push(s);
+      }
+      let best: typeof anySweeps = [];
+      for (const v of byDay.values()) if (v.length > best.length) best = v;
+      flows = best;
+    }
+
+    const accounts = flows.length
+      ? await prisma.bankAccount.findMany({ where: { userId, id: { in: [...new Set(flows.map(s => s.accountId))] } } })
+      : [];
+    const portfolios = flows.length
+      ? await prisma.portfolio.findMany({ where: { id: { in: [...new Set(flows.map(s => s.portfolioId))] } } })
+      : [];
+
+    // Aggregate ribbons: source label → target label. Mirrors the reference's
+    // bank → sweep-target shape.
+    const merged = new Map<string, number>();
+    let totalVolume = 0;
+    for (const s of flows) {
+      const acc = accounts.find(a => a.id === s.accountId);
+      const port = portfolios.find(p => p.id === s.portfolioId);
+      const src = acc ? `${acc.institutionName || acc.bank} ••${acc.mask ?? '0000'}` : 'Unlinked account';
+      const dst = port?.name ?? 'Treasury pool';
+      merged.set(`${src}→${dst}`, (merged.get(`${src}→${dst}`) ?? 0) + num(s.amount));
+      totalVolume += num(s.amount);
+    }
+    const ribbons = [...merged.entries()]
+      .map(([k, amount]) => { const [source, target] = k.split('→'); return { source, target, amount }; })
+      .sort((a, b) => b.amount - a.amount);
+
+    // KPI sparklines: per-hour (today) and per-day (7d) series.
+    const todaySeries = hourlySeries(todaySweeps);
+    const weekSeries = dailySeries(plain(weekSweeps) as never[], 'amount');
+
+    const all24h = await prisma.sweepTransaction.count({ where: { userId, sweptOutAt: { gte: new Date(Date.now() - 86_400_000) } } });
+    const failedAll24h = await prisma.sweepTransaction.count({ where: { userId, sweptOutAt: { gte: new Date(Date.now() - 86_400_000) }, status: 'failed' } });
+    const successRate = all24h > 0 ? ((all24h - failedAll24h) / all24h) * 100 : 100;
+
+    const violations = alerts.filter(a => {
+      const th = num(a.threshold);
+      if (a.type === 'balance_below') {
+        const m = wallets.find(w => w.currency === (a.currency ?? 'USD'));
+        return m ? num(m.balance) < th : false;
+      }
+      if (a.type === 'large_transaction') {
+        return todaySweeps.some(s => num(s.amount) > th);
+      }
+      return false;
+    }).map(a => ({
+      id: a.id, name: a.label,
+      detail: a.type === 'balance_below'
+        ? `${a.currency ?? 'USD'} wallet below ${fmtMoneyFixed(num(a.threshold))}`
+        : `Sweep above ${fmtMoneyFixed(num(a.threshold))} detected today`,
+    }));
+
+    const body = {
+      kpis: {
+        totalSwept: todaySweeps.filter(s => s.status !== 'failed').reduce((a, s) => a + num(s.amount), 0),
+        sweptSparkline: todaySeries,
+        sweptChangePct: pctChange(todaySeries),
+        interestEarnings: weekSweeps.reduce((a, s) => a + num(s.interestAmount), 0),
+        earningsSparkline: weekSeries.map(p => p.value),
+        earningsChangePct: pctChange(weekSeries.map(p => p.value)),
+        activeRules: rules.filter(r => r.active).length,
+        successRate: Math.round(successRate * 10) / 10,
+      },
+      flows: ribbons,
+      totalFlows: flows.length,
+      totalVolume: Math.round(totalVolume),
+      targetAccounts: [
+        ...wallets.slice(0, 4).map(w => ({ id: w.id, name: `${w.currency} Wallet`, type: 'Sweep Wallet', currency: w.currency, balance: Math.round(num(w.balance)) })),
+        // Portfolio targets from today's flows (used for right-side card icons).
+        ...portfolios.filter(p => flows.some(s => s.portfolioId === p.id)).map(p => ({ id: p.id, name: p.name, type: 'Sweep Portfolio', currency: 'USD', balance: 0 })),
+      ].slice(0, 6),
+      violations,
+      recent: todaySweeps.slice(0, 8).map(s => {
+        const acc = accounts.find(a => a.id === s.accountId);
+        const port = portfolios.find(p => p.id === s.portfolioId);
+        return {
+          id: s.id,
+          description: `${port?.name ?? 'Sweep'} — ${acc ? (acc.institutionName || acc.bank) : 'Account'}`,
+          amount: Math.round(num(s.amount)),
+          status: s.status as 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed',
+          at: new Date(s.sweptOutAt).toISOString(),
+        };
+      }),
+      generatedAt: new Date().toISOString(),
+    };
+    if (fundFlowCache.size > 500) fundFlowCache.clear(); // crude bound; per-user entries are tiny
+    fundFlowCache.set(userId, { body, at: Date.now() });
+    res.json(body);
+  } catch (err) {
+    logger.error({ err }, 'fund-flow/today failed');
+    res.status(500).json({ error: 'Failed to build fund flow' });
+  }
+});
+
+// ── Fund-flow helpers ────────────────────────────────────────────────────────
+
+/** Count of sweeps per hour for the last `hours` hours (oldest first). */
+function hourlySeries(rows: { sweptOutAt: Date; amount: unknown }[], hours = 12): number[] {
+  const out = new Array(hours).fill(0);
+  const nowHour = new Date(); nowHour.setMinutes(0, 0, 0);
+  for (const r of rows) {
+    const d = new Date(r.sweptOutAt);
+    d.setMinutes(0, 0, 0);
+    const idx = hours - 1 - Math.round((nowHour.getTime() - d.getTime()) / 3_600_000);
+    if (idx >= 0 && idx < hours) out[idx] += num(r.amount);
+  }
+  return out;
+}
+
+/** Percentage change from the first to the last point of a series (basis for KPI deltas). */
+function pctChange(series: number[]): number {
+  const first = series.find(v => v > 0);
+  const last = series[series.length - 1] ?? 0;
+  if (!first || !Number.isFinite(first)) return 0;
+  return Math.round(((last - first) / first) * 1000) / 10;
+}
+
+function fmtMoneyFixed(n: number): string {
+  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+}

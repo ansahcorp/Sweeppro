@@ -1180,3 +1180,36 @@ export interface RepoSettlementCalendar {
   settledLast30Days: { date: string; principalReturned: number; interestCredited: number; trades: number }[];
   totals: { upcomingPrincipal: number; upcomingInterest: number; settledPrincipal30d: number; settledInterest30d: number };
 }
+
+// ---- Today's Fund Flow / Fund Flow Visualization (real-time sweep monitor) ----
+export interface FundFlowRibbon {
+  source: string;                  // bank label, e.g. "JPMorgan Chase ••4321"
+  target: string;                  // portfolio / wallet label
+  amount: number;
+}
+
+export interface FundFlowViolation {
+  id: string;
+  name: string;
+  detail: string;
+}
+
+export interface TodayFundFlow {
+  kpis: {
+    totalSwept: number;
+    sweptSparkline: number[];      // per-hour volumes, oldest first
+    sweptChangePct: number;
+    interestEarnings: number;      // trailing 7 days
+    earningsSparkline: number[];   // per-day volumes, oldest first
+    earningsChangePct: number;
+    activeRules: number;
+    successRate: number;           // percent, last 24h
+  };
+  flows: FundFlowRibbon[];         // banks → targets for the Sankey
+  totalFlows: number;
+  totalVolume: number;
+  targetAccounts: { id: string; name: string; type: string; currency: string; balance: number }[];
+  violations: FundFlowViolation[]; // currently-firing alert rules
+  recent: { id: string; description: string; amount: number; status: 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed'; at: string }[];
+  generatedAt: string;
+}

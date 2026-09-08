@@ -20,6 +20,7 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         icon: 'dashboard',
         tabs: [
           { to: '/app', label: 'Dashboard', icon: 'dashboard' },
+          { to: '/app/fund-flow', label: "Today's Fund Flow", icon: 'monitor' },
           { to: '/app/monitor', label: 'Real-Time Monitor', icon: 'monitor' },
           { to: '/app/insights', label: 'Insights', icon: 'insights' },
         ],

@@ -280,7 +280,7 @@ describe('magic link & email verification', () => {
     expect(req.status).toBe(200);
     expect(req.body.sent).toBe(true);
 
-    const mail = lastMail('Your SweepPro sign-in link');
+    const mail = lastMail('SweepPro — Your sign-in link');
     expect(mail).toBeTruthy();
     const token = tokenFrom(mail!.text, '/magic-login');
     expect(token).toBeTruthy();
@@ -294,7 +294,7 @@ describe('magic link & email verification', () => {
   it('magic-login rejects a reused token', async () => {
     const req = await request(app).post('/api/auth/magic-link/request').send({ email: 'user@sweep.pro' });
     expect(req.status).toBe(200);
-    const mail = lastMail('Your SweepPro sign-in link');
+    const mail = lastMail('SweepPro — Your sign-in link');
     const token = tokenFrom(mail!.text, '/magic-login');
 
     const first = await request(app).post('/api/auth/magic-login').send({ token });
@@ -324,7 +324,7 @@ describe('magic link & email verification', () => {
 
     const res = await request(app).post('/api/auth/email/verify-request').set(auth(userToken));
     expect(res.status).toBe(200);
-    const mail = lastMail('Verify your SweepPro email');
+    const mail = lastMail('SweepPro — Verify your email');
     expect(mail).toBeTruthy();
     const token = tokenFrom(mail!.text, '/verify-email');
     expect(token).toBeTruthy();

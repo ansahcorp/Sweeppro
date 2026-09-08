@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { BankAccount, MonitorSweep, Portfolio, RepoMarketSnapshot, RepoPosition, SweepTransaction } from '@sweeppro/shared';
+import type { BankAccount, MonitorSweep, Portfolio, RepoMarketSnapshot, RepoPosition, SweepTransaction, TodayFundFlow } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
 import { FundFlowSankey, GlassChartCard, type FlowLink } from '../../components/charts';
+import { SankeyFlowDiagram, FundFlowKpis } from '../../components/fundflow';
 import CountUp from '../../components/CountUp';
 import Reveal from '../../components/Reveal';
 
@@ -53,6 +54,12 @@ export default function Monitor() {
     queryKey: ['repo-positions'],
     queryFn: () => api.get<RepoPosition[]>('/repo/positions'),
     staleTime: 30_000,
+  });
+  const { data: fundFlow } = useQuery({
+    queryKey: ['fund-flow-today'],
+    queryFn: () => api.get<TodayFundFlow>('/fund-flow/today'),
+    refetchInterval: 15_000,
+    staleTime: 10_000,
   });
 
   const [detail, setDetail] = useState<MonitorSweep | null>(null);
@@ -220,14 +227,29 @@ export default function Monitor() {
         ))}
       </div>
 
-      {/* Fund flow visualization */}
+      {/* Fund flow visualization — reference-replica Sankey with live KPI strip */}
+      {fundFlow && (
+        <Reveal delay={100} className="mt-6">
+          <FundFlowKpis kpis={fundFlow.kpis} />
+        </Reveal>
+      )}
       <Reveal delay={150} className="mt-6">
         <GlassChartCard
           title="Fund Flow Visualization"
           subtitle="Accounts → portfolios · last 7 days"
           badge={<span className="badge bg-accent/10 text-accent">Live</span>}
         >
-          <FundFlow sweeps={sweeps ?? []} accounts={accounts} portfolios={portfolios} />
+          {fundFlow && fundFlow.flows.length > 0 ? (
+            <SankeyFlowDiagram
+              flows={fundFlow.flows}
+              targetAccounts={fundFlow.targetAccounts}
+              totalFlows={fundFlow.totalFlows}
+              totalVolume={fundFlow.totalVolume}
+              embedded
+            />
+          ) : (
+            <FundFlow sweeps={sweeps ?? []} accounts={accounts} portfolios={portfolios} />
+          )}
         </GlassChartCard>
       </Reveal>
 
