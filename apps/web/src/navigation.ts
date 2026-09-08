@@ -1,0 +1,169 @@
+// Grouped sidebar navigation. Each portal is a list of sections; a section
+// renders as one sidebar item and hosts its pages as URL-addressable tabs on
+// the landing page (the first tab in the section). Every route stays unique
+// and directly linkable — the tabs are plain NavLinks to real routes.
+
+export interface TabDef { to: string; label: string; icon: string }
+export interface NavSection {
+  title: string;
+  icon: string;
+  tabs: TabDef[];
+}
+export interface PortalNav { title: string; sections: NavSection[] }
+
+export const PORTAL_NAV: Record<string, PortalNav> = {
+  '/app': {
+    title: 'User Portal',
+    sections: [
+      {
+        title: 'Overview',
+        icon: 'dashboard',
+        tabs: [
+          { to: '/app', label: 'Dashboard', icon: 'dashboard' },
+          { to: '/app/monitor', label: 'Real-Time Monitor', icon: 'monitor' },
+          { to: '/app/insights', label: 'Insights', icon: 'insights' },
+        ],
+      },
+      {
+        title: 'Cash & Investments',
+        icon: 'wallets',
+        tabs: [
+          { to: '/app/wallets', label: 'Wallets', icon: 'wallets' },
+          { to: '/app/banks', label: 'Bank Connections', icon: 'banks' },
+          { to: '/app/portfolios', label: 'Portfolios', icon: 'portfolios' },
+          { to: '/app/repo', label: 'Repo Trading', icon: 'pools' },
+          { to: '/app/analysis', label: 'Portfolio Analysis', icon: 'analysis' },
+          { to: '/app/cash-position', label: 'Cash Position', icon: 'analysis' },
+        ],
+      },
+      {
+        title: 'Payees & Approvals',
+        icon: 'users',
+        tabs: [
+          { to: '/app/beneficiaries', label: 'Beneficiaries', icon: 'users' },
+          { to: '/app/approvals', label: 'Approvals', icon: 'audit' },
+        ],
+      },
+      {
+        title: 'Rules & Compliance',
+        icon: 'rules',
+        tabs: [
+          { to: '/app/rules', label: 'Sweep Rules', icon: 'rules' },
+          { to: '/app/alerts', label: 'Alert Rules', icon: 'monitor' },
+          { to: '/app/onboarding', label: 'Compliance KYC/KYB', icon: 'audit' },
+          { to: '/app/audit', label: 'Audit Trail', icon: 'audit' },
+        ],
+      },
+      {
+        title: 'Workspace',
+        icon: 'integrations',
+        tabs: [
+          { to: '/app/integrations', label: 'Integrations', icon: 'integrations' },
+          { to: '/app/reports', label: 'Executive Reports', icon: 'reports' },
+          { to: '/app/messages', label: 'Messages', icon: 'messages' },
+          { to: '/app/team', label: 'Team', icon: 'users' },
+        ],
+      },
+      {
+        title: 'Account',
+        icon: 'config',
+        tabs: [
+          { to: '/app/billing', label: 'Billing', icon: 'billing' },
+          { to: '/app/developer', label: 'Developer Portal', icon: 'integrations' },
+          { to: '/app/settings', label: 'Account Settings', icon: 'config' },
+        ],
+      },
+    ],
+  },
+  '/manager': {
+    title: 'Liquidity Manager Portal',
+    sections: [
+      {
+        title: 'Overview',
+        icon: 'dashboard',
+        tabs: [
+          { to: '/manager', label: 'Dashboard', icon: 'dashboard' },
+          { to: '/manager/portfolios', label: 'Portfolio Management', icon: 'portfolios' },
+          { to: '/manager/allocations', label: 'Allocations & Performance', icon: 'analysis' },
+        ],
+      },
+      {
+        title: 'Liquidity',
+        icon: 'pools',
+        tabs: [
+          { to: '/manager/rates', label: 'Interest Rate Config', icon: 'rates' },
+          { to: '/manager/pools', label: 'Liquidity Pools', icon: 'pools' },
+          { to: '/manager/vesting', label: 'Vesting Configuration', icon: 'vesting' },
+        ],
+      },
+      {
+        title: 'Risk & Clients',
+        icon: 'risk',
+        tabs: [
+          { to: '/manager/risk', label: 'Risk Management', icon: 'risk' },
+          { to: '/manager/clients', label: 'Client Management', icon: 'users' },
+        ],
+      },
+    ],
+  },
+  '/admin': {
+    title: 'Admin Portal',
+    sections: [
+      {
+        title: 'Overview',
+        icon: 'dashboard',
+        tabs: [
+          { to: '/admin', label: 'Dashboard', icon: 'dashboard' },
+          { to: '/admin/health', label: 'System Health', icon: 'monitor' },
+          { to: '/admin/audit', label: 'Audit Trail', icon: 'audit' },
+        ],
+      },
+      {
+        title: 'Governance',
+        icon: 'users',
+        tabs: [
+          { to: '/admin/users', label: 'User Management', icon: 'users' },
+          { to: '/admin/roles', label: 'Roles & Permissions', icon: 'roles' },
+          { to: '/admin/settings', label: 'Global Settings', icon: 'global' },
+        ],
+      },
+      {
+        title: 'Compliance',
+        icon: 'audit',
+        tabs: [
+          { to: '/admin/onboarding', label: 'Onboarding KYC Queue', icon: 'audit' },
+          { to: '/admin/compliance', label: 'Compliance', icon: 'audit' },
+        ],
+      },
+      {
+        title: 'Operations',
+        icon: 'config',
+        tabs: [
+          { to: '/admin/config', label: 'System Configuration', icon: 'config' },
+          { to: '/admin/integrations', label: 'Integrations', icon: 'banks' },
+        ],
+      },
+    ],
+  },
+};
+
+/** True when a tab route owns a path — exact match for the portal root
+ *  (`/app`, `/manager`, `/admin`), prefix match for deeper tab routes. */
+export function routeMatches(to: string, pathname: string): boolean {
+  return pathname === to || (to.split('/').length > 2 && pathname.startsWith(to + '/'));
+}
+
+/** True when the current path belongs to a section (any of its tab routes). */
+export function sectionMatches(section: NavSection, pathname: string): boolean {
+  return section.tabs.some(t => routeMatches(t.to, pathname));
+}
+
+/** Find the section that owns the given path, if any. */
+export function activeSection(sections: NavSection[], pathname: string): NavSection | undefined {
+  return sections.find(s => sectionMatches(s, pathname));
+}
+
+/** Find the active tab (page) inside a section for the given path. */
+export function activeTab(section: NavSection, pathname: string): TabDef | undefined {
+  return section.tabs.find(t => routeMatches(t.to, pathname));
+}

@@ -1,0 +1,314 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { BankAccount, MonitorSweep, Portfolio, RepoMarketSnapshot, RepoPosition, SweepTransaction } from '@sweeppro/shared';
+import { api } from '../../api';
+import { Badge, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { FundFlowSankey, GlassChartCard, type FlowLink } from '../../components/charts';
+import CountUp from '../../components/CountUp';
+import Reveal from '../../components/Reveal';
+
+const STATUS_TONE = { pending: 'gray', swept_out: 'gold', returned: 'blue', earned: 'green', failed: 'red' } as const;
+const STATUS_LABEL = { pending: 'Pending', swept_out: 'In Progress', returned: 'Returned', earned: 'Completed', failed: 'Failed' } as const;
+
+/** Sankey fund-flow: source accounts (left) flowing into portfolios (right), last 7 days. */
+function FundFlow({ sweeps, accounts, portfolios }: {
+  sweeps: MonitorSweep[];
+  accounts?: BankAccount[];
+  portfolios?: Portfolio[];
+}) {
+  const links = useMemo<FlowLink[]>(() => {
+    const weekAgo = Date.now() - 7 * 86400_000;
+    const merged = new Map<string, number>();
+    for (const m of sweeps) {
+      if (new Date(m.transaction.sweptOutAt).getTime() < weekAgo) continue;
+      const acc = accounts?.find(x => x.id === m.transaction.accountId);
+      const port = portfolios?.find(x => x.id === m.transaction.portfolioId);
+      const key = `${acc ? `${acc.institutionName} ••${acc.mask}` : m.transaction.accountId}→${port?.name ?? m.transaction.portfolioId}`;
+      merged.set(key, (merged.get(key) ?? 0) + m.transaction.amount);
+    }
+    return [...merged.entries()].map(([key, value]) => {
+      const [src, dst] = key.split('→');
+      return { source: src, target: dst, value };
+    }).sort((a, b) => b.value - a.value);
+  }, [sweeps, accounts, portfolios]);
+
+  return <FundFlowSankey links={links} />;
+}
+
+export default function Monitor() {
+  const qc = useQueryClient();
+  const { data: sweeps, isLoading } = useQuery({
+    queryKey: ['monitor'], queryFn: () => api.get<MonitorSweep[]>('/monitor'),
+    refetchInterval: 15_000, // 15s — sweeps run hourly, no need for 5s polling
+  });
+  const { data: accounts } = useQuery({ queryKey: ['accounts'], queryFn: () => api.get<BankAccount[]>('/accounts') });
+  const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: () => api.get<Portfolio[]>('/portfolios') });
+  const { data: repoMarkets } = useQuery({
+    queryKey: ['repo-market'],
+    queryFn: () => api.get<RepoMarketSnapshot>('/market/repo'),
+    staleTime: 15 * 60_000,
+    refetchInterval: 15 * 60_000,
+  });
+  const { data: repoPositions } = useQuery({
+    queryKey: ['repo-positions'],
+    queryFn: () => api.get<RepoPosition[]>('/repo/positions'),
+    staleTime: 30_000,
+  });
+
+  const [detail, setDetail] = useState<MonitorSweep | null>(null);
+
+  const act = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'retry' | 'cancel' }) =>
+      api.post<SweepTransaction>(`/sweeps/${id}/${action}`, {}),
+    onSuccess: () => { setDetail(null); qc.invalidateQueries({ queryKey: ['monitor'] }); },
+  });
+
+  if (isLoading) return <Spinner />;
+
+  const weekAgo = Date.now() - 7 * 86400_000;
+  const weekSweeps = (sweeps ?? []).filter(m => new Date(m.transaction.sweptOutAt).getTime() >= weekAgo);
+  const weekStats = {
+    total: weekSweeps.reduce((a, m) => a + m.transaction.amount, 0),
+    interest: weekSweeps.reduce((a, m) => a + m.transaction.interestAmount, 0),
+    count: weekSweeps.filter(m => m.transaction.status === 'pending' || m.transaction.status === 'swept_out').length,
+  };
+
+  const columns: { key: SweepTransaction['status']; label: string }[] = [
+    { key: 'pending', label: 'Pending' },
+    { key: 'swept_out', label: 'In Progress' },
+    { key: 'earned', label: 'Completed' },
+    { key: 'failed', label: 'Failed' },
+  ];
+
+  const byStatus = (s: SweepTransaction['status']) => sweeps?.filter(x => x.transaction.status === s) ?? [];
+
+  return (
+    <div>
+      <PageHeader title="Real-Time Monitor" subtitle="Live sweep execution — refreshing every 5 seconds." />
+
+      {/* Status board */}
+      <div className="grid gap-4 md:grid-cols-4">
+        {columns.map(c => (
+          <div key={c.key} className="card min-h-36 p-4">
+            <div className="mb-3 flex items-center gap-2 text-sm font-bold">
+              <span className={`h-2 w-2 rounded-full ${
+                c.key === 'pending' ? 'bg-yellow-500' : c.key === 'swept_out' ? 'animate-pulse bg-blue-500' : c.key === 'earned' ? 'bg-accent' : 'bg-red-500'
+              }`} />
+              {c.label}
+              <span className="ml-auto text-xs text-muted">{byStatus(c.key).length}</span>
+            </div>
+            <div className="space-y-2">
+              {byStatus(c.key).slice(0, 3).map(m => (
+                <button key={m.transaction.id} onClick={() => setDetail(m)}
+                  className="w-full rounded-xl bg-raised p-3 text-left transition hover:border-accent/40">
+                  <div className="flex items-center justify-between text-sm font-semibold">
+                    {fmtMoney(m.transaction.amount)}
+                    {m.etaSeconds != null && <span className="text-[11px] font-normal text-muted">~{m.etaSeconds}s left</span>}
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted">
+                    {portfolios?.find(p => p.id === m.transaction.portfolioId)?.name}
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
+                    <div className="h-full rounded-full bg-accent transition-all duration-700"
+                      style={{ width: `${(m.stages.filter(s => s.state === 'done').length / m.stages.length) * 100}%` }} />
+                  </div>
+                </button>
+              ))}
+              {byStatus(c.key).length === 0 && <div className="py-4 text-center text-xs text-muted">Empty</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Market context — SOFR/CORRA drift + ON RRP alongside execution data */}
+      {repoMarkets && (() => {
+        const sofr = repoMarkets.rates.find(r => r.key === 'sofr');
+        const corra = repoMarkets.rates.find(r => r.key === 'corra');
+        const dvp = repoMarkets.rates.find(r => r.key === 'dvp_on');
+        const triParty = repoMarkets.rates.find(r => r.key === 'tp_on');
+        const lastOp = repoMarkets.operations[0];
+        return (
+          <Reveal variant="scale-in" className="mt-6">
+            <GlassChartCard
+              title="Overnight Funding Context"
+              subtitle="Real-time repo rates alongside sweep execution"
+              badge={repoMarkets.stale ? <Badge tone="gold">Stale</Badge> : <Badge tone="green">Live</Badge>}
+            >
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {sofr && (
+                  <div className="rounded-xl bg-raised px-4 py-3">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted">SOFR</div>
+                    <div className="font-heading text-2xl font-extrabold text-accent">{sofr.rate.toFixed(2)}%</div>
+                    <div className="text-[11px] text-muted">as of {sofr.asOf}</div>
+                  </div>
+                )}
+                {corra && (
+                  <div className="rounded-xl bg-raised px-4 py-3">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted">CORRA</div>
+                    <div className="font-heading text-2xl font-extrabold text-accent">{corra.rate.toFixed(4)}%</div>
+                    <div className="text-[11px] text-muted">as of {corra.asOf}</div>
+                  </div>
+                )}
+                {dvp && triParty && (
+                  <div className="rounded-xl bg-raised px-4 py-3">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted">Tri-party vs DVP</div>
+                    <div className="font-heading text-2xl font-extrabold text-accent">{triParty.rate.toFixed(2)}% / {dvp.rate.toFixed(2)}%</div>
+                    <div className="text-[11px] text-muted">spread {(Math.round((triParty.rate - dvp.rate) * 100))} bps</div>
+                  </div>
+                )}
+                {lastOp && (
+                  <div className="rounded-xl bg-raised px-4 py-3">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted">ON RRP Award</div>
+                    <div className="font-heading text-2xl font-extrabold text-accent">{lastOp.awardRatePct != null ? `${lastOp.awardRatePct.toFixed(2)}%` : '—'}</div>
+                    <div className="text-[11px] text-muted">accepted ${lastOp.totalAmtAccepted.toLocaleString()}B</div>
+                  </div>
+                )}
+              </div>
+              {repoMarkets.marketContext.corraSofrSpreadBps != null && (
+                <div className="mt-3 rounded-xl border border-accent/25 bg-accent/5 px-4 py-2.5 text-xs leading-relaxed">
+                  <span className="font-semibold text-accent">CORRA−SOFR basis:</span>{' '}
+                  {repoMarkets.marketContext.corraSofrSpreadBps > 0 ? '+' : ''}{repoMarkets.marketContext.corraSofrSpreadBps} bps
+                  {repoMarkets.marketContext.corraSofrSpreadBps < -100 && (
+                    <span className="ml-2 text-yellow-500">⚠ Spread narrows — consider shifting CAD allocations toward USD overnight pool</span>
+                  )}
+                </div>
+              )}
+            </GlassChartCard>
+          </Reveal>
+        );
+      })()}
+
+      {(repoPositions ?? []).some(p => p.openTrades > 0) && (
+        <Reveal variant="scale-in" className="mt-4">
+          <div className="rounded-2xl border border-border bg-surface p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wide text-muted">Repo book (institutional venues)</span>
+              <span className="text-[11px] text-muted">deployed repo principal vs market context</span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {repoPositions?.filter(p => p.openTrades > 0 || p.repoOutstanding > 0).map(p => (
+                <div key={p.providerConnectionId} className="rounded-xl bg-raised px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    {p.providerId === 'simulated' ? 'Paper desk' : p.providerId.toUpperCase()}
+                    <span className="ml-1.5 rounded-full bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">{p.mode}</span>
+                  </div>
+                  <div className="mt-1 font-heading text-lg font-extrabold">{fmtMoney(p.repoOutstanding, p.currency)}</div>
+                  <div className="text-[11px] text-muted">
+                    {p.openTrades} open · accruing {fmtMoney(p.accruedInterest, p.currency)}
+                    {p.nextMaturityAt && <> · next {new Date(p.nextMaturityAt).toLocaleDateString()}</>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Reveal>
+      )}
+
+      {/* 7-day KPIs */}
+      <div className="mt-6 grid gap-4 sm:grid-cols-3">
+        {[
+          { label: 'Swept (7d)', value: weekStats.total, money: true },
+          { label: 'Interest earned (7d)', value: weekStats.interest, money: true },
+          { label: 'Active flows', value: weekStats.count, money: false },
+        ].map((k, i) => (
+          <Reveal key={k.label} variant="scale-in" delay={i * 100} className="card p-5">
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted">{k.label}</div>
+            <div className="mt-1 font-heading text-3xl font-extrabold text-accent">
+              <CountUp value={k.value} format={n => (k.money ? fmtMoney(n) : Math.round(n).toString())} />
+            </div>
+          </Reveal>
+        ))}
+      </div>
+
+      {/* Fund flow visualization */}
+      <Reveal delay={150} className="mt-6">
+        <GlassChartCard
+          title="Fund Flow Visualization"
+          subtitle="Accounts → portfolios · last 7 days"
+          badge={<span className="badge bg-accent/10 text-accent">Live</span>}
+        >
+          <FundFlow sweeps={sweeps ?? []} accounts={accounts} portfolios={portfolios} />
+        </GlassChartCard>
+      </Reveal>
+
+      {/* Timeline table */}
+      <div className="card mt-6 overflow-hidden">
+        <div className="border-b border-border px-5 py-4 font-bold">Transaction timeline</div>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-raised">
+              <tr><Th>ID</Th><Th>Amount</Th><Th>Portfolio</Th><Th>Status</Th><Th>Swept out</Th><Th>Progress</Th></tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {sweeps?.map(m => (
+                <tr key={m.transaction.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(m)}>
+                  <Td className="font-mono text-xs">{m.transaction.id}</Td>
+                  <Td className="font-semibold">{fmtMoney(m.transaction.amount)}</Td>
+                  <Td className="text-muted">{portfolios?.find(p => p.id === m.transaction.portfolioId)?.name ?? '—'}</Td>
+                  <Td><Badge tone={STATUS_TONE[m.transaction.status]}>{STATUS_LABEL[m.transaction.status]}</Badge></Td>
+                  <Td className="whitespace-nowrap text-muted">{fmtDate(m.transaction.sweptOutAt)}</Td>
+                  <Td>
+                    <div className="flex gap-1">
+                      {m.stages.map((s, i) => (
+                        <span key={i} className={`h-1.5 w-5 rounded-full ${s.state === 'done' ? 'bg-accent' : s.state === 'active' ? 'animate-pulse bg-blue-500' : 'bg-border'}`} />
+                      ))}
+                    </div>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Detail modal */}
+      <Modal open={!!detail} onClose={() => setDetail(null)} title="Transaction detail">
+        {detail && (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                ['Transaction ID', detail.transaction.id],
+                ['Amount', fmtMoney(detail.transaction.amount)],
+                ['Interest', fmtMoney(detail.transaction.interestAmount)],
+                ['Source', accounts?.find(a => a.id === detail.transaction.accountId)
+                  ? `${accounts.find(a => a.id === detail.transaction.accountId)!.institutionName} ••${accounts.find(a => a.id === detail.transaction.accountId)!.mask}` : '—'],
+                ['Destination', portfolios?.find(p => p.id === detail.transaction.portfolioId)?.name ?? '—'],
+                ['Initiated', fmtDate(detail.transaction.sweptOutAt)],
+              ].map(([k, v]) => (
+                <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                  <div className="text-xs text-muted">{k}</div>
+                  <div className="font-semibold">{v}</div>
+                </div>
+              ))}
+            </div>
+            <div>
+              <div className="mb-2 font-bold">Processing stages</div>
+              <div className="space-y-2">
+                {detail.stages.map((s, i) => (
+                  <div key={i} className="flex items-center gap-3 rounded-xl bg-raised px-3 py-2">
+                    <span className={s.state === 'done' ? 'text-accent' : s.state === 'active' ? 'animate-pulse text-blue-500' : 'text-muted'}>
+                      {s.state === 'done' ? '✓' : s.state === 'active' ? '⏳' : '○'}
+                    </span>
+                    <span className={s.state === 'pending' ? 'text-muted' : 'font-medium'}>{s.name}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="font-mono text-xs text-muted">audit hash {detail.transaction.hash.slice(0, 20)}…</div>
+            <div className="flex justify-end gap-2">
+              {(detail.transaction.status === 'failed') && (
+                <button className="btn-ghost" disabled={act.isPending}
+                  onClick={() => act.mutate({ id: detail.transaction.id, action: 'retry' })}>Retry sweep</button>
+              )}
+              {(detail.transaction.status === 'pending' || detail.transaction.status === 'swept_out') && (
+                <button className="btn-ghost !text-red-500" disabled={act.isPending}
+                  onClick={() => act.mutate({ id: detail.transaction.id, action: 'cancel' })}>Cancel sweep</button>
+              )}
+              <button className="btn-primary" onClick={() => setDetail(null)}>Close</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

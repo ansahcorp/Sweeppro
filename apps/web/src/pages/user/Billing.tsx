@@ -1,0 +1,176 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Area, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { BillingInfo, Plan } from '@sweeppro/shared';
+import { api } from '../../api';
+import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } from '../../components/charts';
+
+export default function Billing() {
+  const qc = useQueryClient();
+  const { data: billing, isLoading } = useQuery({ queryKey: ['billing'], queryFn: () => api.get<BillingInfo>('/billing') });
+  const [changeModal, setChangeModal] = useState(false);
+
+  const changePlan = useMutation({
+    mutationFn: (planId: string) => api.post<BillingInfo>('/billing/plan', { planId }),
+    onSuccess: () => { setChangeModal(false); qc.invalidateQueries({ queryKey: ['billing'] }); },
+  });
+
+  // Chart data — swept volume vs fees by day, from the real fee statement.
+  const feeTrend = useMemo(() => {
+    const byDay = new Map<string, { day: string; volume: number; fee: number }>();
+    for (const f of billing?.recentFees ?? []) {
+      const day = f.date.slice(0, 10);
+      const e = byDay.get(day) ?? { day, volume: 0, fee: 0 };
+      e.volume += f.volume; e.fee += f.fee;
+      byDay.set(day, e);
+    }
+    return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+  }, [billing]);
+
+  if (isLoading || !billing) return <Spinner />;
+
+  const plans: Plan[] = [
+    { id: 'core', name: 'Core', feePct: 0.15, features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links via Plaid, Salt Edge & Mono', 'Real-time monitoring', 'Email support'] },
+    { id: 'professional', name: 'Professional', feePct: 0.10, features: ['Everything in Core', 'Multi-portfolio allocation (bonds & credit)', 'Predictive forecasting engine', 'Threshold optimizer & anomaly detection', 'Wallet operations (send, convert, escrow)', 'Priority support'] },
+    { id: 'enterprise', name: 'Enterprise', feePct: 0.06, features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'] },
+  ];
+  const current = plans.find(p => p.id === billing.plan.id) ?? plans[1];
+  const avgFee = billing.recentFees.length
+    ? billing.recentFees.reduce((a, f) => a + f.fee, 0) / billing.recentFees.length
+    : 0;
+
+  return (
+    <div>
+      <PageHeader
+        title="Billing"
+        subtitle={`Fee-per-transaction · ${current.name} Plan at ${(current.feePct).toFixed(2)}% per swept transaction`}
+        action={<button className="btn-primary" onClick={() => setChangeModal(true)}>Change plan</button>}
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Current Fee Rate" value={`${current.feePct.toFixed(2)}%`} sub={`${current.name} Plan · per sweep`} icon="◫" />
+        <StatCard label="Swept Volume (MTD)" value={fmtMoney(billing.volumeThisMonth)} sub="This month's executed sweeps" icon="⇄" />
+        <StatCard label="Fees Charged (MTD)" value={fmtMoney(billing.feesThisMonth)} sub="Charged only on executed sweeps" icon="◈" />
+        <StatCard label="Avg Fee / Transaction" value={fmtMoney(avgFee)} sub={`Across last ${billing.recentFees.length} sweeps`} icon="≑" />
+      </div>
+
+      {/* Plan features */}
+      <div className="card mt-6 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="font-bold">{current.name} Plan</h2>
+              <Badge tone="green">Active</Badge>
+            </div>
+            <div className="mt-1 text-sm text-muted">{current.feePct.toFixed(2)}% of each swept transaction · no subscription, no minimums</div>
+            <ul className="mt-3 space-y-1 text-sm">
+              {current.features.map(f => (
+                <li key={f} className="flex items-center gap-2"><span className="text-accent">✓</span>{f}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="max-w-xs rounded-2xl bg-raised p-4 text-xs text-muted">
+            <div className="mb-2 font-semibold text-text">How fees work</div>
+            Fees apply only to executed sweep transactions. Interest payouts, fund returns,
+            wallet transfers, and bank connections are always free. Fees are debited from
+            your settlement wallet daily.
+          </div>
+        </div>
+      </div>
+
+      {feeTrend.length > 1 && (
+        <div className="mt-6">
+          <GlassChartCard title="Swept volume & fees" subtitle={`Daily · last ${feeTrend.length} days of statement activity`}>
+            <div style={{ height: 240 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={feeTrend} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+                  <defs>
+                    <linearGradient id="feeVol" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="rgb(var(--c-accent))" stopOpacity={0.32} />
+                      <stop offset="100%" stopColor="rgb(var(--c-accent))" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid {...chartGrid} vertical={false} />
+                  <XAxis dataKey="day" {...chartAxisProps} tickFormatter={(v: string) => v.slice(5)} />
+                  <YAxis yAxisId="vol" {...chartAxisProps} tickFormatter={compactNum} width={52} />
+                  <YAxis yAxisId="fee" orientation="right" {...chartAxisProps} tickFormatter={compactNum} width={44} />
+                  <Tooltip content={<GlassTooltip money />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
+                  <Area yAxisId="vol" type="monotone" dataKey="volume" name="Swept volume" stroke="rgb(var(--c-accent))" strokeWidth={2.5} fill="url(#feeVol)" animationDuration={1000} />
+                  <Bar yAxisId="fee" dataKey="fee" name="Fee" fill="rgb(var(--c-accent2))" fillOpacity={0.5} radius={[3, 3, 0, 0]} animationDuration={1200} />
+                  <Line yAxisId="fee" type="monotone" dataKey="fee" name="Fee trend" stroke="#F59E0B" strokeWidth={2} dot={false} animationDuration={1400} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </GlassChartCard>
+        </div>
+      )}
+
+      {/* Fee statement */}
+      <div className="card mt-6 overflow-hidden">
+        <div className="border-b border-border px-5 py-4 font-bold">Fee statement — recent transactions</div>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-raised">
+              <tr><Th>Date</Th><Th>Sweep</Th><Th>Volume</Th><Th>Rate</Th><Th>Fee</Th></tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {billing.recentFees.map(f => (
+                <tr key={f.id}>
+                  <Td className="whitespace-nowrap text-muted">{fmtDate(f.date)}</Td>
+                  <Td className="font-mono text-xs">{f.sweepId}</Td>
+                  <Td className="font-semibold">{fmtMoney(f.volume)}</Td>
+                  <Td className="text-muted">{f.feePct.toFixed(2)}%</Td>
+                  <Td className="font-semibold text-accent2">{fmtMoney(f.fee)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Payment methods */}
+      <div className="card mt-6 p-5">
+        <h2 className="mb-3 font-bold">Settlement method</h2>
+        <div className="space-y-2">
+          {billing.cards.map(c => (
+            <div key={c.id} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3 text-sm">
+              <div className="flex items-center gap-3">
+                <span className="rounded-lg bg-surface px-2.5 py-1 text-xs font-bold">{c.brand}</span>
+                <span className="font-mono">•••• {c.last4}</span>
+                <span className="text-muted">exp {c.exp}</span>
+              </div>
+              {c.primary && <Badge tone="green">Primary</Badge>}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Plan switcher */}
+      <Modal open={changeModal} onClose={() => setChangeModal(false)} title="Choose your fee plan">
+        <div className="space-y-3">
+          {plans.map(p => (
+            <div key={p.id} className={`rounded-2xl border p-4 ${p.id === current.id ? 'border-accent bg-accent/5' : 'border-border'}`}>
+              <div className="flex items-center justify-between">
+                <div className="font-bold">{p.name}</div>
+                <div className="font-extrabold text-accent">{p.feePct.toFixed(2)}%<span className="text-xs font-normal text-muted"> / sweep</span></div>
+              </div>
+              <ul className="mt-2 space-y-1 text-xs text-muted">
+                {p.features.map(f => <li key={f}>✓ {f}</li>)}
+              </ul>
+              {p.id === current.id ? (
+                <div className="mt-3 text-center text-xs font-bold text-accent">Current plan</div>
+              ) : (
+                <button className="btn-primary mt-3 w-full !py-2 text-xs" disabled={changePlan.isPending}
+                  onClick={() => changePlan.mutate(p.id)}>
+                  Switch to {p.name} ({p.feePct.toFixed(2)}%)
+                </button>
+              )}
+            </div>
+          ))}
+          <p className="text-center text-xs text-muted">Switching applies the new rate to all subsequent sweeps immediately.</p>
+        </div>
+      </Modal>
+    </div>
+  );
+}

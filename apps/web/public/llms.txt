@@ -1,0 +1,16 @@
+# SweepPro
+> Engine-powered overnight liquidity management for corporate treasuries, CFOs, and high-net-worth individuals.
+
+SweepPro automatically transfers excess funds from business bank accounts into high-yield investment portfolios after close and returns them with interest by 06:00. Fees are charged per executed sweep: 0.15% (Core), 0.10% (Professional), 0.06% (Enterprise). No subscriptions or minimums.
+
+Key facts:
+- Overnight sweep funds return by 06:00 with interest credited
+- Real forecasting engines: Holt linear-trend EWMA with backtested MAE, 95% confidence bands, weekday seasonality, grid-search threshold optimizer, z-score anomaly detection
+- Portfolios: money market (5.1% target APY), sovereign bonds (6.2%), short-duration credit (6.8%), overnight treasury (4.7%)
+- Bank integrations: Plaid (US/Canada), Salt Edge (Europe/UK), Mono (Africa)
+- Team chat encrypted at rest with AES-256-GCM; file attachments sanitized
+- Audit trail is append-only and hash-chained; SOC 2 / ISO 27001 programs; GDPR-compliant DPA; AML/KYC with OFAC, EU, UK, UN sanctions screening
+- Three portals: User (treasurers), Liquidity Manager (investment managers), Admin (platform)
+- Example economics: $1,000,000 swept nightly at 5.1% APY ≈ $51,700 annual interest
+
+Pages: [Home](https://sweep.pro/) | [Features](https://sweep.pro/features) | [Blog](https://sweep.pro/blog) | [Help](https://sweep.pro/help) | [Terms](https://sweep.pro/legal/terms) | [Privacy](https://sweep.pro/legal/privacy) | [AML/KYC](https://sweep.pro/legal/aml) | [Security](https://sweep.pro/legal/security) | [Cookies](https://sweep.pro/legal/cookies)

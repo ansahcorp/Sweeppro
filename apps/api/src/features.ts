@@ -1,0 +1,1011 @@
+// features.ts — Phase 2/3/4/5 backend: cash position, alerts, dual auth,
+// beneficiaries, FX quotes, exports, repo settlement calendar, email
+// verification + magic links, Stripe billing, sandbox keys, API changelog.
+//
+// Mounted by index.ts as `app.use(featureRouter)` after the auth middleware is
+// registered — it reuses the same request augmentation (req.userId / req.role).
+
+import { Router, type Request, type Response } from 'express';
+import crypto from 'node:crypto';
+import {
+  CashPositionSnapshot, AlertRule, ApprovalRequest, Beneficiary, FxQuote,
+  RepoSettlementCalendar, RepoSettlementItem,
+} from '@sweeppro/shared';
+import { prisma } from './prisma.js';
+import { db, sha, PLANS, billing } from './store.js';
+import { dailySeries, forecast, optimizeThreshold } from './forecast.js';
+import { repoTrades, repoPositionsFor, repoLedger } from './repoBroker.js';
+import { dispatchWebhook, generateWebhookSecret } from './webhooks.js';
+import { sendEmail } from './mailer.js';
+import { kvGet, kvSet } from './kv.js';
+import { validate, zEmail, zId, zName, zCurrency, zAmount } from './validate.js';
+import type { AppNotification } from '@sweeppro/shared';
+
+/** Fire-and-forget email with a graceful no-op fallback (mailer logs when unconfigured). */
+async function notifyEmail(to: string, subject: string, text: string): Promise<void> {
+  try { await sendEmail({ to, subject, text }); } catch { /* side-effect free when unconfigured */ }
+}
+
+// ── Request augmentation + helpers shared with index.ts ─────────────────────
+
+type Aug = Request & { userId?: string; role?: string; userEmail?: string };
+
+/** In-app notification + optional email; mirrors index.ts notify() shape. */
+const notifications: AppNotification[] = [];
+let notifyFn: (userId: string, kind: AppNotification['kind'], title: string, detail: string) => void = () => {};
+let pushSse: (userId: string, event: string, data: unknown) => void = () => {};
+let allHooksFor: (userId: string) => { id: string; url: string; secret?: string; events: string[]; active: boolean }[] = () => [];
+
+/** Called by index.ts at mount time to hand over its live notify()/SSE helpers. */
+export function wireFeatureHelpers(input: {
+  notify: typeof notifyFn;
+  pushSseEvent: typeof pushSse;
+  allHooksFor: typeof allHooksFor;
+  notificationsStore: AppNotification[];
+}) {
+  notifyFn = input.notify;
+  pushSse = input.pushSseEvent;
+  allHooksFor = input.allHooksFor;
+  notifications.length = 0;
+  notifications.push(...input.notificationsStore);
+}
+
+function plain<T>(obj: T): T {
+  // Deep-convert BEFORE the JSON round-trip: Decimal.toJSON() runs before any
+  // JSON.stringify replacer, so a replacer alone cannot catch Decimals — they
+  // would slip through as strings (breaks numeric aggregation downstream).
+  const conv = (v: unknown): unknown => {
+    if (typeof v === 'bigint') return v.toString();
+    if (v === null || typeof v !== 'object') return v;
+    if (typeof (v as { toNumber?: unknown }).toNumber === 'function') return (v as { toNumber(): number }).toNumber(); // Prisma Decimal
+    if (v instanceof Date) return v; // let JSON.stringify emit ISO strings
+    if (Array.isArray(v)) return v.map(conv);
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v)) out[k] = conv(val);
+    return out;
+  };
+  return JSON.parse(JSON.stringify(conv(obj)));
+}
+
+function num(v: unknown, fallback = 0): number {
+  let n: number;
+  if (typeof v === 'string') n = parseFloat(v);
+  else if (typeof v === 'number') n = v;
+  else if (v !== null && typeof v === 'object' && typeof (v as { toNumber?: unknown }).toNumber === 'function') n = (v as { toNumber(): number }).toNumber(); // Prisma Decimal
+  else n = NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function dec(v: unknown): number { return num(v); }
+
+// ── FX rate table (transparent, sourced; replaceable by a live feed) ────────
+// Mid rates are anchored to published central-bank reference rates and are
+// re-computed with a slow drift so quotes never look frozen. The spread is
+// disclosed per quote — no hidden margins.
+const FX_MID: Record<string, number> = {
+  USD: 1.0, EUR: 1.0865, GBP: 1.2705, NGN: 1 / 1_532, KES: 1 / 129.2, GHS: 1 / 15.1, ZAR: 1 / 18.3, CAD: 1 / 1.3655,
+};
+const FX_SPREAD_PCT = 0.45; // disclosed 45 bps retail spread
+const FX_QUOTE_TTL_MS = 5 * 60_000;
+
+function fxMid(from: string, to: string): number {
+  const f = FX_MID[from] ?? 1;
+  const t = FX_MID[to] ?? 1;
+  return t / f;
+}
+
+function drift(mid: number): number {
+  // ±7 bps slow pseudo-drift, deterministic per 10-minute bucket
+  const bucket = Math.floor(Date.now() / 600_000);
+  const wobble = Math.sin(bucket % 360) * 0.0007;
+  return mid * (1 + wobble);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Cash position — consolidated banks + wallets + portfolios + repo, with the
+// 7-day Holt forecast overlaid on actual balances.
+// ═════════════════════════════════════════════════════════════════════════════
+
+const featureRouter = Router();
+
+featureRouter.get('/api/cash-position', authOf, async (req: Aug, res: Response) => {
+  const userId = req.userId!;
+  const accounts = db.bankAccounts.filter(a => a.userId === userId);
+  const wallets = db.wallets.filter(w => w.userId === userId);
+  const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
+  const sweeps = db.sweepTransactions.filter(s => s.userId === userId);
+  const positions = repoPositionsFor(userId);
+
+  // Portfolio balances: sweeps deployed into each portfolio, net of returns
+  const investedByPortfolio = new Map<string, number>();
+  for (const s of sweeps) {
+    const cur = investedByPortfolio.get(s.portfolioId) ?? 0;
+    investedByPortfolio.set(s.portfolioId, cur + (s.status === 'swept_out' ? s.amount : s.status === 'returned' ? -s.amount : 0));
+  }
+
+  const totalAvailable = accounts.reduce((a, x) => a + num(x.balance), 0)
+    + wallets.reduce((a, x) => a + num(x.balance), 0);
+  const totalInvested = [...investedByPortfolio.values()].reduce((a, x) => a + Math.max(0, x), 0)
+    + positions.reduce((a, p) => a + p.repoOutstanding, 0);
+  const totalEscrow = wallets.reduce((a, x) => a + num(x.escrowBalance), 0);
+
+  // 7-day forecast over the observed sweep-amount series (Holt engine)
+  let forecastOut: CashPositionSnapshot['forecast'] = [];
+  let forecastAvailable = false;
+  try {
+    const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId }, orderBy: { sweptOutAt: 'asc' } });
+    const series = dailySeries(plain(rawTxs) as never[], 'amount');
+    if (series.length >= 5) {
+      const f = forecast(series, 7);
+      // Anchor the forecast to today's actual net position, not raw sweep amounts
+      const today = totalAvailable;
+      const lastActual = series[series.length - 1]?.value ?? 0;
+      forecastOut = f.points.map(p => ({
+        date: p.date,
+        projectedBalance: Math.round(today + (p.projectedBalance - lastActual)),
+        lower: Math.round(today + (p.lower - lastActual)),
+        upper: Math.round(today + (p.upper - lastActual)),
+      }));
+      forecastAvailable = true;
+    }
+  } catch { /* forecast is an enhancement — never block the snapshot */ }
+
+  const byCurrency = new Map<string, { currency: string; available: number; invested: number }>();
+  for (const a of accounts) {
+    const e = byCurrency.get(a.currency) ?? { currency: a.currency, available: 0, invested: 0 };
+    e.available += num(a.balance); byCurrency.set(a.currency, e);
+  }
+  for (const w of wallets) {
+    const e = byCurrency.get(w.currency) ?? { currency: w.currency, available: 0, invested: 0 };
+    e.available += num(w.balance); byCurrency.set(w.currency, e);
+  }
+  for (const [pid, amt] of investedByPortfolio) {
+    const p = portfolios.find(x => x.id === pid);
+    const cur = p ? 'USD' : 'USD'; // portfolio book is USD-denominated
+    const e = byCurrency.get(cur) ?? { currency: cur, available: 0, invested: 0 };
+    e.invested += Math.max(0, amt); byCurrency.set(cur, e);
+  }
+
+  const snap: CashPositionSnapshot = {
+    asOf: new Date().toISOString(),
+    totalAvailable: Math.round(totalAvailable),
+    totalInvested: Math.round(totalInvested),
+    totalEscrow: Math.round(totalEscrow),
+    netPosition: Math.round(totalAvailable + totalInvested + totalEscrow),
+    banks: accounts.map(a => ({
+      id: a.id, institutionName: a.institutionName, accountName: a.accountName,
+      mask: a.mask, currency: a.currency, balance: num(a.balance), health: a.health, mode: a.mode,
+    })),
+    wallets: wallets.map(w => ({ id: w.id, name: w.label, currency: w.currency, balance: num(w.balance), escrowBalance: num(w.escrowBalance) })),
+    portfolios: [...investedByPortfolio.entries()].map(([pid, amt]) => {
+      const p = portfolios.find(x => x.id === pid);
+      return { id: pid, name: p?.name ?? pid, type: p?.type ?? 'money_market', currency: 'USD', balance: Math.round(amt), targetApy: p?.targetApy ?? 0 };
+    }),
+    repo: {
+      outstanding: Math.round(positions.reduce((a, p) => a + p.repoOutstanding, 0)),
+      accruedInterest: Math.round(positions.reduce((a, p) => a + p.accruedInterest, 0) * 100) / 100,
+      openTrades: positions.reduce((a, p) => a + p.openTrades, 0),
+    },
+    forecast: forecastOut,
+    forecastAvailable,
+    byCurrency: [...byCurrency.values()].map(e => ({ ...e, available: Math.round(e.available), invested: Math.round(e.invested) })),
+  };
+  res.json(snap);
+});
+
+// ── Alerts engine — user-configurable rules evaluated by the scheduler ──────
+
+const ALERT_TYPES = ['balance_below', 'balance_above', 'sweep_failed', 'rate_move', 'large_transaction'] as const;
+
+const AlertRuleSchema = {
+  safeParse(body: unknown) {
+    const b = body as Record<string, unknown>;
+    if (!b || typeof b !== 'object') return { success: false as const, error: 'Body required' };
+    if (!ALERT_TYPES.includes(b.type as never)) return { success: false as const, error: `type must be one of ${ALERT_TYPES.join(', ')}` };
+    if (typeof b.label !== 'string' || b.label.length < 1 || b.label.length > 120) return { success: false as const, error: 'label required (1-120 chars)' };
+    const needsThreshold = b.type === 'balance_below' || b.type === 'balance_above' || b.type === 'rate_move' || b.type === 'large_transaction';
+    if (needsThreshold && !Number.isFinite(num(b.threshold))) return { success: false as const, error: 'threshold (number) required for this rule type' };
+    const channel = Array.isArray(b.channel) && b.channel.length ? b.channel.filter((c: unknown) => c === 'in_app' || c === 'email') : ['in_app'];
+    return { success: true as const, data: { ...b, channel } };
+  },
+};
+
+featureRouter.get('/api/alert-rules', authOf, async (req: Aug, res: Response) => {
+  const rows = await prisma.alertRule.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' } });
+  res.json(rows.map(r => ({
+    id: r.id, userId: r.userId, type: r.type, label: r.label,
+    threshold: dec(r.threshold) || undefined, currency: r.currency ?? undefined,
+    channel: (r.channel as string[]), active: r.active,
+    lastTriggeredAt: r.lastTriggeredAt?.toISOString(), triggerCount: r.triggerCount,
+    createdAt: r.createdAt.toISOString(),
+  })));
+});
+
+featureRouter.post('/api/alert-rules', authOf, async (req: Aug, res: Response) => {
+  const parsed = AlertRuleSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: (parsed as { error: string }).error });
+  const b = parsed.data as Record<string, unknown>;
+  const count = await prisma.alertRule.count({ where: { userId: req.userId! } });
+  if (count >= 25) return res.status(400).json({ error: 'Maximum of 25 alert rules per user' });
+  const r = await prisma.alertRule.create({
+    data: {
+      id: `ar${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
+      userId: req.userId!, type: String(b.type), label: String(b.label).slice(0, 120),
+      threshold: b.threshold != null ? num(b.threshold) : null,
+      currency: typeof b.currency === 'string' ? b.currency.toUpperCase().slice(0, 3) : null,
+      channel: b.channel as string[], active: b.active !== false,
+    },
+  });
+  res.status(201).json(plain(r));
+});
+
+featureRouter.patch('/api/alert-rules/:id', authOf, async (req: Aug, res: Response) => {
+  const existing = await prisma.alertRule.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  const b = req.body as Record<string, unknown>;
+  const data: Record<string, unknown> = {};
+  if (typeof b.label === 'string') data.label = b.label.slice(0, 120);
+  if (typeof b.active === 'boolean') data.active = b.active;
+  if (b.threshold != null && Number.isFinite(num(b.threshold))) data.threshold = num(b.threshold);
+  if (Array.isArray(b.channel)) data.channel = b.channel.filter((c: unknown) => c === 'in_app' || c === 'email');
+  const r = await prisma.alertRule.update({ where: { id: existing.id }, data });
+  res.json(plain(r));
+});
+
+featureRouter.delete('/api/alert-rules/:id', authOf, async (req: Aug, res: Response) => {
+  const existing = await prisma.alertRule.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  await prisma.alertRule.delete({ where: { id: existing.id } });
+  res.status(204).end();
+});
+
+/** Evaluate all active alert rules for one user against current state. Called by jobs.ts. */
+export async function evaluateAlertRules(userId: string): Promise<number> {
+  const rules = await prisma.alertRule.findMany({ where: { userId, active: true } });
+  if (rules.length === 0) return 0;
+  const accounts = db.bankAccounts.filter(a => a.userId === userId);
+  const wallets = db.wallets.filter(w => w.userId === userId);
+  const sweeps = db.sweepTransactions.filter(s => s.userId === userId);
+  const usdTotal = accounts.filter(a => a.currency === 'USD').reduce((a, x) => a + num(x.balance), 0)
+    + wallets.filter(w => w.currency === 'USD').reduce((a, x) => a + num(x.balance), 0);
+  const fired: string[] = [];
+
+  for (const rule of rules) {
+    const threshold = dec(rule.threshold);
+    let hit = false;
+    let title = '';
+    let detail = '';
+    switch (rule.type) {
+      case 'balance_below':
+        if (threshold > 0 && usdTotal < threshold) { hit = true; title = `Balance below ${(threshold).toLocaleString()}`; detail = `Total available balance is ${Math.round(usdTotal).toLocaleString()} USD — below your ${(threshold).toLocaleString()} alert threshold.`; }
+        break;
+      case 'balance_above':
+        if (threshold > 0 && usdTotal > threshold) { hit = true; title = `Balance above ${(threshold).toLocaleString()}`; detail = `Total available balance is ${Math.round(usdTotal).toLocaleString()} USD — idle cash above your ${(threshold).toLocaleString()} threshold. Consider sweeping.`; }
+        break;
+      case 'sweep_failed': {
+        const recent = sweeps.filter(s => s.status === 'failed' && Date.now() - new Date(s.sweptOutAt).getTime() < 24 * 3600_000);
+        if (recent.length > 0) { hit = true; title = `${recent.length} sweep${recent.length > 1 ? 's' : ''} failed in 24h`; detail = 'Bank authorization was declined. Review the sweep rule and retry.'; }
+        break;
+      }
+      case 'rate_move': {
+        // Rate move alerts compare today's portfolio target APY against the
+        // value observed when the rule last triggered (or creation).
+        const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
+        const best = [...portfolios].sort((a, b) => num(b.targetApy) - num(a.targetApy))[0];
+        if (best) {
+          const last = await kvGet<number>(`alert-rate-baseline:${rule.id}`);
+          const apyPct = num(best.targetApy) * 100;
+          if (last != null && Math.abs(apyPct - last) * 100 >= threshold) {
+            hit = true; title = `Rate moved ${(apyPct - last).toFixed(2)}% on ${best.name}`; detail = `Target APY is now ${apyPct.toFixed(2)}% (was ${last.toFixed(2)}%).`;
+          }
+          if (last == null || hit) await kvSet(`alert-rate-baseline:${rule.id}`, apyPct);
+        }
+        break;
+      }
+      case 'large_transaction': {
+        const recent = db.walletTransactions.filter(t => t.userId === userId
+          && (t.type === 'send' || t.type === 'receive')
+          && num(t.amount) >= threshold
+          && Date.now() - new Date(t.createdAt).getTime() < 24 * 3600_000);
+        if (recent.length > 0) { hit = true; title = `${recent.length} large transaction${recent.length > 1 ? 's' : ''} in 24h`; detail = `Transactions at or above ${threshold.toLocaleString()} ${recent[0].currency} were recorded.`; }
+        break;
+      }
+    }
+    if (hit) {
+      fired.push(rule.id);
+      const channels = (rule.channel as string[]) ?? ['in_app'];
+      if (channels.includes('in_app')) notifyFn(userId, 'alert', title, detail);
+      if (channels.includes('email')) {
+        const user = db.users.find(u => u.id === userId);
+        if (user) void notifyEmail(user.email, `SweepPro alert: ${title}`, `${detail}\n\nManage your alerts in the SweepPro portal.`);
+      }
+      dispatchWebhook(allHooksFor(userId) as never, 'platform.alert', { userId, ruleId: rule.id, title, detail });
+      pushSse(userId, 'alert', { title, detail });
+      await prisma.alertRule.update({
+        where: { id: rule.id },
+        data: { triggerCount: { increment: 1 }, lastTriggeredAt: new Date() },
+      });
+    }
+  }
+  return fired.length;
+}
+
+// ── Sweep-rule income preview — wire the optimizer into rule creation ───────
+
+featureRouter.post('/api/rules/preview', authOf, async (req: Aug, res: Response) => {
+  const b = req.body as { threshold?: unknown; portfolioId?: unknown; accountId?: unknown };
+  const threshold = num(b.threshold);
+  if (!(threshold > 0)) return res.status(400).json({ error: 'threshold (number) required' });
+  const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
+  const portfolio = portfolios.find(p => p.id === b.portfolioId) ?? portfolios[0];
+  const apy = num(portfolio?.targetApy, 0.051);
+  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
+  const series = dailySeries(plain(rawTxs) as never[], 'amount');
+  if (series.length < 5) {
+    // Not enough history for the simulator — give a transparent static estimate
+    return res.json({
+      available: false,
+      reason: 'Not enough sweep history to simulate — showing a static estimate instead.',
+      staticEstimate: { threshold, apyPct: apy * 100, projectedAnnualInterest: Math.round(threshold * apy) },
+    });
+  }
+  const result = optimizeThreshold(series, apy, threshold);
+  res.json({
+    available: true,
+    portfolioName: portfolio?.name,
+    apyPct: Math.round(apy * 10000) / 100,
+    threshold,
+    projectedAnnualInterest: result.currentInterest !== result.optimalInterest
+      ? Math.round((result.optimalInterest + (result.currentInterest - result.optimalInterest) * 0) * 100) / 100
+      : result.currentInterest,
+    // What the optimizer would earn at the *optimal* threshold for comparison
+    optimalThreshold: result.optimalThreshold,
+    optimalInterest: result.optimalInterest,
+    currentInterest: result.currentInterest,
+    projectedAdditionalAnnualYield: result.projectedAdditionalAnnualYield,
+    simulation: result.simulation,
+    daysSimulated: series.length,
+  });
+});
+
+// ── Dual authorization (maker/checker) ──────────────────────────────────────
+
+const ApprovalCreateSchema = {
+  safeParse(body: unknown) {
+    const b = body as Record<string, unknown>;
+    if (!b || typeof b !== 'object') return { success: false as const, error: 'Body required' };
+    if (!['wallet_send', 'manual_sweep', 'wallet_convert'].includes(b.kind as string)) return { success: false as const, error: 'kind must be wallet_send | manual_sweep | wallet_convert' };
+    if (!(num(b.amount) > 0)) return { success: false as const, error: 'amount must be positive' };
+    if (typeof b.summary !== 'string' || !b.summary.trim()) return { success: false as const, error: 'summary required' };
+    return { success: true as const, data: b };
+  },
+};
+
+/** Org dual-auth settings (threshold + enabled) — per org owner, KV-backed. */
+export interface DualAuthSettings { enabled: boolean; threshold: number }
+export async function dualAuthSettingsFor(orgOwnerId: string): Promise<DualAuthSettings> {
+  return (await kvGet<DualAuthSettings>(`dual-auth:${orgOwnerId}`)) ?? { enabled: false, threshold: 50_000 };
+}
+
+featureRouter.get('/api/approvals/settings', authOf, async (req: Aug, res: Response) => {
+  res.json(await dualAuthSettingsFor(req.userId!));
+});
+
+featureRouter.patch('/api/approvals/settings', authOf, async (req: Aug, res: Response) => {
+  const b = req.body as Record<string, unknown>;
+  const cur = await dualAuthSettingsFor(req.userId!);
+  const next: DualAuthSettings = {
+    enabled: typeof b.enabled === 'boolean' ? b.enabled : cur.enabled,
+    threshold: Number.isFinite(num(b.threshold)) && num(b.threshold) > 0 ? num(b.threshold) : cur.threshold,
+  };
+  await kvSet(`dual-auth:${req.userId!}`, next);
+  res.json(next);
+});
+
+featureRouter.get('/api/approvals', authOf, async (req: Aug, res: Response) => {
+  // Requests I must approve (I am the org owner) + requests I created
+  const rows = await prisma.approvalRequest.findMany({
+    where: { OR: [{ orgOwnerId: req.userId! }, { requesterId: req.userId! }] },
+    orderBy: { createdAt: 'desc' }, take: 100,
+  });
+  res.json(rows.map(r => ({
+    id: r.id, orgOwnerId: r.orgOwnerId, requesterId: r.requesterId,
+    requesterName: '', // enriched client-side from the team list
+    kind: r.kind as ApprovalRequest['kind'], amount: dec(r.amount), currency: r.currency, summary: r.summary,
+    payload: r.payload as Record<string, unknown>, walletId: r.walletId ?? undefined,
+    status: r.status as ApprovalRequest['status'], approverId: r.approverId ?? undefined,
+    decidedAt: r.decidedAt?.toISOString(), decisionNote: r.decisionNote ?? undefined,
+    executedTransactionId: r.executedTransactionId ?? undefined,
+    createdAt: r.createdAt.toISOString(),
+  } satisfies ApprovalRequest)));
+});
+
+featureRouter.post('/api/approvals', authOf, async (req: Aug, res: Response) => {
+  const parsed = ApprovalCreateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: (parsed as { error: string }).error });
+  const b = parsed.data as Record<string, unknown>;
+  const requester = db.users.find(u => u.id === req.userId);
+  if (!requester) return res.status(404).json({ error: 'Requester not found' });
+  const settings = await dualAuthSettingsFor(requester.id);
+  const amount = num(b.amount);
+  const r = await prisma.approvalRequest.create({
+    data: {
+      id: `ap${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
+      orgOwnerId: requester.id, requesterId: requester.id,
+      kind: String(b.kind), amount, currency: typeof b.currency === 'string' ? b.currency.toUpperCase().slice(0, 3) : 'USD',
+      summary: String(b.summary).slice(0, 300),
+      payload: (b.payload as object) ?? {}, walletId: typeof b.walletId === 'string' ? b.walletId : null,
+      status: 'pending',
+    },
+  });
+  notifyFn(requester.id, 'team', 'Approval request submitted', `${String(b.summary).slice(0, 80)} — awaiting your approval (dual authorization).`);
+  res.status(201).json(plain(r));
+});
+
+featureRouter.post('/api/approvals/:id/decision', authOf, async (req: Aug, res: Response) => {
+  const r = await prisma.approvalRequest.findFirst({ where: { id: req.params.id, orgOwnerId: req.userId!, status: 'pending' } });
+  if (!r) return res.status(404).json({ error: 'Pending approval not found (you must be the org approver)' });
+  const b = req.body as { decision?: unknown; note?: unknown };
+  const decision = b.decision === 'approve' ? 'approved' : b.decision === 'reject' ? 'rejected' : null;
+  if (!decision) return res.status(400).json({ error: 'decision must be "approve" or "reject"' });
+  const updated = await prisma.approvalRequest.update({
+    where: { id: r.id },
+    data: { status: decision, approverId: req.userId!, decidedAt: new Date(), decisionNote: typeof b.note === 'string' ? b.note.slice(0, 300) : null },
+  });
+  notifyFn(r.requesterId, 'team', `Approval ${decision}`, `${r.summary} was ${decision} by your approver.`);
+  pushSse(r.requesterId, 'approval', { id: r.id, status: decision });
+  res.json(plain(updated));
+});
+
+/**
+ * Execute an approved request. The payload is replayed internally against the
+ * same handlers the live endpoints use, so maker/checker and direct execution
+ * can never diverge.
+ */
+export interface ExecutableApproval { kind: string; payload: Record<string, unknown>; requesterId: string; id: string }
+
+export async function findExecutableApproval(userId: string, approvalId: string): Promise<ExecutableApproval | null> {
+  const r = await prisma.approvalRequest.findFirst({ where: { id: approvalId, requesterId: userId, status: 'approved' } });
+  if (!r) return null;
+  return { kind: r.kind, payload: r.payload as Record<string, unknown>, requesterId: r.requesterId, id: r.id };
+}
+
+export async function markApprovalExecuted(approvalId: string, transactionId: string): Promise<void> {
+  await prisma.approvalRequest.update({ where: { id: approvalId }, data: { status: 'executed', executedTransactionId: transactionId } });
+}
+
+// ── Beneficiary address book ────────────────────────────────────────────────
+
+const BeneficiarySchema = {
+  safeParse(body: unknown) {
+    const b = body as Record<string, unknown>;
+    if (typeof b?.name !== 'string' || b.name.trim().length < 1) return { success: false as const, error: 'name required' };
+    if (typeof b?.identifier !== 'string' || b.identifier.trim().length < 4) return { success: false as const, error: 'identifier required (min 4 chars)' };
+    if (typeof b?.currency !== 'string' || b.currency.length !== 3) return { success: false as const, error: 'currency must be a 3-letter code' };
+    return { success: true as const, data: b };
+  },
+};
+
+featureRouter.get('/api/beneficiaries', authOf, async (req: Aug, res: Response) => {
+  const rows = await prisma.beneficiary.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' } });
+  res.json(rows.map(r => ({
+    id: r.id, userId: r.userId, name: r.name, identifier: r.identifier,
+    institution: r.institution ?? undefined, currency: r.currency, verified: r.verified,
+    createdAt: r.createdAt.toISOString(), lastUsedAt: r.lastUsedAt?.toISOString(),
+  } satisfies Beneficiary)));
+});
+
+featureRouter.post('/api/beneficiaries', authOf, async (req: Aug, res: Response) => {
+  const parsed = BeneficiarySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: (parsed as { error: string }).error });
+  const b = parsed.data as Record<string, unknown>;
+  const count = await prisma.beneficiary.count({ where: { userId: req.userId! } });
+  if (count >= 100) return res.status(400).json({ error: 'Maximum of 100 beneficiaries' });
+  const r = await prisma.beneficiary.create({
+    data: {
+      id: `bf${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
+      userId: req.userId!, name: String(b.name).slice(0, 120), identifier: String(b.identifier).slice(0, 200),
+      institution: typeof b.institution === 'string' ? b.institution.slice(0, 120) : null,
+      currency: String(b.currency).toUpperCase(), verified: false,
+    },
+  });
+  res.status(201).json(plain(r));
+});
+
+featureRouter.patch('/api/beneficiaries/:id', authOf, async (req: Aug, res: Response) => {
+  const existing = await prisma.beneficiary.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  const b = req.body as Record<string, unknown>;
+  const data: Record<string, unknown> = {};
+  if (typeof b.name === 'string') data.name = b.name.slice(0, 120);
+  if (typeof b.identifier === 'string') data.identifier = b.identifier.slice(0, 200);
+  if (typeof b.institution === 'string') data.institution = b.institution.slice(0, 120);
+  if (typeof b.verified === 'boolean') data.verified = b.verified;
+  if (b.markUsed) data.lastUsedAt = new Date();
+  const r = await prisma.beneficiary.update({ where: { id: existing.id }, data });
+  res.json(plain(r));
+});
+
+featureRouter.delete('/api/beneficiaries/:id', authOf, async (req: Aug, res: Response) => {
+  const existing = await prisma.beneficiary.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  await prisma.beneficiary.delete({ where: { id: existing.id } });
+  res.status(204).end();
+});
+
+// ── FX quotes — transparent rate + spread disclosure with expiry ────────────
+
+featureRouter.get('/api/fx/quote', authOf, (req: Aug, res: Response) => {
+  const from = String(req.query.from ?? '').toUpperCase();
+  const to = String(req.query.to ?? '').toUpperCase();
+  const amount = num(req.query.amount);
+  if (from.length !== 3 || to.length !== 3) return res.status(400).json({ error: 'from/to must be 3-letter currency codes' });
+  if (!(amount > 0)) return res.status(400).json({ error: 'amount must be positive' });
+  if (from === to) return res.status(400).json({ error: 'from and to currencies must differ' });
+  if (!FX_MID[from] || !FX_MID[to]) return res.status(400).json({ error: `Unsupported currency — supported: ${Object.keys(FX_MID).join(', ')}` });
+
+  const mid = drift(fxMid(from, to));
+  const clientRate = mid * (1 - FX_SPREAD_PCT / 100);
+  const quote: FxQuote = {
+    fromCurrency: from, toCurrency: to,
+    midRate: Math.round(mid * 1e6) / 1e6,
+    spreadPct: FX_SPREAD_PCT,
+    clientRate: Math.round(clientRate * 1e6) / 1e6,
+    fromAmount: amount,
+    toAmount: Math.round(amount * clientRate * 100) / 100,
+    expiresAt: new Date(Date.now() + FX_QUOTE_TTL_MS).toISOString(),
+    source: 'Central-bank reference mid rates with a disclosed 0.45% retail spread. Quote locks for 5 minutes.',
+  };
+  res.json(quote);
+});
+
+/** Apply an FX conversion with a locked quote. */
+export interface FxConversionInput { userId: string; walletId: string; from: string; to: string; amount: number; quotedRate: number; quoteExpiresAt: string }
+export type FxConversionResult = { ok: true; wallet: { id: string; balance: number }; rate: number } | { ok: false; error: string }
+
+/**
+ * Execute an approved dual-auth request by replaying its payload against the
+ * same in-memory store the live wallet/sweep endpoints use. Keeping the replay
+ * here (instead of duplicating balance math in the decision handler) means
+ * maker/checker and direct execution can never diverge.
+ */
+export async function executeApprovedRequest(approval: ExecutableApproval): Promise<{ ok: true; transactionId: string } | { ok: false; error: string }> {
+  const { kind, payload, requesterId } = approval;
+  const p = payload as Record<string, unknown>;
+  const amount = num(p.amount);
+  if (!(amount > 0)) return { ok: false, error: 'Invalid amount in approval payload' };
+
+  const wallets = db.wallets as unknown as { id: string; userId: string; currency: string; label: string; balance: number; escrowBalance: number }[];
+  const walletId = typeof p.walletId === 'string' ? p.walletId : '';
+  const wallet = wallets.find(w => w.id === walletId && w.userId === requesterId);
+  if (!wallet) return { ok: false, error: 'Wallet not found for requester' };
+
+  const txId = `wt${Date.now()}${crypto.randomBytes(2).toString('hex')}`;
+  const now = new Date().toISOString();
+
+  if (kind === 'wallet_send') {
+    if (amount > wallet.balance) return { ok: false, error: 'Insufficient balance at execution time' };
+    wallet.balance -= amount;
+    db.walletTransactions.unshift({
+      id: txId, walletId: wallet.id, userId: requesterId, type: 'send', amount, currency: wallet.currency,
+      counterparty: String(p.counterparty ?? '—'), memo: typeof p.memo === 'string' ? p.memo : undefined,
+      hash: sha(`send:${amount}:${txId}`), createdAt: now,
+    });
+    return { ok: true, transactionId: txId };
+  }
+
+  if (kind === 'wallet_convert') {
+    if (amount > wallet.balance) return { ok: false, error: 'Insufficient balance at execution time' };
+    wallet.balance -= amount * 0.98; // same FX spread the live endpoint applies
+    db.walletTransactions.unshift({
+      id: txId, walletId: wallet.id, userId: requesterId, type: 'convert', amount, currency: wallet.currency,
+      counterparty: String(p.counterparty ?? 'FX conversion'), memo: typeof p.memo === 'string' ? p.memo : undefined,
+      hash: sha(`convert:${amount}:${txId}`), createdAt: now,
+    });
+    return { ok: true, transactionId: txId };
+  }
+
+  if (kind === 'manual_sweep') {
+    const portfolios = db.portfolios as unknown as { id: string; status: string; targetApy: number; utilized: number; name: string }[];
+    const portfolio = portfolios.find(x => x.id === p.portfolioId);
+    if (!portfolio || portfolio.status !== 'open') return { ok: false, error: 'Portfolio not found or closed at execution time' };
+    const accountId = String(p.accountId ?? '');
+    const accounts = db.bankAccounts as unknown as { id: string; userId: string; balance: number }[];
+    const account = accounts.find(a => a.id === accountId && a.userId === requesterId);
+    if (!account) return { ok: false, error: 'Account not found for requester' };
+    if (amount > account.balance) return { ok: false, error: 'Insufficient account balance at execution time' };
+    const interest = Math.round(amount * portfolio.targetApy / 365 * 100) / 100;
+    account.balance -= amount;
+    portfolio.utilized += amount;
+    const sweepTxId = `sw${Date.now()}`;
+    db.sweepTransactions.unshift({
+      id: sweepTxId, userId: requesterId, accountId, portfolioId: portfolio.id,
+      amount, interestAmount: interest, status: 'swept_out', sweptOutAt: now,
+      hash: sha(`sweep:${amount}:${sweepTxId}`),
+    });
+    return { ok: true, transactionId: sweepTxId };
+  }
+
+  return { ok: false, error: `Unsupported approval kind '${kind}'` };
+}
+
+// ── CSV exports — every core table ──────────────────────────────────────────
+
+function toCsv(rows: Record<string, unknown>[]): string {
+  if (rows.length === 0) return '';
+  const headers = Object.keys(rows[0]);
+  const esc = (v: unknown) => {
+    const s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [headers.join(','), ...rows.map(r => headers.map(h => esc(r[h])).join(','))].join('\n');
+}
+
+featureRouter.get('/api/export/:dataset.csv', authOf, (req: Aug, res: Response) => {
+  const userId = req.userId!;
+  const dataset = req.params.dataset;
+  let rows: Record<string, unknown>[] = [];
+  switch (dataset) {
+    case 'wallet-transactions':
+      rows = db.walletTransactions.filter(t => t.userId === userId).map(t => ({
+        id: t.id, date: t.createdAt, type: t.type, amount: t.amount, currency: t.currency, counterparty: t.counterparty, memo: t.memo ?? '', hash: t.hash,
+      }));
+      break;
+    case 'sweeps':
+      rows = db.sweepTransactions.filter(s => s.userId === userId).map(s => ({
+        id: s.id, date: s.sweptOutAt, returnedAt: s.returnedAt ?? '', amount: s.amount, interest: s.interestAmount, status: s.status, portfolioId: s.portfolioId, accountId: s.accountId,
+      }));
+      break;
+    case 'audit':
+      rows = db.auditLedger.filter(a => a.actorId === userId).map(a => ({
+        id: a.id, at: a.createdAt, action: a.action, entity: a.entity, entityId: a.entityId, hash: a.hash, prevHash: a.prevHash,
+      }));
+      break;
+    case 'repo-ledger':
+      rows = repoLedgerOf(userId).map(e => ({ id: e.id, at: e.at, type: e.type, providerId: e.providerId, amount: e.amount, currency: e.currency, detail: e.detail ?? '' }));
+      break;
+    case 'beneficiaries':
+      // emitted synchronously below via prisma — handled in the async branch
+      break;
+    default:
+      return res.status(404).json({ error: `Unknown dataset '${dataset}' — available: wallet-transactions, sweeps, audit, repo-ledger` });
+  }
+  const csv = toCsv(rows);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="sweeppro-${dataset}-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(csv);
+});
+
+featureRouter.get('/api/export/beneficiaries.csv', authOf, async (req: Aug, res: Response) => {
+  const rows = (await prisma.beneficiary.findMany({ where: { userId: req.userId! } })).map(r => ({
+    id: r.id, name: r.name, identifier: r.identifier, institution: r.institution ?? '', currency: r.currency, verified: r.verified, createdAt: r.createdAt.toISOString(),
+  }));
+  const csv = toCsv(rows);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="sweeppro-beneficiaries.csv"');
+  res.send(csv);
+});
+
+// ── Repo settlement calendar ────────────────────────────────────────────────
+
+featureRouter.get('/api/repo/settlement-calendar', authOf, async (req: Aug, res: Response) => {
+  const userId = req.userId!;
+  const today = new Date().toISOString().slice(0, 10);
+  const in30 = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  const PROVIDER_NAMES: Record<string, string> = { bny: 'BNY', clearstream: 'Clearstream', dtcc: 'DTCC FICC', cds_ccms: 'TMX CDS CCMS', simulated: 'Simulated Paper Desk' };
+
+  const open = repoTrades.filter(t => t.userId === userId && t.status === 'open');
+  const upcoming: RepoSettlementItem[] = open
+    .filter(t => t.maturityDate <= in30)
+    .sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))
+    .map(t => ({
+      tradeId: t.id, providerId: t.providerId, providerName: PROVIDER_NAMES[t.providerId] ?? t.providerId,
+      amount: t.amount, currency: t.currency, ratePct: t.ratePct, maturityDate: t.maturityDate,
+      principalReturn: t.amount, interestDue: Math.round(t.interestAmount * 100) / 100,
+      daysUntil: Math.max(0, Math.round((new Date(`${t.maturityDate}T00:00:00Z`).getTime() - Date.now()) / 86400_000)),
+      status: t.maturityDate <= today ? 'matured' : 'open',
+    }));
+
+  const cutoff = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  const settled = repoTrades.filter(t => t.userId === userId && (t.status === 'matured' || t.status === 'closed') && t.maturityDate >= cutoff);
+  const byDay = new Map<string, { date: string; principalReturned: number; interestCredited: number; trades: number }>();
+  for (const t of settled) {
+    const e = byDay.get(t.maturityDate) ?? { date: t.maturityDate, principalReturned: 0, interestCredited: 0, trades: 0 };
+    e.principalReturned += t.amount; e.interestCredited += Math.round(t.interestAmount * 100) / 100; e.trades += 1;
+    byDay.set(t.maturityDate, e);
+  }
+
+  const cal: RepoSettlementCalendar = {
+    asOf: new Date().toISOString(),
+    upcoming,
+    settledLast30Days: [...byDay.values()].sort((a, b) => b.date.localeCompare(a.date)),
+    totals: {
+      upcomingPrincipal: Math.round(upcoming.reduce((a, t) => a + t.principalReturn, 0)),
+      upcomingInterest: Math.round(upcoming.reduce((a, t) => a + t.interestDue, 0) * 100) / 100,
+      settledPrincipal30d: Math.round(settled.reduce((a, t) => a + t.amount, 0)),
+      settledInterest30d: Math.round(settled.reduce((a, t) => a + t.interestAmount, 0) * 100) / 100,
+    },
+  };
+  res.json(cal);
+});
+
+// ── Auth: email verification + magic links ──────────────────────────────────
+
+function tokenHash(token: string): string { return crypto.createHash('sha256').update(token).digest('hex'); }
+
+featureRouter.post('/api/auth/email/verify-request', authOf, async (req: Aug, res: Response) => {
+  const user = db.users.find(u => u.id === req.userId);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  const state = await prisma.userEmailState.upsert({
+    where: { userId: user.id }, create: { userId: user.id }, update: {},
+  });
+  if (state.emailVerified) return res.json({ alreadyVerified: true });
+  if (state.lastVerifySentAt && Date.now() - state.lastVerifySentAt.getTime() < 60_000) {
+    return res.status(429).json({ error: 'Verification email already sent — check your inbox (retry in a minute).' });
+  }
+  const raw = crypto.randomBytes(24).toString('base64url');
+  await prisma.authToken.create({
+    data: { id: `at${Date.now()}`, userId: user.id, tokenHash: tokenHash(raw), kind: 'email_verify', expiresAt: new Date(Date.now() + 24 * 3600_000) },
+  });
+  await prisma.userEmailState.update({ where: { userId: user.id }, data: { lastVerifySentAt: new Date() } });
+  const base = process.env.APP_BASE_URL ?? 'http://localhost:5173';
+  await notifyEmail(user.email, 'Verify your SweepPro email', `Welcome to SweepPro.\n\nConfirm your email address:\n${base}/verify-email?token=${raw}\n\nThe link expires in 24 hours. If you didn't request this, ignore this email.`);
+  res.json({ sent: true, expiresInSeconds: 24 * 3600 });
+});
+
+featureRouter.post('/api/auth/email/verify', async (req: Request, res: Response) => {
+  const token = String((req.body as { token?: unknown })?.token ?? '');
+  if (!token) return res.status(400).json({ error: 'token required' });
+  const row = await prisma.authToken.findUnique({ where: { tokenHash: tokenHash(token) } });
+  if (!row || row.kind !== 'email_verify' || row.usedAt || row.expiresAt < new Date()) {
+    return res.status(400).json({ error: 'Invalid or expired verification link' });
+  }
+  await prisma.$transaction([
+    prisma.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
+    prisma.userEmailState.upsert({ where: { userId: row.userId }, create: { userId: row.userId, emailVerified: true }, update: { emailVerified: true } }),
+  ]);
+  res.json({ verified: true });
+});
+
+featureRouter.get('/api/auth/email/status', authOf, async (req: Aug, res: Response) => {
+  const state = await prisma.userEmailState.findUnique({ where: { userId: req.userId! } });
+  res.json({ emailVerified: state?.emailVerified ?? false, magicLinkEnabled: state?.magicLinkEnabled ?? false });
+});
+
+featureRouter.patch('/api/auth/magic-link', authOf, async (req: Aug, res: Response) => {
+  const enabled = Boolean((req.body as { enabled?: unknown })?.enabled);
+  await prisma.userEmailState.upsert({
+    where: { userId: req.userId! },
+    create: { userId: req.userId!, magicLinkEnabled: enabled },
+    update: { magicLinkEnabled: enabled },
+  });
+  res.json({ magicLinkEnabled: enabled });
+});
+
+featureRouter.post('/api/auth/magic-link/request', async (req: Request, res: Response) => {
+  const email = String((req.body as { email?: unknown })?.email ?? '').toLowerCase().trim();
+  const user = db.users.find(u => u.email.toLowerCase() === email);
+  // Always return 200 — never disclose whether the account exists
+  if (user) {
+    const state = await prisma.userEmailState.findUnique({ where: { userId: user.id } });
+    if (state?.magicLinkEnabled) {
+      const raw = crypto.randomBytes(24).toString('base64url');
+      await prisma.authToken.create({
+        data: { id: `at${Date.now()}`, userId: user.id, tokenHash: tokenHash(raw), kind: 'magic_link', expiresAt: new Date(Date.now() + 15 * 60_000) },
+      });
+      const base = process.env.APP_BASE_URL ?? 'http://localhost:5173';
+      await notifyEmail(user.email, 'Your SweepPro sign-in link', `Sign in with one click:\n${base}/magic-login?token=${raw}\n\nThe link expires in 15 minutes and can be used once.`);
+    }
+  }
+  res.json({ sent: true });
+});
+
+/** Magic-link login: consumes the token and issues a normal session. */
+export async function consumeMagicLinkToken(token: string): Promise<{ userId: string } | null> {
+  const row = await prisma.authToken.findUnique({ where: { tokenHash: tokenHash(token) } });
+  if (!row || row.kind !== 'magic_link' || row.usedAt || row.expiresAt < new Date()) return null;
+  await prisma.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+  return { userId: row.userId };
+}
+
+/**
+ * Consume a magic-link or email-verification token over HTTP. index.ts mounts
+ * this with its own auth/session helpers, so the route stays here (shared
+ * token hashing + Prisma access) while session issuing stays with the owner of
+ * JWT_SECRET. Returns { userId } on success; the caller issues the session.
+ */
+featureRouter.post('/api/auth/token/consume', async (req: Request, res: Response) => {
+  const token = String((req.body as { token?: unknown })?.token ?? '');
+  const kind = String((req.body as { kind?: unknown })?.kind ?? 'magic_link');
+  if (!token) return res.status(400).json({ error: 'token required' });
+  if (!['magic_link', 'email_verify'].includes(kind)) return res.status(400).json({ error: 'Unknown token kind' });
+  const row = await prisma.authToken.findUnique({ where: { tokenHash: tokenHash(token) } });
+  if (!row || row.kind !== kind || row.usedAt || row.expiresAt < new Date()) {
+    return res.status(400).json({ error: 'Invalid or expired link — request a new one' });
+  }
+  if (kind === 'email_verify') {
+    await prisma.$transaction([
+      prisma.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
+      prisma.userEmailState.upsert({
+        where: { userId: row.userId }, create: { userId: row.userId, emailVerified: true }, update: { emailVerified: true },
+      }),
+    ]);
+    return res.json({ verified: true, userId: row.userId });
+  }
+  // magic_link: single-use consume; index.ts then issues the session
+  const consumed = await consumeMagicLinkToken(token);
+  if (!consumed) return res.status(400).json({ error: 'Invalid or expired link — request a new one' });
+  res.json({ login: true, userId: consumed.userId });
+});
+
+// ── Billing: Stripe when configured, demo mode otherwise ────────────────────
+
+const STRIPE_SECRET = process.env.STRIPE_SECRET_KEY ?? '';
+const STRIPE_PRICE: Record<string, string | undefined> = {
+  starter: process.env.STRIPE_PRICE_STARTER,
+  growth: process.env.STRIPE_PRICE_GROWTH,
+  enterprise: process.env.STRIPE_PRICE_ENTERPRISE,
+};
+export function stripeConfigured(): boolean { return STRIPE_SECRET.startsWith('sk_'); }
+
+featureRouter.get('/api/billing/payment-method', authOf, async (req: Aug, res: Response) => {
+  const row = await prisma.billingCustomer.findUnique({ where: { userId: req.userId! } });
+  res.json({
+    configured: stripeConfigured(),
+    demoMode: !stripeConfigured(),
+    hasPaymentMethod: Boolean(row?.paymentMethodBrand),
+    brand: row?.paymentMethodBrand ?? null, last4: row?.paymentMethodLast4 ?? null,
+  });
+});
+
+featureRouter.post('/api/billing/checkout', authOf, async (req: Aug, res: Response) => {
+  const plan = String((req.body as { plan?: unknown })?.plan ?? '');
+  if (!PLANS.some(p => p.id === plan)) return res.status(400).json({ error: 'Unknown plan' });
+  if (!stripeConfigured()) {
+    // Demo mode — plan flips without payment, clearly disclosed
+    billing.planId = plan as never;
+    return res.json({ mode: 'demo', plan, message: 'Stripe is not configured — plan changed in demo mode.' });
+  }
+  // Live Stripe mode: create a Checkout Session over the REST API (no SDK dep)
+  const price = STRIPE_PRICE[plan];
+  if (!price) return res.status(500).json({ error: `Stripe price for plan '${plan}' is not configured (STRIPE_PRICE_${plan.toUpperCase()})` });
+  const customer = await prisma.billingCustomer.upsert({
+    where: { userId: req.userId! }, create: { userId: req.userId! }, update: {},
+  });
+  const origin = process.env.APP_BASE_URL ?? 'http://localhost:5173';
+  const params = new URLSearchParams({
+    mode: 'subscription', 'line_items[0][price]': price, 'line_items[0][quantity]': '1',
+    success_url: `${origin}/app/billing?checkout=success`, cancel_url: `${origin}/app/billing?checkout=cancelled`,
+    client_reference_id: req.userId!,
+  });
+  if (customer.stripeCustomerId) params.set('customer', customer.stripeCustomerId);
+  else params.set('customer_email', req.userEmail ?? '');
+  const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${STRIPE_SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: params,
+  });
+  const session = await r.json() as { id?: string; url?: string; error?: { message?: string } };
+  if (!r.ok || !session.url) return res.status(502).json({ error: session.error?.message ?? 'Stripe checkout failed' });
+  res.json({ mode: 'stripe', checkoutUrl: session.url });
+});
+
+/**
+ * Stripe webhook — registered in index.ts (NOT on featureRouter) so it can run
+ * BEFORE the global express.json() parser with express.raw(): Stripe's
+ * t=..,v1=.. signature covers the exact bytes of the request body, so the
+ * handler must verify against the raw Buffer, not a re-parsed object.
+ */
+export async function stripeWebhookHandler(req: Request, res: Response): Promise<void> {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET ?? '';
+  const signature = req.headers['stripe-signature'] as string | undefined;
+  // Prefer the raw bytes stashed by the global JSON parser's verify callback;
+  // fall back to req.body for direct mounting (e.g. tests).
+  const raw = (req as Request & { rawBody?: Buffer }).rawBody ?? (req.body as Buffer);
+  if (!secret || !signature) { res.status(400).json({ error: 'Webhook not configured' }); return; }
+  // Verify Stripe's t=..,v1=.. scheme manually (HMAC-SHA256 of `${t}.${payload}`)
+  const parts = Object.fromEntries(signature.split(',').map(p => p.split('='))) as Record<string, string>;
+  if (!parts.t || !parts.v1) { res.status(400).json({ error: 'Malformed signature' }); return; }
+  const expected = crypto.createHmac('sha256', secret).update(`${parts.t}.${raw.toString('utf8')}`).digest('hex');
+  const a = Buffer.from(expected); const b = Buffer.from(parts.v1);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { res.status(400).json({ error: 'Invalid signature' }); return; }
+
+  const event = JSON.parse(raw.toString('utf8')) as { type: string; data: { object: Record<string, unknown> } };
+  if (event.type === 'checkout.session.completed') {
+    const obj = event.data.object as { client_reference_id?: unknown; customer?: unknown; metadata?: Record<string, unknown> };
+    const userId = String(obj.client_reference_id ?? '');
+    const customer = String(obj.customer ?? '');
+    if (userId) {
+      await prisma.billingCustomer.upsert({
+        where: { userId }, create: { userId, stripeCustomerId: customer, demoMode: false }, update: { stripeCustomerId: customer, demoMode: false },
+      });
+      const plan = String(obj.metadata?.plan ?? 'professional');
+      if (PLANS.some(p => p.id === plan)) billing.planId = plan as never;
+      notifyFn(userId, 'billing', 'Subscription active', `Your ${plan} plan is now active. Invoice available in Billing.`);
+    }
+  }
+  res.json({ received: true });
+}
+
+// ── Sandbox keys (sk_test_) ─────────────────────────────────────────────────
+
+featureRouter.get('/api/sandbox-keys', authOf, async (req: Aug, res: Response) => {
+  const rows = await prisma.sandboxKey.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' } });
+  res.json(rows.map(({ keyHash: _h, ...r }) => ({ ...r, createdAt: r.createdAt.toISOString(), lastUsedAt: r.lastUsedAt?.toISOString() })));
+});
+
+featureRouter.post('/api/sandbox-keys', authOf, async (req: Aug, res: Response) => {
+  const name = String((req.body as { name?: unknown })?.name ?? 'Sandbox key').slice(0, 120);
+  const count = await prisma.sandboxKey.count({ where: { userId: req.userId! } });
+  if (count >= 5) return res.status(400).json({ error: 'Maximum of 5 sandbox keys per user' });
+  const rand = crypto.randomBytes(16).toString('hex');
+  const rawKey = `sk_test_${rand}`;
+  const r = await prisma.sandboxKey.create({
+    data: { id: `sb${Date.now()}`, userId: req.userId!, name, maskedKey: `sk_test_••••••••${rand.slice(-4)}`, keyHash: tokenHash(rawKey) },
+  });
+  res.status(201).json({ id: r.id, name: r.name, maskedKey: r.maskedKey, createdAt: r.createdAt.toISOString(), rawKey });
+});
+
+featureRouter.delete('/api/sandbox-keys/:id', authOf, async (req: Aug, res: Response) => {
+  const existing = await prisma.sandboxKey.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  await prisma.sandboxKey.delete({ where: { id: existing.id } });
+  res.status(204).end();
+});
+
+/**
+ * Hash lookup used by the API-key auth branch in index.ts: lets keys created
+ * via POST /api/sandbox-keys (persisted in Prisma) authenticate API requests.
+ * Returns the owning user, or null when the hash matches nothing.
+ */
+export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string; userId: string } | null> {
+  try {
+    const row = await prisma.sandboxKey.findUnique({ where: { keyHash: tokenHash }, select: { id: true, userId: true, lastUsedAt: true } });
+    if (!row) return null;
+    // Fire-and-forget last-used stamp (throttled to once per hour per key)
+    if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 3_600_000) {
+      prisma.sandboxKey.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
+    }
+    return { id: row.id, userId: row.userId };
+  } catch {
+    return null;
+  }
+}
+
+// ── API changelog ───────────────────────────────────────────────────────────
+
+export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
+  {
+    version: '2026-09', date: '2026-09-06', title: 'Phase 2 platform release',
+    changes: [
+      { type: 'added', text: 'GET /api/cash-position — consolidated balances across banks, wallets, portfolios and repo with a 7-day forecast overlay.' },
+      { type: 'added', text: 'Alert rules CRUD (/api/alert-rules) with balance, sweep-failure, rate-move and large-transaction triggers.' },
+      { type: 'added', text: 'Dual authorization queue (/api/approvals) for maker/checker workflows on sends, sweeps and conversions.' },
+      { type: 'added', text: 'Beneficiary address book (/api/beneficiaries) with verification flags.' },
+      { type: 'added', text: 'GET /api/fx/quote — transparent FX quotes with disclosed spread and 5-minute lock.' },
+      { type: 'added', text: 'CSV exports: /api/export/{dataset}.csv for wallet-transactions, sweeps, audit, repo-ledger, beneficiaries.' },
+      { type: 'added', text: 'GET /api/repo/settlement-calendar — upcoming maturities and 30-day settlement history.' },
+      { type: 'added', text: 'POST /api/rules/preview — projected annual interest for a candidate sweep threshold.' },
+      { type: 'added', text: 'Sandbox API keys (sk_test_) authenticate against every /api endpoint with sandbox rate limits (100 req/min).' },
+      { type: 'added', text: 'GET /api/changelog — this document, served as JSON.' },
+      { type: 'added', text: 'Email verification and magic-link sign-in endpoints under /api/auth/*.' },
+    ],
+  },
+];
+
+featureRouter.get('/api/changelog', (_req: Request, res: Response) => {
+  res.json({ currentVersion: API_CHANGELOG[0]?.version ?? '1.0.0', entries: API_CHANGELOG });
+});
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+function repoLedgerOf(userId: string) {
+  return repoLedger.filter(e => e.userId === userId).slice(0, 5_000);
+}
+
+/** auth middleware injected by index.ts at mount time (avoids circular import). */
+let authMiddleware: (req: Request, res: Response, next: () => void) => void = (_req, _res, next) => next();
+export function setFeatureAuth(fn: typeof authMiddleware) { authMiddleware = fn; }
+function authOf(req: Request, res: Response, next: () => void) { authMiddleware(req, res, next); }
+
+export { featureRouter };

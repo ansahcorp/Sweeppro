@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ManagerClient, Portfolio } from '@sweeppro/shared';
+import { api } from '../../api';
+import { Badge, Modal, PageHeader, Spinner, StatCard, fmtDate, fmtMoney } from '../../components/ui';
+
+const TIER_TONE = { institutional: 'green', professional: 'blue', standard: 'gray' } as const;
+const STATUS_TONE = { active: 'green', onboarding: 'gold', suspended: 'red' } as const;
+
+export default function Clients() {
+  const qc = useQueryClient();
+  const { data: clients, isLoading } = useQuery({ queryKey: ['manager-clients'], queryFn: () => api.get<ManagerClient[]>('/manager/clients') });
+  const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: () => api.get<Portfolio[]>('/portfolios') });
+
+  const [detail, setDetail] = useState<ManagerClient | null>(null);
+
+  const update = useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<ManagerClient> }) => api.patch(`/manager/clients/${id}`, patch),
+    onSuccess: () => {
+      setDetail(null);
+      qc.invalidateQueries({ queryKey: ['manager-clients'] });
+    },
+  });
+
+  const logComm = useMutation({
+    mutationFn: ({ id, channel, note }: { id: string; channel: string; note: string }) =>
+      api.post(`/manager/clients/${id}/comm`, { channel, note }),
+    onSuccess: () => {
+      setCommNote('');
+      qc.invalidateQueries({ queryKey: ['manager-clients'] });
+    },
+  });
+
+  const [commNote, setCommNote] = useState('');
+  const [commChannel, setCommChannel] = useState('call');
+
+  if (isLoading || !clients) return <Spinner />;
+
+  const totalManaged = clients.reduce((a, c) => a + c.totalAllocated, 0);
+  const portName = (id: string) => portfolios?.find(p => p.id === id)?.name ?? id;
+
+  return (
+    <div>
+      <PageHeader title="Client Management" subtitle="Client accounts, allocations, and relationship management." />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Total Clients" value={String(clients.length)} sub={`${clients.filter(c => c.status === 'onboarding').length} onboarding`} icon="☰" />
+        <StatCard label="Managed Allocations" value={fmtMoney(totalManaged)} icon="◈" />
+        <StatCard label="Institutional" value={String(clients.filter(c => c.tier === 'institutional').length)} icon="❖" />
+        <StatCard label="Avg Allocation" value={fmtMoney(totalManaged / Math.max(1, clients.filter(c => c.status === 'active').length))} icon="≑" />
+      </div>
+
+      {/* Onboarding queue */}
+      {clients.filter(c => c.status === 'onboarding').length > 0 && (
+        <div className="card mt-6 p-5">
+          <h2 className="mb-3 font-bold">Onboarding Queue <span className="ml-1 rounded-full bg-yellow-500/10 px-2 py-0.5 text-xs text-yellow-600">{clients.filter(c => c.status === 'onboarding').length} pending</span></h2>
+          <div className="space-y-2">
+            {clients.filter(c => c.status === 'onboarding').map(c => (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised px-4 py-3">
+                <div>
+                  <div className="text-sm font-semibold">{c.name} — {c.organization}</div>
+                  <div className="text-xs text-muted">{c.tier} tier · applied {new Date(c.since).toLocaleDateString()} · {c.preferences.riskAppetite} appetite</div>
+                </div>
+                <div className="flex gap-2">
+                  <button className="btn-primary !px-4 !py-1.5 text-xs" onClick={() => update.mutate({ id: c.id, patch: { status: 'active' } })}>
+                    Approve
+                  </button>
+                  <button className="btn-ghost !px-4 !py-1.5 text-xs" onClick={() => update.mutate({ id: c.id, patch: { status: 'suspended' } })}>
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="card mt-6 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-raised">
+              <tr className="[&>th]:px-4 [&>th]:py-3 [&>th]:text-left [&>th]:text-xs [&>th]:font-semibold [&>th]:uppercase [&>th]:tracking-wide [&>th]:text-muted">
+                <th>Client</th><th>Tier</th><th>Allocated</th><th>Portfolios</th><th>Risk appetite</th><th>Since</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {clients.map(c => (
+                <tr key={c.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(c)}>
+                  <td className="px-4 py-3">
+                    <div className="text-sm font-medium">{c.name}</div>
+                    <div className="text-xs text-muted">{c.organization}</div>
+                  </td>
+                  <td className="px-4 py-3"><Badge tone={TIER_TONE[c.tier]}>{c.tier}</Badge></td>
+                  <td className="px-4 py-3 text-sm font-semibold">{fmtMoney(c.totalAllocated)}</td>
+                  <td className="px-4 py-3 text-xs text-muted">
+                    {c.allocations.length
+                      ? c.allocations.map(a => `${portName(a.portfolioId)} (${fmtMoney(a.amount)})`).join(', ')
+                      : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm capitalize text-muted">{c.preferences.riskAppetite}</td>
+                  <td className="px-4 py-3 text-sm text-muted">{new Date(c.since).toLocaleDateString()}</td>
+                  <td className="px-4 py-3"><Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? `${detail.name} — ${detail.organization}` : ''}>
+        {detail && (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                ['Email', detail.email],
+                ['Tier', detail.tier],
+                ['Total allocated', fmtMoney(detail.totalAllocated)],
+                ['Client since', fmtDate(detail.since)],
+                ['Risk appetite', detail.preferences.riskAppetite],
+                ['Liquidity need', `${detail.preferences.liquidityNeedDays} days`],
+                ['Preferred contact', detail.preferences.preferredContact],
+                ['Status', detail.status],
+              ].map(([k, v]) => (
+                <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                  <div className="text-xs capitalize text-muted">{k}</div>
+                  <div className="font-semibold capitalize">{v}</div>
+                </div>
+              ))}
+            </div>
+            {detail.allocations.length > 0 && (
+              <div>
+                <div className="mb-2 font-bold">Allocations</div>
+                <div className="space-y-2">
+                  {detail.allocations.map(a => (
+                    <div key={a.portfolioId} className="flex justify-between rounded-xl bg-raised px-3 py-2">
+                      <span>{portName(a.portfolioId)}</span>
+                      <span className="font-semibold">{fmtMoney(a.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {/* Communication log */}
+            <div>
+              <div className="mb-2 font-bold">Communication Log</div>
+              <div className="space-y-2">
+                {(detail.commLog ?? []).map((entry, i) => (
+                  <div key={i} className="rounded-xl bg-raised px-3 py-2">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-semibold capitalize">{entry.channel}</span>
+                      <span className="text-muted">{new Date(entry.date).toLocaleString()}</span>
+                    </div>
+                    <div className="mt-1 text-sm">{entry.note}</div>
+                  </div>
+                ))}
+                {!detail.commLog?.length && <div className="text-xs text-muted">No interactions logged yet.</div>}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <select className="input !w-28 !py-2 text-xs" value={commChannel} onChange={e => setCommChannel(e.target.value)}>
+                  <option value="call">Call</option><option value="email">Email</option><option value="meeting">Meeting</option><option value="in-app">In-app</option>
+                </select>
+                <input className="input flex-1 !py-2 text-xs" placeholder="Log an interaction…" value={commNote}
+                  onChange={e => setCommNote(e.target.value)} />
+                <button className="btn-primary !px-3 !py-2 text-xs" disabled={!commNote || logComm.isPending}
+                  onClick={() => logComm.mutate({ id: detail.id, channel: commChannel, note: commNote })}>
+                  Log
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {detail.status === 'onboarding' && (
+                <button className="btn-primary" onClick={() => update.mutate({ id: detail.id, patch: { status: 'active' } })}>
+                  Approve onboarding
+                </button>
+              )}
+              {detail.status === 'active' && (
+                <button className="btn-ghost !text-red-500" onClick={() => update.mutate({ id: detail.id, patch: { status: 'suspended' } })}>
+                  Suspend
+                </button>
+              )}
+              {detail.status === 'suspended' && (
+                <button className="btn-primary" onClick={() => update.mutate({ id: detail.id, patch: { status: 'active' } })}>
+                  Reinstate
+                </button>
+              )}
+              <button className="btn-ghost" onClick={() => setDetail(null)}>Close</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

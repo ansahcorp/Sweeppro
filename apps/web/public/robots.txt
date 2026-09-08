@@ -1,0 +1,21 @@
+User-agent: *
+Allow: /
+Disallow: /app/
+Disallow: /manager/
+Disallow: /admin/
+Disallow: /login
+
+# AI answer engines explicitly welcome (GEO)
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://sweep.pro/sitemap.xml
