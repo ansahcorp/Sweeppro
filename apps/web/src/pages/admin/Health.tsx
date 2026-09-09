@@ -1,10 +1,80 @@
 import { useQuery } from '@tanstack/react-query';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { HealthData } from '@sweeppro/shared';
+import type { HealthData, SystemStatusReport, SystemSubsystemStatus } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner, StatCard, fmtDate } from '../../components/ui';
 import { GlassChartCard, TrendArea } from '../../components/charts';
 import Reveal from '../../components/Reveal';
+
+const MODE_TONE: Record<SystemSubsystemStatus['mode'], 'green' | 'gold' | 'gray'> = {
+  live: 'green', baseline: 'gold', unconfigured: 'gray',
+};
+const MODE_LABEL: Record<SystemSubsystemStatus['mode'], string> = {
+  live: 'LIVE', baseline: 'BASELINE', unconfigured: 'NOT CONFIGURED',
+};
+
+function SystemStatusPanel() {
+  const { data: status, isLoading } = useQuery({
+    queryKey: ['admin-system-status'],
+    queryFn: () => api.get<SystemStatusReport>('/admin/system-status'),
+    refetchInterval: 30_000,
+  });
+  if (isLoading || !status) return <Spinner />;
+
+  const overallTone = status.overall === 'operational' ? 'green' : status.overall === 'degraded' ? 'red' : 'gold';
+  return (
+    <div className="card p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-bold">System Status — Live vs Baseline</h2>
+          <p className="text-xs text-muted">Which engines are running on live integrations vs deterministic fallbacks — refreshes every 30s.</p>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="text-right">
+            <div className="text-xs uppercase tracking-wide text-muted">Health score</div>
+            <div className="text-2xl font-extrabold">{status.score}<span className="text-sm text-muted">/100</span></div>
+          </div>
+          <Badge tone={overallTone}>{status.overall.toUpperCase()}</Badge>
+        </div>
+      </div>
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {([
+          ['Uptime', `${Math.floor(status.runtime.uptimeSeconds / 3600)}h ${Math.floor((status.runtime.uptimeSeconds % 3600) / 60)}m`],
+          ['Heap', `${status.runtime.heapUsedMb}/${status.runtime.heapTotalMb} MB`],
+          ['RSS', `${status.runtime.rssMb} MB`],
+          ['Node', status.runtime.nodeVersion],
+          ['Env', status.runtime.environment],
+          ['Last sweep', status.lastSweepAt ? fmtDate(status.lastSweepAt) : '—'],
+        ] as [string, string][]).map(([k, v]) => (
+          <div key={k} className="rounded-xl bg-raised px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wide text-muted">{k}</div>
+            <div className="truncate text-sm font-semibold" title={v}>{v}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        {status.subsystems.map(s => (
+          <div key={s.key} className={`rounded-xl border px-4 py-3 ${
+            s.mode === 'live' ? 'border-border bg-raised'
+            : s.mode === 'baseline' ? 'border-yellow-500/40 bg-yellow-500/5'
+            : 'border-border bg-raised opacity-80'
+          }`}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-bold">{s.label}</span>
+              <Badge tone={MODE_TONE[s.mode]}>{MODE_LABEL[s.mode]}</Badge>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+              <span>{s.detail}</span>
+              {s.asOf && <span className="whitespace-nowrap">as of {fmtDate(s.asOf)}</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function Health() {
   const { data, isLoading } = useQuery({
@@ -27,6 +97,11 @@ export default function Health() {
         <StatCard label="Avg Latency" value={`${avgLatency}ms`} icon="⚡" />
         <StatCard label="Services Healthy" value={`${data.services.filter(s => s.status === 'healthy').length}/${data.services.length}`} icon="▣" />
         <StatCard label="Active Errors" value={String(data.errors.length)} icon="⚠" />
+      </Reveal>
+
+      {/* Live vs baseline system status */}
+      <Reveal variant="fade-up" delay={50} className="mt-6">
+        <SystemStatusPanel />
       </Reveal>
 
       {/* Service status */}

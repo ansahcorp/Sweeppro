@@ -184,7 +184,10 @@ featureRouter.get('/api/cash-position', authOf, async (req: Aug, res: Response) 
     wallets: wallets.map(w => ({ id: w.id, name: w.label, currency: w.currency, balance: num(w.balance), escrowBalance: num(w.escrowBalance) })),
     portfolios: [...investedByPortfolio.entries()].map(([pid, amt]) => {
       const p = portfolios.find(x => x.id === pid);
-      return { id: pid, name: p?.name ?? pid, type: p?.type ?? 'money_market', currency: 'USD', balance: Math.round(amt), targetApy: p?.targetApy ?? 0 };
+      // Clamp at zero to match totalInvested: seeded return records can outweigh
+      // in-memory sweep rows for a portfolio, and a deployed balance can never
+      // legitimately be negative.
+      return { id: pid, name: p?.name ?? pid, type: p?.type ?? 'money_market', currency: 'USD', balance: Math.round(Math.max(0, amt)), targetApy: p?.targetApy ?? 0 };
     }),
     repo: {
       outstanding: Math.round(positions.reduce((a, p) => a + p.repoOutstanding, 0)),

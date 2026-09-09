@@ -57,6 +57,23 @@ describe('auth', () => {
     expect(res.status).toBe(200);
     expect(res.body.email).toBe('user@sweep.pro');
   });
+
+  it('GET /api/admin/system-status reports subsystem modes (admin only)', async () => {
+    const denied = await request(app).get('/api/admin/system-status').set(auth(userToken));
+    expect(denied.status).toBe(403);
+
+    const res = await request(app).get('/api/admin/system-status').set(auth(adminToken));
+    expect(res.status).toBe(200);
+    expect(['operational', 'degraded', 'baseline']).toContain(res.body.overall);
+    expect(res.body.score).toBeGreaterThanOrEqual(0);
+    expect(res.body.score).toBeLessThanOrEqual(100);
+    expect(res.body.runtime.uptimeSeconds).toBeGreaterThanOrEqual(0);
+    const keys = res.body.subsystems.map((s: { key: string }) => s.key);
+    expect(keys).toContain('database');
+    expect(keys).toContain('fx');
+    expect(keys).toContain('repo_market');
+    for (const s of res.body.subsystems) expect(['live', 'baseline', 'unconfigured']).toContain(s.mode);
+  });
 });
 
 describe('dashboard & core data', () => {

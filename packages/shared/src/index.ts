@@ -1322,3 +1322,38 @@ export interface DiditStatusDto {
   verified: boolean;
   configured: boolean;
 }
+
+// ── Admin System Status ─────────────────────────────────────────────────────
+
+/** Per-subsystem view: what the platform integrates with and whether it is live. */
+export interface SystemSubsystemStatus {
+  key: string;
+  label: string;
+  /** 'live' = real external engine in use; 'baseline' = deterministic fallback; 'unconfigured' = needs credentials. */
+  mode: 'live' | 'baseline' | 'unconfigured';
+  detail: string;
+  /** When the underlying data was fetched/refreshed, if applicable (ISO string). */
+  asOf?: string;
+}
+
+/** Runtime health of the API process itself. */
+export interface SystemRuntimeStatus {
+  uptimeSeconds: number;
+  heapUsedMb: number;
+  heapTotalMb: number;
+  rssMb: number;
+  nodeVersion: string;
+  environment: string;
+}
+
+/** Aggregate status panel payload for admins. */
+export interface SystemStatusReport {
+  overall: 'operational' | 'degraded' | 'baseline';
+  runtime: SystemRuntimeStatus;
+  subsystems: SystemSubsystemStatus[];
+  /** Whole-number 0-100 health score computed from subsystem modes. */
+  score: number;
+  generatedAt: string;
+  /** Most recent sweep execution, when any exists. */
+  lastSweepAt?: string;
+}

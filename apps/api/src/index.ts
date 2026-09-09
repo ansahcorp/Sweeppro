@@ -83,6 +83,7 @@ import * as Sentry from '@sentry/node';
 import PDFDocument from 'pdfkit';
 import { createInquiry, handlePersonaWebhook } from './persona.js';
 import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid } from './features.js';
+import { buildSystemStatus } from './systemStatus.js';
 import {
   createVerificationSession, getStatusForUser, refreshAndApply,
   verifyWebhookSignature, processWebhookEvent, diditConfigured, verificationCallback,
@@ -453,6 +454,24 @@ function toUser(u: DbUserLike): User {
   };
 }
 
+// Ensure a (possibly Prisma-only) user is reflected in the in-memory store.
+// Registration persists to MySQL when available, but onboarding routes and
+// approveOnboarding read db.users — without this sync, every freshly
+// registered user got 'User not found' on onboarding submit.
+async function ensureMemoryUser(id: string): Promise<User | undefined> {
+  const existing = db.users.find(x => x.id === id);
+  if (existing) return existing;
+  try {
+    const dbUser = await prisma.user.findUnique({ where: { id } });
+    if (dbUser) {
+      const u = toUser(dbUser);
+      db.users.push(u);
+      return u;
+    }
+  } catch { /* memory-only mode — fall through */ }
+  return undefined;
+}
+
 async function findUserById(id: string): Promise<DbUserLike | null> {
   try {
     const u = await prisma.user.findUnique({ where: { id }, include: { password: true } });
@@ -739,7 +758,7 @@ function riskAssessment(input: OnboardingSubmitInput): { score: number; tier: On
   return { score: Math.min(100, score), tier, requiresEdd: tier === 3 || adverseMedia || !!input.personal?.isPep || !!input.corporate?.beneficialOwners.some(o => o.isPep), adverseMedia };
 }
 
-function approveOnboarding(application: OnboardingApplication, reviewer: User, note: string) {
+async function approveOnboarding(application: OnboardingApplication, reviewer: User, note: string) {
   const user = db.users.find(u => u.id === application.userId);
   if (!user) throw new Error('Onboarding user not found');
   const now = new Date().toISOString();
@@ -750,6 +769,12 @@ function approveOnboarding(application: OnboardingApplication, reviewer: User, n
   application.updatedAt = now;
   application.nextVerificationDue = new Date(Date.now() + (application.riskTier === 3 ? 90 : application.riskTier === 2 ? 180 : 365) * 86400_000).toISOString();
   user.status = 'active';
+  // Activation is only real if it survives a restart: persist the status to
+  // the database before the caller responds (in-memory store is the fallback
+  // when the DB is unavailable).
+  try {
+    await prisma.user.update({ where: { id: user.id }, data: { status: 'active' } });
+  } catch { /* memory-only mode */ }
   notify(user.id, 'compliance', 'Account verified — active', `Compliance review complete. Risk tier ${application.riskTier ?? 1}; sweeps, investments, and transfers are now enabled.`);
 }
 
@@ -764,16 +789,16 @@ function requireVerified(req: Request, res: Response, next: () => void) {
   }).catch(() => res.status(500).json({ error: 'Internal server error' }));
 }
 
-app.get('/api/onboarding', auth, requireRole('user'), (req: Request, res) => {
-  const user = db.users.find(u => u.id === req.userId);
+app.get('/api/onboarding', auth, requireRole('user'), async (req: Request, res) => {
+  const user = await ensureMemoryUser(req.userId!);
   if (!user) return res.status(404).json({ error: 'User not found' });
   res.json(onboardingFor(user.id, user));
 });
 
-app.post('/api/onboarding/prescreen', auth, requireRole('user'), (req: Request, res) => {
+app.post('/api/onboarding/prescreen', auth, requireRole('user'), async (req: Request, res) => {
   const body = validate(req, res, PrescreenSchema); if (!body) return;
   const { entityType, country } = body;
-  const user = db.users.find(u => u.id === req.userId);
+  const user = await ensureMemoryUser(req.userId!);
   if (!user) return res.status(404).json({ error: 'User not found' });
   const application = onboardingFor(user.id, user);
   if (['approved', 'rejected'].includes(application.status)) return res.status(409).json({ error: `Onboarding is already ${application.status}` });
@@ -821,7 +846,7 @@ app.post('/api/onboarding/submit', auth, requireRole('user'), async (req: Reques
   const missing = requiredDocuments.filter(category => !input.documents?.some(d => d.category === category));
   if (missing.length) return res.status(400).json({ error: `Missing required documents: ${missing.join(', ')}` });
 
-  const user = db.users.find(u => u.id === req.userId);
+  const user = await ensureMemoryUser(req.userId!);
   if (!user) return res.status(404).json({ error: 'User not found' });
   const application = onboardingFor(user.id, user);
   if (['approved', 'rejected'].includes(application.status)) return res.status(409).json({ error: `Onboarding is already ${application.status}` });
@@ -874,10 +899,10 @@ app.post('/api/onboarding/submit', auth, requireRole('user'), async (req: Reques
   res.json(application);
 });
 
-app.post('/api/onboarding/bank-verification', auth, requireRole('user'), (req: Request, res) => {
+app.post('/api/onboarding/bank-verification', auth, requireRole('user'), async (req: Request, res) => {
   const body = validate(req, res, BankVerificationSchema); if (!body) return;
   const { accountHolder } = body;
-  const user = db.users.find(u => u.id === req.userId);
+  const user = await ensureMemoryUser(req.userId!);
   if (!user) return res.status(404).json({ error: 'User not found' });
   const application = onboardingFor(user.id, user);
   if (application.status === 'edd_review') return res.status(409).json({ error: 'Enhanced due diligence must be completed before bank verification' });
@@ -902,7 +927,7 @@ app.post('/api/onboarding/bank-verification', auth, requireRole('user'), (req: R
   application.bankVerified = true;
   if (application.riskTier === 1) {
     const engine = db.users.find(u => u.role === 'admin')!;
-    approveOnboarding(application, engine, 'Tier 1 standard due diligence approved automatically after bank ownership verification.');
+    await approveOnboarding(application, engine, 'Tier 1 standard due diligence approved automatically after bank ownership verification.');
   } else {
     application.status = 'edd_review';
     application.requiresEdd = true;
@@ -920,10 +945,12 @@ app.get('/api/admin/onboarding', auth, requireRole('admin'), (_req, res) => {
   res.json(cases);
 });
 
-app.post('/api/admin/onboarding/:id/approve', auth, requireRole('admin'), (req: Request, res) => {
+app.post('/api/admin/onboarding/:id/approve', auth, requireRole('admin'), async (req: Request, res) => {
   const application = db.onboardingApplications.find(a => a.id === req.params.id);
   const reviewer = db.users.find(u => u.id === req.userId);
   if (!application || !reviewer) return res.status(404).json({ error: 'Onboarding application not found' });
+  // The applicant may be a Prisma-registered user not yet mirrored in memory.
+  await ensureMemoryUser(application.userId);
   if (application.status === 'approved') return res.status(409).json({ error: 'Application is already approved' });
   if (!application.submittedAt) return res.status(400).json({ error: 'Application has not been submitted for review' });
   const note = String(req.body?.note ?? 'Compliance approved after manual/EDD review.').slice(0, 500);
@@ -941,7 +968,7 @@ app.post('/api/admin/onboarding/:id/approve', auth, requireRole('admin'), (req: 
     return res.json(application);
   }
 
-  approveOnboarding(application, reviewer, note);
+  await approveOnboarding(application, reviewer, note);
   appendAudit(req.userId!, 'onboarding.approved', 'onboarding_application', application.id);
   res.json(application);
 });
@@ -986,25 +1013,98 @@ setFeatureAuth(auth);
 app.post('/api/billing/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhookHandler);
 app.use(featureRouter);
 
-app.get('/api/dashboard', auth, (req: Request, res) => {
-  const sweeps = db.sweepTransactions.filter(s => s.userId === req.userId);
-  const totalSwept = sweeps.filter(s => s.status === 'swept_out').reduce((a, s) => a + s.amount, 0);
+/**
+ * Real alert feed for a user — every entry derives from actual ledger data
+ * (failed sweeps, real interest earned, live portfolio APY moves, FX source)
+ * plus any alerts fired by the user's own alert rules. No fabricated timeline.
+ */
+function buildUserAlerts(
+  userId: string,
+  sweeps: typeof db.sweepTransactions,
+  accounts: typeof db.bankAccounts,
+  portfolios: import('@sweeppro/shared').Portfolio[],
+  interestMtd: number,
+): { id: string; severity: 'red' | 'yellow' | 'blue' | 'green'; title: string; detail: string; at: string }[] {
+  const alerts: { id: string; severity: 'red' | 'yellow' | 'blue' | 'green'; title: string; detail: string; at: string }[] = [];
+  const failed = sweeps.filter(s => s.status === 'failed').sort((a, b) => new Date(b.sweptOutAt).getTime() - new Date(a.sweptOutAt).getTime());
+  if (failed.length) {
+    alerts.push({ id: `al-failed-${failed.length}`, severity: 'red', title: `${failed.length} sweep${failed.length > 1 ? 's' : ''} failed`, detail: 'Bank authorization was declined. Review the rule and retry.', at: failed[0].sweptOutAt });
+  }
+  // Real interest milestone (only when there is actual interest to show)
+  const totalInterest = sweeps.reduce((a, s) => a + (parseFloat(String(s.interestAmount ?? 0)) || 0), 0);
+  if (totalInterest > 0) {
+    alerts.push({ id: 'al-interest', severity: 'green', title: 'Interest earned to date', detail: `You have earned $${Math.round(totalInterest).toLocaleString()} in sweep interest${interestMtd > 0 ? ` — $${Math.round(interestMtd).toLocaleString()} of it this month` : ''}.`, at: new Date(sweeps.reduce((latest, s) => Math.max(latest, new Date(s.sweptOutAt).getTime()), 0)).toISOString() });
+  }
+  // Real portfolio rate context — highest live target APY among open portfolios
+  const open = portfolios.filter(p => p.status === 'open');
+  const best = [...open].sort((a, b) => parseFloat(b.targetApy.toString()) - parseFloat(a.targetApy.toString()))[0];
+  if (best) {
+    const apyPct = parseFloat(best.targetApy.toString()) * 100;
+    alerts.push({ id: 'al-rate', severity: 'blue', title: 'Live portfolio rates', detail: `Top open portfolio ${best.name} targets ${apyPct.toFixed(2)}% APY${open.length > 1 ? ` across ${open.length} open portfolios` : ''}.`, at: new Date().toISOString() });
+  }
+  // Real idle-cash nudge — bank balances are already net of deployed cash
+  // (sweeps debit at sweep-out), so idle = what still sits in USD accounts.
+  const usdIdle = accounts
+    .filter(a => (a.currency || 'USD') === 'USD')
+    .reduce((a, x) => a + (parseFloat(String(x.balance ?? 0)) || 0), 0);
+  if (usdIdle > 10_000) {
+    alerts.push({ id: 'al-idle', severity: 'yellow', title: 'Idle cash detected', detail: `$${Math.round(usdIdle).toLocaleString()} USD is sitting un-invested. Create or run a sweep rule to put it to work.`, at: new Date().toISOString() });
+  }
+  // Alerts actually fired by the user's own alert rules (real engine)
+  const ruleAlerts = notifications
+    .filter(n => n.userId === userId && n.kind === 'alert')
+    .slice(0, 5)
+    .map(n => ({ id: n.id, severity: 'yellow' as const, title: n.title, detail: n.detail, at: n.at }));
+  alerts.push(...ruleAlerts);
+  return alerts.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+}
+
+app.get('/api/dashboard', auth, async (req: Request, res) => {
+  const num = (d: unknown) => parseFloat(String(d ?? 0)) || 0;
+  // Source from the persisted ledger, not the in-memory seed store: users
+  // registered through the API (MySQL) would otherwise read stale/empty data
+  // while their sweeps and balances are written to Prisma.
+  const [prismaSweeps, prismaAccounts, prismaRules] = await Promise.all([
+    prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'desc' } }),
+    prisma.bankAccount.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'asc' } }),
+    prisma.sweepRule.findMany({ where: { userId: req.userId! } }),
+  ]);
+  const sweeps = plain(prismaSweeps) as unknown as typeof db.sweepTransactions;
+  const accounts = plain(prismaAccounts) as unknown as typeof db.bankAccounts;
+  const sweepRules = prismaRules;
+  const totalSwept = sweeps.filter(s => s.status === 'swept_out').reduce((a, s) => a + num(s.amount), 0);
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const interestMtd = sweeps
     .filter(s => s.sweptOutAt >= monthStart)
-    .reduce((a, s) => a + s.interestAmount, 0);
-  const blendedApy = 0.052;
+    .reduce((a, s) => a + num(s.interestAmount), 0);
+  // Blended APY — weighted by the user's actual sweep volume per portfolio
+  // (live portfolio target APYs, no hardcoded market assumption).
+  const sweptPerPortfolio = new Map<string, number>();
+  for (const s of sweeps.filter(x => x.status === 'swept_out')) {
+    sweptPerPortfolio.set(s.portfolioId, (sweptPerPortfolio.get(s.portfolioId) ?? 0) + num(s.amount));
+  }
+  const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
+  const totalSweptForWeights = [...sweptPerPortfolio.values()].reduce((a, b) => a + b, 0);
+  const blendedApy = totalSweptForWeights > 0
+    ? portfolios
+        .filter(p => sweptPerPortfolio.has(p.id))
+        .reduce((acc, p) => acc + parseFloat(p.targetApy.toString()) * (sweptPerPortfolio.get(p.id)! / totalSweptForWeights), 0)
+    : portfolios.length > 0
+      ? portfolios.reduce((a, p) => a + parseFloat(p.targetApy.toString()), 0) / portfolios.length
+      : 0;
+  // Earnings series uses REAL per-day interest. The balance line shows actual
+  // swept volume; days with no sweeps read 0 instead of a fabricated growth curve.
   const earningsSeries = Array.from({ length: 30 }, (_, i) => {
     const d = new Date(Date.now() - (29 - i) * 86400_000);
     const daySweeps = sweeps.filter(s => new Date(s.sweptOutAt).toDateString() === d.toDateString());
     return {
       date: d.toISOString().slice(0, 10),
-      earnings: Math.round(daySweeps.reduce((a, s) => a + s.interestAmount, 0) * 100) / 100,
-      balance: daySweeps.reduce((a, s) => a + s.amount, 0) || 620_000 + i * 2_400,
+      earnings: Math.round(daySweeps.reduce((a, s) => a + num(s.interestAmount), 0) * 100) / 100,
+      balance: Math.round(daySweeps.reduce((a, s) => a + num(s.amount), 0) * 100) / 100,
     };
   });
-  const nextRuleTime = db.sweepRules
+  const nextRuleTime = sweepRules
     .filter(r => r.userId === req.userId && r.active)
     .map(r => r.timeOfDay)
     .sort()[0];
@@ -1016,38 +1116,28 @@ app.get('/api/dashboard', auth, (req: Request, res) => {
     nextSweepAt = d.toISOString();
   }
   // ── Inline related data so Dashboard needs only 1 API call (not 5) ──────
-  const accounts = db.bankAccounts.filter(a => a.userId === req.userId);
-  const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
   const recentSweeps = sweeps.slice(0, 10);
 
-  // Alerts — same logic as /api/alerts but inlined
-  const alerts: { id: string; severity: 'red' | 'yellow' | 'blue' | 'green'; title: string; detail: string; at: string }[] = [];
-  const failedSweeps = sweeps.filter(s => s.status === 'failed');
-  if (failedSweeps.length) {
-    alerts.push({ id: `al-f${failedSweeps.length}`, severity: 'red', title: `${failedSweeps.length} sweep${failedSweeps.length > 1 ? 's' : ''} failed`, detail: 'Bank authorization was declined. Review the rule and retry.', at: failedSweeps[0].sweptOutAt });
-  }
-  alerts.push(
-    { id: 'al-y1', severity: 'yellow', title: 'Threshold review suggested', detail: 'Balances exceeded your sweep threshold by 22% on average this week. Consider raising it.', at: new Date(Date.now() - 26 * 3600_000).toISOString() },
-    { id: 'al-g1', severity: 'green', title: 'Interest milestone reached', detail: `You've earned ${Math.round(interestMtd).toLocaleString()} USD in sweep interest this month.`, at: new Date(Date.now() - 5 * 3600_000).toISOString() },
-    { id: 'al-b1', severity: 'blue', title: 'Portfolio rate update', detail: 'Short Duration Credit target APY increased to 6.8%. New allocations earn the higher rate.', at: new Date(Date.now() - 49 * 3600_000).toISOString() },
-    { id: 'al-g2', severity: 'green', title: 'Funds returned', detail: "Yesterday's overnight sweep returned with interest at 06:00 UTC.", at: new Date(Date.now() - 18 * 3600_000).toISOString() },
-  );
+  // Alerts — same logic as /api/alerts but inlined (real user data + the
+  // live rule engine, not fabricated timeline entries).
+  const alerts = buildUserAlerts(req.userId!, sweeps, accounts, portfolios, interestMtd);
+  void evaluateAlertRules(req.userId!).catch(() => {});
 
-  // Idle cash in USD — computed server-side so multi-currency balances are
-  // FX-normalized (the client used to sum the raw NGN balance as dollars).
-  const deployedUsd = sweeps
-    .filter(s => s.status === 'swept_out')
-    .reduce((a, s) => a + s.amount, 0);
+  // Idle cash in USD — bank-ledger truth: sweeps debit the account at
+  // sweep-out, so the remaining balance already excludes deployed cash
+  // (subtracting deployed amounts again would double-count). USD-only filter
+  // keeps multi-currency books from being summed as dollars.
   const usdBalance = accounts
     .filter(a => (a.currency || 'USD') === 'USD')
-    .reduce((a, x) => a + x.balance, 0);
-  const idleCashUsd = Math.max(0, usdBalance - deployedUsd);
+    .reduce((a, x) => a + num(x.balance), 0);
+  const idleCashUsd = Math.max(0, usdBalance);
 
   res.json({
     totalSwept,
-    projectedAnnualYield: Math.round(totalSwept * blendedApy || 620_000 * blendedApy),
-    activeRules: db.sweepRules.filter(r => r.userId === req.userId && r.active).length,
-    ytdEarnings: Math.round(sweeps.reduce((a, s) => a + s.interestAmount, 0) * 100) / 100,
+    projectedAnnualYield: Math.round((totalSwept || idleCashUsd) * blendedApy),
+    blendedApy: Math.round(blendedApy * 10000) / 100,
+    activeRules: sweepRules.filter(r => r.active).length,
+    ytdEarnings: Math.round(sweeps.reduce((a, s) => a + num(s.interestAmount), 0) * 100) / 100,
     interestMtd: Math.round(interestMtd * 100) / 100,
     activePortfolios: Math.max(1, new Set(sweeps.map(s => s.portfolioId)).size),
     nextSweepAt,
@@ -1062,21 +1152,20 @@ app.get('/api/dashboard', auth, (req: Request, res) => {
   });
 });
 
-// Alerts & notifications feed, color-coded by severity
-app.get('/api/alerts', auth, (req: Request, res) => {
-  const mySweeps = db.sweepTransactions.filter(s => s.userId === req.userId);
-  const alerts: { id: string; severity: 'red' | 'yellow' | 'blue' | 'green'; title: string; detail: string; at: string }[] = [];
-  const failed = mySweeps.filter(s => s.status === 'failed');
-  if (failed.length) {
-    alerts.push({ id: `al-f${failed.length}`, severity: 'red', title: `${failed.length} sweep${failed.length > 1 ? 's' : ''} failed`, detail: 'Bank authorization was declined. Review the rule and retry.', at: failed[0].sweptOutAt });
-  }
-  alerts.push(
-    { id: 'al-y1', severity: 'yellow', title: 'Threshold review suggested', detail: 'Balances exceeded your sweep threshold by 22% on average this week. Consider raising it.', at: new Date(Date.now() - 26 * 3600_000).toISOString() },
-    { id: 'al-g1', severity: 'green', title: 'Interest milestone reached', detail: `You've earned ${Math.round(mySweeps.reduce((a, s) => a + s.interestAmount, 0)).toLocaleString()} USD in sweep interest this quarter.`, at: new Date(Date.now() - 5 * 3600_000).toISOString() },
-    { id: 'al-b1', severity: 'blue', title: 'Portfolio rate update', detail: 'Short Duration Credit target APY increased to 6.8%. New allocations earn the higher rate.', at: new Date(Date.now() - 49 * 3600_000).toISOString() },
-    { id: 'al-g2', severity: 'green', title: 'Funds returned', detail: "Yesterday's overnight sweep returned with interest at 06:00 UTC.", at: new Date(Date.now() - 18 * 3600_000).toISOString() },
-  );
-  res.json(alerts);
+// Alerts & notifications feed, color-coded by severity — same real-data
+// logic the Dashboard inlines (no fabricated timeline entries).
+app.get('/api/alerts', auth, async (req: Request, res) => {
+  const num = (d: unknown) => parseFloat(String(d ?? 0)) || 0;
+  const [mySweeps, myAccounts] = await Promise.all([
+    prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'desc' } }),
+    prisma.bankAccount.findMany({ where: { userId: req.userId! } }),
+  ]);
+  const sweeps = plain(mySweeps) as unknown as typeof db.sweepTransactions;
+  const accounts = plain(myAccounts) as unknown as typeof db.bankAccounts;
+  const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
+  const interestMtd = sweeps.filter(s => s.sweptOutAt >= monthStart).reduce((a, s) => a + num(s.interestAmount), 0);
+  res.json(buildUserAlerts(req.userId!, sweeps, accounts, portfolios, interestMtd));
 });
 
 // Initiate a manual sweep
@@ -3152,6 +3241,11 @@ app.patch('/api/admin/compliance/policies/:id', auth, requireRole('admin'), (req
 // System health
 app.get('/api/admin/health', auth, requireRole('admin'), (_req, res) => {
   res.json(healthData);
+});
+
+// ── System status: live vs baseline per subsystem + API runtime health ──────
+app.get('/api/admin/system-status', auth, requireRole('admin'), async (_req, res) => {
+  res.json(await buildSystemStatus());
 });
 
 // ---- Global settings (platform-wide configuration) ----
