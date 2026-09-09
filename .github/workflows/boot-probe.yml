@@ -1,0 +1,82 @@
+name: Boot & Sanity Probe
+
+# Boots the API exactly as production would (no test env), waits for readiness,
+# then walks ~50 GET endpoints checking for 5xx, NaN, absurd magnitudes and
+# negative balances. Fails the pipeline on real findings (skipped probes —
+# endpoints with no data to resolve ids from — are informational only).
+#
+# Runs in-memory (no MySQL): this is the zero-dependency data mode the app
+# officially supports, and it exercises the same route handlers as prod.
+# The API-tests job covers the MySQL path.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  probe:
+    name: API — Boot + Sanity Probe
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+        working-directory: apps/api
+
+      - name: Build shared package
+        run: npm run build -w packages/shared
+
+      - name: Start API (in-memory data mode)
+        run: |
+          cd apps/api
+          JWT_SECRET=ci-boot-secret PORT=4100 nohup npx tsx src/index.ts > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+
+      - name: Wait for readiness
+        run: |
+          for i in $(seq 1 45); do
+            if curl -sf http://localhost:4100/health > /dev/null 2>&1; then
+              echo "API ready after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::API did not become ready in 45s"
+          tail -50 /tmp/api.log
+          exit 1
+
+      - name: Run sanity probe
+        run: |
+          python3 scripts/sanity_probe.py http://localhost:4100 | tee /tmp/probe-output.txt
+          # exit code propagates: non-zero fails the job
+          cat /tmp/probe-output.txt > ${GITHUB_STEP_SUMMARY}
+
+      - name: Dump API log on failure
+        if: failure()
+        run: tail -100 /tmp/api.log
+
+      - name: Stop API
+        if: always()
+        run: |
+          if [ -f /tmp/api.pid ]; then kill $(cat /tmp/api.pid) 2>/dev/null || true; fi

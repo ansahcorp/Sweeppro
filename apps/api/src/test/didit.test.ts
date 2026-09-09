@@ -230,7 +230,11 @@ describe('didit session routes', () => {
     expect(second.status).toBe(201);
     expect(second.body.sessionId).toBe('sess-http-1');
     expect(diditCalls.length).toBe(1);
-    expect(fetchMock.mock.calls[0][1]?.headers['x-api-key']).toBe('test-key');
+    // Filter by URL rather than assuming call[0]: background market-data
+    // fetches (repo snapshot warm-up) can interleave into the mock window.
+    const diditMockCalls = fetchMock.mock.calls.filter((c: unknown[]) => String(c[0]).includes('verification.didit.me'));
+    expect(diditMockCalls.length).toBe(1);
+    expect((diditMockCalls[0][1] as { headers: Record<string, string> }).headers['x-api-key']).toBe('test-key');
 
     // Callback pulls the decision through the shared pipeline.
     const cb = await request(app)

@@ -1,0 +1,425 @@
+// Unified data layer.
+//
+// The API keeps business state in typed in-memory collections (the `db` store)
+// that are persisted to a JSON file, while mutations from HTTP routes are also
+// written through to MySQL via Prisma. Historically some routes wrote only to
+// Prisma and some only to memory, which caused split-brain bugs (e.g. the
+// manual-sweep route debited balances in MySQL while wallet/CSV/repo routes
+// still read the stale in-memory copy).
+//
+// This module makes the invariant explicit and mechanical:
+//
+//   1. HYDRATE  — at boot, MySQL rows are merged into the memory mirror
+//                 (existing rows updated in place by id, new rows appended).
+//                 Memory rows that do not exist in MySQL (demo/test data)
+//                 survive, so the app keeps working with or without a DB.
+//   2. MIRROR   — every mutating route calls the matching `mirror*` helper,
+//                 which writes to MySQL (when reachable) AND updates the
+//                 in-memory collections the other routes read.
+//
+// All helpers are resilient: when MySQL is unreachable (no DATABASE_URL,
+// connection refused, timeout) they degrade to memory-only and trip the same
+// circuit breaker the kv layer uses, so no route ever hangs on a dead DB.
+
+import { prisma } from './prisma.js';
+import { db } from './store.js';
+import { withDbTimeout, dbHealthy } from './kv.js';
+import type {
+  BankAccount, Portfolio, SweepRule, SweepTransaction, User, Wallet, WalletTransaction,
+} from '@sweeppro/shared';
+
+function dbEnabled(): boolean {
+  return !!process.env.DATABASE_URL && !process.env.DB_DISABLED;
+}
+
+/** True when MySQL is considered reachable (breaker not tripped). */
+export function dbLive(): boolean {
+  return dbEnabled() && dbHealthy();
+}
+
+// ── serialisation helpers ─────────────────────────────────────────────────────
+
+/** JSON-safe a Prisma row: Decimal → number, Date → ISO string. */
+function ser(row: unknown): any {
+  return JSON.parse(JSON.stringify(row, (_k, v) => {
+    if (v !== null && typeof v === 'object') {
+      const ctor = (v as { constructor?: { name?: string } }).constructor?.name;
+      if (ctor === 'Decimal') return parseFloat(String(v));
+      if (ctor === 'Date') return new Date(v as Date).toISOString();
+    }
+    return v;
+  }));
+}
+
+const n = (v: unknown, fallback = 0): number => {
+  const x = typeof v === 'string' ? parseFloat(v) : typeof v === 'number' ? v : NaN;
+  return Number.isFinite(x) ? x : fallback;
+};
+const iso = (v: unknown, fallback?: string): string | undefined => {
+  if (v == null) return fallback;
+  const d = v instanceof Date ? v : new Date(String(v));
+  return Number.isNaN(d.getTime()) ? fallback : d.toISOString();
+};
+
+/** Merge incoming rows into a memory array by id: update in place or append. */
+function mergeById<T extends { id: string }>(arr: T[], incoming: T[], merge?: (cur: T, inc: T) => void): void {
+  for (const inc of incoming) {
+    const cur = arr.find(x => x.id === inc.id);
+    if (cur) (merge ?? ((c: T, i: T) => Object.assign(c as object, i)))(cur, inc);
+    else arr.push(inc);
+  }
+}
+
+// ── row mappers: Prisma row → shared type shape ──────────────────────────────
+
+function mapUser(r: any): User {
+  return {
+    id: r.id, name: r.name, email: r.email, role: r.role, organization: r.organization,
+    createdAt: iso(r.createdAt) ?? new Date().toISOString(), status: r.status,
+  };
+}
+
+function mapAccount(r: any): BankAccount {
+  return {
+    id: r.id, userId: r.userId,
+    provider: (r.provider ?? 'internal') as BankAccount['provider'],
+    institutionName: r.institutionName ?? r.bank ?? 'Unknown',
+    accountName: r.accountName ?? r.name ?? 'Account',
+    mask: r.mask ?? '',
+    currency: r.currency ?? 'USD',
+    balance: n(r.balance),
+    linkedAt: iso(r.linkedAt, iso(r.createdAt) ?? new Date().toISOString())!,
+    mode: (r.mode ?? 'live') as BankAccount['mode'],
+    health: (r.health ?? 'healthy') as BankAccount['health'],
+    lastSyncAt: iso(r.lastSyncAt, iso(r.updatedAt) ?? new Date().toISOString())!,
+    purpose: Array.isArray(r.purpose) ? r.purpose : ['source', 'destination'],
+    verified: !!r.verified,
+    dailyTransferLimit: n(r.dailyTransferLimit, 1_000_000),
+    monthlyTransferLimit: n(r.monthlyTransferLimit, 5_000_000),
+    singleTransferLimit: n(r.singleTransferLimit, 250_000),
+  };
+}
+
+function mapPortfolio(r: any): Portfolio {
+  return {
+    id: r.id, name: r.name, code: r.code ?? undefined, type: r.type ?? 'money_market',
+    managerId: r.managerId ?? 'm1', targetApy: n(r.targetApy),
+    riskLevel: (r.riskLevel ?? 'medium') as Portfolio['riskLevel'], riskScore: r.riskScore ?? 3,
+    capacity: n(r.capacity), utilized: n(r.utilized),
+    minInvestment: n(r.minInvestment, 10_000), maxPerClient: r.maxPerClient == null ? undefined : n(r.maxPerClient),
+    softClosePct: r.softClosePct ?? 90, liquidityDays: r.liquidityDays ?? 1,
+    instruments: Array.isArray(r.instruments) ? r.instruments : ['T-Bills'],
+    strategy: r.strategy ?? undefined, minCreditRating: r.minCreditRating ?? undefined,
+    avgDurationDays: r.avgDurationDays ?? undefined,
+    managementFeePct: r.managementFeePct == null ? 0.25 : n(r.managementFeePct),
+    exitFeePct: r.exitFeePct == null ? 0 : n(r.exitFeePct),
+    benchmark: r.benchmark ?? undefined, custodian: r.custodian ?? undefined,
+    investorCount: r.investorCount ?? 0, status: (r.status ?? 'open') as Portfolio['status'],
+  };
+}
+
+function mapRule(r: any): SweepRule {
+  return {
+    id: r.id, userId: r.userId, name: r.name, accountId: r.accountId, portfolioId: r.portfolioId,
+    allocations: Array.isArray(r.allocations) ? r.allocations : undefined,
+    triggerType: (r.triggerType ?? 'threshold') as SweepRule['triggerType'],
+    threshold: n(r.threshold), minBalance: n(r.minBalance), maxSweepAmount: n(r.maxSweepAmount),
+    schedule: (r.schedule ?? 'daily') as SweepRule['schedule'], timeOfDay: r.timeOfDay ?? '18:00',
+    weekdaysOnly: r.weekdaysOnly ?? true,
+    retainBuffer: n(r.retainBuffer),
+    riskTolerance: (r.riskTolerance ?? 'moderate') as SweepRule['riskTolerance'],
+    active: r.active ?? true, createdAt: iso(r.createdAt) ?? new Date().toISOString(),
+    lastRunAt: iso(r.lastRunAt),
+  };
+}
+
+function mapSweep(r: any): SweepTransaction {
+  return {
+    id: r.id, userId: r.userId, accountId: r.accountId, portfolioId: r.portfolioId,
+    ruleId: r.ruleId ?? undefined, amount: n(r.amount), interestAmount: n(r.interestAmount),
+    status: (r.status ?? 'pending') as SweepTransaction['status'],
+    sweptOutAt: iso(r.sweptOutAt) ?? new Date().toISOString(),
+    returnedAt: r.returnedAt == null ? undefined : iso(r.returnedAt),
+    hash: r.hashChain ?? '',
+  };
+}
+
+function mapWallet(r: any): Wallet {
+  return {
+    id: r.id, userId: r.userId, currency: r.currency ?? 'USD', label: 'Wallet',
+    balance: n(r.balance), escrowBalance: 0,
+  };
+}
+
+function mapWalletTx(r: any): WalletTransaction {
+  const w = db.wallets.find(x => x.id === r.walletId);
+  return {
+    id: r.id, walletId: r.walletId, userId: w?.userId ?? r.userId ?? '',
+    type: (r.type ?? 'receive') as WalletTransaction['type'],
+    amount: n(r.amount), currency: r.currency ?? 'USD',
+    counterparty: r.note ?? 'Transfer', hash: '',
+    createdAt: iso(r.createdAt) ?? new Date().toISOString(),
+  };
+}
+
+// ── hydration ────────────────────────────────────────────────────────────────
+
+/**
+ * Merge MySQL rows into the in-memory mirror. Rows are matched by id:
+ * existing memory rows are updated in place (preserving object references
+ * other code may hold), unknown ids are appended. Memory-only rows (demo
+ * data, offline-created records) are left untouched.
+ */
+export async function hydrateFromDb(): Promise<void> {
+  if (!dbEnabled()) return;
+  try {
+    const [users, wallets, accounts, portfolios, rules, sweeps, walletTxs] = await Promise.all([
+      withDbTimeout(prisma.user.findMany(), 'hydrate users'),
+      withDbTimeout(prisma.wallet.findMany(), 'hydrate wallets'),
+      withDbTimeout(prisma.bankAccount.findMany(), 'hydrate accounts'),
+      withDbTimeout(prisma.portfolio.findMany(), 'hydrate portfolios'),
+      withDbTimeout(prisma.sweepRule.findMany(), 'hydrate rules'),
+      withDbTimeout(prisma.sweepTransaction.findMany({ orderBy: { sweptOutAt: 'asc' } }), 'hydrate sweeps'),
+      withDbTimeout(prisma.walletTransaction.findMany({ orderBy: { createdAt: 'asc' } }), 'hydrate wallet txs'),
+    ]);
+
+    mergeById(db.users as unknown as User[], ser(users).map(mapUser));
+    // Wallets: keep the memory escrowBalance when updating an existing row
+    // (the DB schema has no escrow column — escrow lives in memory only).
+    mergeById<Wallet>(db.wallets as unknown as Wallet[], ser(wallets).map(mapWallet),
+      (cur, inc) => { cur.balance = inc.balance; cur.userId = inc.userId; });
+    mergeById(db.bankAccounts as unknown as BankAccount[], ser(accounts).map(mapAccount));
+    mergeById(db.portfolios as unknown as Portfolio[], ser(portfolios).map(mapPortfolio));
+    mergeById(db.sweepRules as unknown as SweepRule[], ser(rules).map(mapRule));
+    mergeById(db.sweepTransactions as unknown as SweepTransaction[], ser(sweeps).map(mapSweep));
+    // Wallet transactions are append-only from the DB side (memory rows carry
+    // richer fields — counterparty, memo, hash — that DB rows lack).
+    mergeById(db.walletTransactions as unknown as WalletTransaction[], ser(walletTxs).map(mapWalletTx),
+      () => { /* keep memory row as-is */ });
+
+    console.log(`[dataLayer] hydrated from MySQL: ${users.length} users, ${accounts.length} accounts, ${portfolios.length} portfolios, ${rules.length} rules, ${sweeps.length} sweeps, ${walletTxs.length} wallet txs`);
+  } catch (e) {
+    console.warn('[dataLayer] hydration skipped (database unreachable) — running on memory store:',
+      e instanceof Error ? e.message : e);
+  }
+}
+
+// ── write mirroring ──────────────────────────────────────────────────────────
+// Each helper: persist to MySQL when live, then update the in-memory mirror.
+// Fire-and-forget semantics — route handlers do not await these (matching the
+// existing `prisma...catch(() => {})` style) except where noted.
+
+function fire(p: Promise<unknown>, what: string): void {
+  p.catch(e => console.warn(`[dataLayer] ${what} mirror failed:`, e instanceof Error ? e.message : e));
+}
+
+export function mirrorAccountUpsert(row: Partial<BankAccount> & { id: string }): void {
+  const existing = db.bankAccounts.find(a => a.id === row.id);
+  if (existing) Object.assign(existing, row);
+  else db.bankAccounts.push(row as BankAccount);
+  if (!dbLive()) return;
+  const { institutionName, accountName, ...r } = row as BankAccount & { userId?: string };
+  fire(withDbTimeout(prisma.bankAccount.upsert({
+    where: { id: row.id },
+    create: { ...r, name: accountName, bank: institutionName } as never,
+    update: { ...r, name: accountName, bank: institutionName } as never,
+  }), 'account upsert'), 'account');
+}
+
+export function mirrorAccountPatch(id: string, patch: Record<string, unknown>): void {
+  const acct = db.bankAccounts.find(a => a.id === id);
+  if (acct) Object.assign(acct, patch);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.bankAccount.update({ where: { id }, data: patch as never }).catch(() => {}), 'account patch'), 'account');
+}
+
+export function mirrorPortfolioUpsert(row: Partial<Portfolio> & { id: string }): void {
+  const existing = db.portfolios.find(p => p.id === row.id);
+  if (existing) Object.assign(existing, row);
+  else db.portfolios.push(row as Portfolio);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.portfolio.upsert({
+    where: { id: row.id },
+    create: row as never,
+    update: row as never,
+  }), 'portfolio upsert'), 'portfolio');
+}
+
+export function mirrorPortfolioPatch(id: string, patch: Record<string, unknown>): void {
+  const p = db.portfolios.find(x => x.id === id);
+  if (p) Object.assign(p, patch);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.portfolio.update({ where: { id }, data: patch as never }).catch(() => {}), 'portfolio patch'), 'portfolio');
+}
+
+export function mirrorRuleUpsert(row: Partial<SweepRule> & { id: string }): void {
+  const existing = db.sweepRules.find(r => r.id === row.id);
+  if (existing) Object.assign(existing, row);
+  else db.sweepRules.push(row as SweepRule);
+  if (!dbLive()) return;
+  const { minBalance, maxSweepAmount, retainBuffer, lastRunAt, allocations, riskTolerance, triggerType, weekdaysOnly, ...r } = row as SweepRule;
+  fire(withDbTimeout(prisma.sweepRule.upsert({
+    where: { id: row.id },
+    create: {
+      ...r,
+      minBalance, maxSweepAmount, retainBuffer,
+      lastRunAt: lastRunAt ? new Date(lastRunAt) : undefined,
+      allocations: allocations as never,
+      riskTolerance, triggerType: triggerType ?? 'threshold', weekdaysOnly: weekdaysOnly ?? true,
+    } as never,
+    update: {
+      ...r,
+      minBalance, maxSweepAmount, retainBuffer,
+      lastRunAt: lastRunAt ? new Date(lastRunAt) : undefined,
+      allocations: allocations as never,
+      riskTolerance, triggerType: triggerType ?? 'threshold', weekdaysOnly: weekdaysOnly ?? true,
+    } as never,
+  }), 'rule upsert'), 'rule');
+}
+
+export function mirrorRulePatch(id: string, patch: Record<string, unknown>): void {
+  const r = db.sweepRules.find(x => x.id === id);
+  if (r) Object.assign(r, patch);
+  if (!dbLive()) return;
+  const { lastRunAt, allocations, ...data } = patch as Record<string, unknown> & { lastRunAt?: string };
+  fire(withDbTimeout(prisma.sweepRule.update({
+    where: { id },
+    data: {
+      ...data,
+      lastRunAt: lastRunAt ? new Date(lastRunAt) : undefined,
+      allocations: allocations as never,
+    } as never,
+  }).catch(() => {}), 'rule patch'), 'rule');
+}
+
+export function mirrorRuleDelete(id: string): void {
+  const i = db.sweepRules.findIndex(r => r.id === id);
+  if (i !== -1) db.sweepRules.splice(i, 1);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.sweepRule.delete({ where: { id } }).catch(() => {}), 'rule delete'), 'rule');
+}
+
+export function mirrorSweepInsert(tx: Partial<SweepTransaction> & { id: string }): void {
+  if (!db.sweepTransactions.find(s => s.id === tx.id)) db.sweepTransactions.unshift(tx as SweepTransaction);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.sweepTransaction.create({
+    data: {
+      id: tx.id, userId: tx.userId!, accountId: tx.accountId!, portfolioId: tx.portfolioId!,
+      ruleId: tx.ruleId, amount: tx.amount ?? 0, interestAmount: tx.interestAmount ?? 0,
+      status: (tx.status ?? 'swept_out') as never,
+      sweptOutAt: tx.sweptOutAt ? new Date(tx.sweptOutAt) : new Date(),
+      returnedAt: tx.returnedAt ? new Date(tx.returnedAt) : null,
+      hashChain: tx.hash,
+    },
+  }).catch(() => {}), 'sweep insert'), 'sweep');
+}
+
+export function mirrorSweepUpdate(id: string, patch: { status?: SweepTransaction['status']; returnedAt?: string }): void {
+  const s = db.sweepTransactions.find(x => x.id === id);
+  if (s) {
+    if (patch.status) (s as unknown as { status: string }).status = patch.status;
+    if (patch.returnedAt) (s as unknown as { returnedAt?: string }).returnedAt = patch.returnedAt;
+  }
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.sweepTransaction.update({
+    where: { id },
+    data: { status: patch.status as never, returnedAt: patch.returnedAt ? new Date(patch.returnedAt) : undefined },
+  }).catch(() => {}), 'sweep update'), 'sweep');
+}
+
+export function mirrorUserUpsert(u: Partial<User> & { id: string }): void {
+  const existing = db.users.find(x => x.id === u.id);
+  if (existing) Object.assign(existing, u);
+  else db.users.push({ ...u, createdAt: u.createdAt ?? new Date().toISOString(), status: u.status ?? 'onboarding', role: u.role ?? 'user', organization: u.organization ?? 'Personal' } as User);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.user.upsert({
+    where: { id: u.id },
+    create: {
+      id: u.id, email: u.email!, name: u.name ?? u.id, organization: u.organization ?? 'Personal',
+      role: (u.role ?? 'user') as never, status: (u.status ?? 'onboarding') as never,
+      createdAt: u.createdAt ? new Date(u.createdAt) : undefined,
+    } as never,
+    update: {
+      name: u.name, organization: u.organization,
+      role: u.role as never, status: u.status as never,
+    } as never,
+  }), 'user upsert'), 'user');
+}
+
+export function mirrorUserPatch(id: string, patch: Record<string, unknown>): void {
+  const u = db.users.find(x => x.id === id);
+  if (u) Object.assign(u, patch);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.user.update({ where: { id }, data: patch as never }).catch(() => {}), 'user patch'), 'user');
+}
+
+export function mirrorWalletBalance(w: Pick<Wallet, 'id' | 'userId' | 'currency' | 'balance' | 'escrowBalance'>): void {
+  const m = db.wallets.find(x => x.id === w.id);
+  if (m) { m.balance = w.balance; m.escrowBalance = w.escrowBalance; }
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.wallet.upsert({
+    where: { id: w.id },
+    create: { id: w.id, userId: w.userId, currency: w.currency, balance: w.balance },
+    update: { balance: w.balance },
+  }), 'wallet balance'), 'wallet');
+}
+
+// ── absorb: route wrote via Prisma, mirror the row into memory ───────────────
+// The counterpart of the mirror* helpers: after a route persists through
+// Prisma directly, these map the saved row and merge it into the in-memory
+// collections so memory-readers stay consistent (write-in-place by id).
+
+export function absorbUser(row: unknown): User {
+  const m = mapUser(ser(row));
+  mergeById(db.users as unknown as User[], [m]);
+  return m;
+}
+
+export function absorbAccount(row: unknown): BankAccount {
+  const m = mapAccount(ser(row));
+  mergeById(db.bankAccounts as unknown as BankAccount[], [m]);
+  return m;
+}
+
+export function absorbPortfolio(row: unknown): Portfolio {
+  const m = mapPortfolio(ser(row));
+  mergeById(db.portfolios as unknown as Portfolio[], [m]);
+  return m;
+}
+
+export function absorbRule(row: unknown): SweepRule {
+  const m = mapRule(ser(row));
+  mergeById(db.sweepRules as unknown as SweepRule[], [m]);
+  return m;
+}
+
+export function absorbSweep(row: unknown): SweepTransaction {
+  const m = mapSweep(ser(row));
+  mergeById(db.sweepTransactions as unknown as SweepTransaction[], [m]);
+  return m;
+}
+
+/** Remove a rule from memory only (caller already deleted the DB row). */
+export function evictRule(id: string): void {
+  const i = db.sweepRules.findIndex(r => r.id === id);
+  if (i !== -1) db.sweepRules.splice(i, 1);
+}
+
+/** Patch the in-memory user only (caller already persisted via Prisma). */
+export function patchMemoryUser(id: string, patch: Partial<User>): void {
+  const u = db.users.find(x => x.id === id);
+  if (u) Object.assign(u, patch);
+}
+
+export function mirrorWalletTxInsert(tx: Partial<WalletTransaction> & { id: string; walletId: string }): void {
+  if (!db.walletTransactions.find(t => t.id === tx.id)) db.walletTransactions.unshift(tx as WalletTransaction);
+  if (!dbLive()) return;
+  fire(withDbTimeout(prisma.walletTransaction.create({
+    data: {
+      id: tx.id, walletId: tx.walletId, type: tx.type ?? 'receive',
+      amount: tx.amount ?? 0, currency: tx.currency ?? 'USD',
+      note: tx.counterparty || tx.memo || undefined,
+      createdAt: tx.createdAt ? new Date(tx.createdAt) : new Date(),
+    },
+  }).catch(() => {}), 'wallet tx insert'), 'wallet tx');
+}

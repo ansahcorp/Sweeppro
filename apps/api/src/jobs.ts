@@ -9,6 +9,7 @@ import { generateReport } from './reports.js';
 import { kvGet } from './kv.js';
 import { settleMaturedRepo, repoOrders } from './repoBroker.js';
 import { CONFIG } from './config.js';
+import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorAccountPatch, mirrorRulePatch } from './dataLayer.js';
 import type { DeliverySettings, Plan } from '@sweeppro/shared';
 
 // ── Nightly sweep execution (18:00 UTC daily) ─────────────────────────────────
@@ -71,28 +72,31 @@ function runNightlySweeps(): void {
       const dailyRate = portfolio.targetApy / CONFIG.jobs.daysPerYear;
       const interestAmount = Math.round(part * dailyRate * 100) / 100;
 
-      db.sweepTransactions.push({
+      const tx = {
         id: txId,
         userId: rule.userId,
         ruleId: rule.id,
         amount: part,
         interestAmount,
-        status: 'swept_out',
+        status: 'swept_out' as const,
         portfolioId: portfolio.id,
         accountId: account.id,
         sweptOutAt: now.toISOString(),
         returnedAt: undefined,
         hash: sha(`${txId}:${part}:${rule.id}`),
-      } as typeof db.sweepTransactions[0]);
+      } as typeof db.sweepTransactions[0];
+      // Persist through the unified data layer: MySQL row + memory mirror.
+      mirrorSweepInsert(tx);
+      mirrorPortfolioPatch(portfolio.id, { utilized: Math.min(portfolio.capacity, portfolio.utilized + part) });
 
-      portfolio.utilized = Math.min(portfolio.capacity, portfolio.utilized + part);
       totalAmount += part;
       swept++;
     }
 
     // Debit the account once for the full amount actually swept
-    account.balance -= amount;
+    mirrorAccountPatch(account.id, { balance: account.balance - amount });
     rule.lastRunAt = now.toISOString();
+    fireRuleLastRun(rule.id, rule.lastRunAt);
   }
   if (swept > 0) console.log(`[jobs] Nightly sweep: ${swept} allocation(s), ${Math.round(totalAmount).toLocaleString()} swept at ${hhMM} UTC`);
 }
@@ -113,10 +117,11 @@ function runInterestCredit(): void {
     if (!account) continue;
 
     // Return principal + interest
-    account.balance += tx.amount + (tx.interestAmount ?? 0);
-    if (portfolio) portfolio.utilized = Math.max(0, portfolio.utilized - tx.amount);
-    (tx as unknown as Record<string, unknown>).status = 'returned';
-    (tx as unknown as Record<string, unknown>).returnedAt = new Date().toISOString();
+    mirrorAccountPatch(account.id, { balance: account.balance + tx.amount + (tx.interestAmount ?? 0) });
+    if (portfolio) mirrorPortfolioPatch(portfolio.id, { utilized: Math.max(0, portfolio.utilized - tx.amount) });
+    // Flip status + timestamp through the unified layer (MySQL + memory in one call).
+    const returnedAt = new Date().toISOString();
+    mirrorSweepUpdate(tx.id, { status: 'returned', returnedAt });
     interestTotal += tx.interestAmount ?? 0;
     credited++;
   }
@@ -220,6 +225,12 @@ function runSyncCheck(): void {
 }
 
 // ── Public entry point ────────────────────────────────────────────────────────
+
+/** Persist a rule's lastRunAt through the unified layer (DB + memory in sync). */
+function fireRuleLastRun(ruleId: string, at: string): void {
+  mirrorRulePatch(ruleId, { lastRunAt: at });
+}
+
 export function startJobs(): void {
   // Nightly sweeps at 18:00 UTC
   cron.schedule('0 18 * * *', () => { try { runNightlySweeps(); } catch (e) { console.error('[jobs] Nightly sweep error:', e); } }, { timezone: 'UTC' });

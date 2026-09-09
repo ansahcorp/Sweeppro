@@ -21,6 +21,7 @@ import { dispatchWebhook, generateWebhookSecret } from './webhooks.js';
 import { sendEmail, sendNotificationEmail, authEmailHtml } from './mailer.js';
 import { logger } from './logger.js';
 import { kvGet, kvSet } from './kv.js';
+import { mirrorWalletBalance, mirrorWalletTxInsert, mirrorSweepInsert, mirrorAccountPatch, mirrorPortfolioPatch } from './dataLayer.js';
 import { validate, zEmail, zId, zName, zCurrency, zAmount } from './validate.js';
 import type { AppNotification } from '@sweeppro/shared';
 
@@ -586,32 +587,44 @@ export async function executeApprovedRequest(approval: ExecutableApproval): Prom
   if (!(amount > 0)) return { ok: false, error: 'Invalid amount in approval payload' };
 
   const wallets = db.wallets as unknown as { id: string; userId: string; currency: string; label: string; balance: number; escrowBalance: number }[];
-  const walletId = typeof p.walletId === 'string' ? p.walletId : '';
-  const wallet = wallets.find(w => w.id === walletId && w.userId === requesterId);
-  if (!wallet) return { ok: false, error: 'Wallet not found for requester' };
-
   const txId = `wt${Date.now()}${crypto.randomBytes(2).toString('hex')}`;
   const now = new Date().toISOString();
 
+  // Manual sweeps are funded from a bank account, not a wallet — their payload
+  // carries { accountId, portfolioId, amount } and the approval row's walletId
+  // is null. Only resolve the wallet for wallet-funded kinds.
+  let wallet: (typeof wallets)[number] | undefined;
+  if (kind === 'wallet_send' || kind === 'wallet_convert') {
+    const walletId = typeof p.walletId === 'string' ? p.walletId : '';
+    wallet = wallets.find(w => w.id === walletId && w.userId === requesterId);
+    if (!wallet) return { ok: false, error: 'Wallet not found for requester' };
+  }
+  // Narrowed defined above for wallet kinds; manual_sweep never touches it.
+  const w = wallet!;
+
   if (kind === 'wallet_send') {
-    if (amount > wallet.balance) return { ok: false, error: 'Insufficient balance at execution time' };
-    wallet.balance -= amount;
-    db.walletTransactions.unshift({
-      id: txId, walletId: wallet.id, userId: requesterId, type: 'send', amount, currency: wallet.currency,
+    if (amount > w.balance) return { ok: false, error: 'Insufficient balance at execution time' };
+    w.balance -= amount;
+    const tx = {
+      id: txId, walletId: w.id, userId: requesterId, type: 'send' as const, amount, currency: w.currency,
       counterparty: String(p.counterparty ?? '—'), memo: typeof p.memo === 'string' ? p.memo : undefined,
       hash: sha(`send:${amount}:${txId}`), createdAt: now,
-    });
+    };
+    mirrorWalletBalance(w);
+    mirrorWalletTxInsert(tx);
     return { ok: true, transactionId: txId };
   }
 
   if (kind === 'wallet_convert') {
-    if (amount > wallet.balance) return { ok: false, error: 'Insufficient balance at execution time' };
-    wallet.balance -= amount * 0.98; // same FX spread the live endpoint applies
-    db.walletTransactions.unshift({
-      id: txId, walletId: wallet.id, userId: requesterId, type: 'convert', amount, currency: wallet.currency,
+    if (amount > w.balance) return { ok: false, error: 'Insufficient balance at execution time' };
+    w.balance -= amount * 0.98; // same FX spread the live endpoint applies
+    const tx = {
+      id: txId, walletId: w.id, userId: requesterId, type: 'convert' as const, amount, currency: w.currency,
       counterparty: String(p.counterparty ?? 'FX conversion'), memo: typeof p.memo === 'string' ? p.memo : undefined,
       hash: sha(`convert:${amount}:${txId}`), createdAt: now,
-    });
+    };
+    mirrorWalletBalance(w);
+    mirrorWalletTxInsert(tx);
     return { ok: true, transactionId: txId };
   }
 
@@ -628,11 +641,15 @@ export async function executeApprovedRequest(approval: ExecutableApproval): Prom
     account.balance -= amount;
     portfolio.utilized += amount;
     const sweepTxId = `sw${Date.now()}`;
-    db.sweepTransactions.unshift({
+    const sweepTx = {
       id: sweepTxId, userId: requesterId, accountId, portfolioId: portfolio.id,
-      amount, interestAmount: interest, status: 'swept_out', sweptOutAt: now,
+      amount, interestAmount: interest, status: 'swept_out' as const, sweptOutAt: now,
       hash: sha(`sweep:${amount}:${sweepTxId}`),
-    });
+    };
+    // Persist through the unified layer (MySQL + memory mirror in sync).
+    mirrorSweepInsert(sweepTx);
+    mirrorAccountPatch(accountId, { balance: account.balance });
+    mirrorPortfolioPatch(portfolio.id, { utilized: portfolio.utilized });
     return { ok: true, transactionId: sweepTxId };
   }
 

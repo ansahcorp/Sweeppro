@@ -38,6 +38,11 @@ import {
 } from './providerConfig.js';
 import { alicReply, type ChatMessage } from './chat.js';
 import { loadPersistedData, wirePersistence, markDirty } from './persist.js';
+import {
+  hydrateFromDb, absorbUser, absorbAccount, absorbPortfolio, absorbRule, absorbSweep,
+  evictRule, patchMemoryUser, mirrorSweepUpdate, mirrorUserPatch, mirrorWalletBalance,
+  mirrorWalletTxInsert,
+} from './dataLayer.js';
 import { recordUsage, aggregateUsage, loadUsage, flushUsage, wireUsagePersistence } from './usage.js';
 import { kvGet, kvSet, kvPatch } from './kv.js';
 import { generateReport } from './reports.js';
@@ -52,6 +57,7 @@ import {
 } from './repoBroker.js';
 import type { RepoOrder } from '@sweeppro/shared';
 import { startJobs } from './jobs.js';
+import { startStatusAlerts, wireStatusNotify } from './statusAlerts.js';
 import { CONFIG } from './config.js';
 import { logger } from './logger.js';
 import { prisma } from './prisma.js';
@@ -1193,6 +1199,14 @@ app.post('/api/sweeps/manual', auth, requireVerified, withIdempotency, async (re
     prisma.bankAccount.update({ where: { id: accountId }, data: { balance: { decrement: amount } } }),
     prisma.portfolio.update({ where: { id: portfolioId }, data: { utilized: { increment: amount } } }),
   ]);
+  // Mirror the Prisma-written sweep into the in-memory store: wallet ops,
+  // CSV exports, analytics and the jobs engine all read memory. Balance and
+  // utilization were mutated atomically in MySQL above — reflect them too.
+  absorbSweep(tx);
+  const memAcct = db.bankAccounts.find(a => a.id === accountId);
+  if (memAcct) memAcct.balance = parseFloat(account.balance.toString()) - amount;
+  const memPort = db.portfolios.find(p => p.id === portfolioId);
+  if (memPort) memPort.utilized += amount;
   appendAudit(req.userId!, 'sweep.manual', 'sweep_transaction', tx.id);
   notify(req.userId!, 'sweep', 'Sweep initiated', `$${amount.toLocaleString()} swept to ${portfolio.name}. Expected interest: $${interest.toFixed(2)}.`);
   prisma.user.findUnique({ where: { id: req.userId! } }).then(u => {
@@ -1275,6 +1289,7 @@ app.post('/api/accounts/link', auth, requireVerified, async (req: Request, res) 
     },
   });
   appendAudit(req.userId!, 'bank.linked', 'bank_account', acct.id);
+  absorbAccount(acct); // keep the memory mirror consistent for memory-readers
   res.status(201).json(plain(acct));
 });
 
@@ -1290,6 +1305,7 @@ app.patch('/api/accounts/:id', auth, requireVerified, async (req: Request, res) 
   if (singleTransferLimit !== undefined) data.singleTransferLimit = singleTransferLimit;
   if (health !== undefined) data.health = health;
   const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data });
+  absorbAccount(updated);
   appendAudit(req.userId!, 'account.updated', 'bank_account', updated.id);
   res.json(plain(updated));
 });
@@ -1298,6 +1314,7 @@ app.post('/api/accounts/:id/verify', auth, requireVerified, async (req: Request,
   const existing = await prisma.bankAccount.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
   const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data: { verified: true } });
+  absorbAccount(updated);
   appendAudit(req.userId!, 'bank.verified', 'bank_account', updated.id);
   res.json(plain(updated));
 });
@@ -1306,6 +1323,7 @@ app.post('/api/accounts/:id/reconnect', auth, requireVerified, async (req: Reque
   const existing = await prisma.bankAccount.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
   const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data: { health: 'healthy', lastSyncAt: new Date() } });
+  absorbAccount(updated);
   appendAudit(req.userId!, 'bank.reconnected', 'bank_account', updated.id);
   res.json(plain(updated));
 });
@@ -1314,6 +1332,7 @@ app.post('/api/accounts/:id/sync', auth, requireVerified, async (req: Request, r
   const existing = await prisma.bankAccount.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
   const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data: { lastSyncAt: new Date() } });
+  absorbAccount(updated);
   res.json(plain(updated));
 });
 
@@ -1437,6 +1456,7 @@ app.post('/api/portfolios', auth, requireRole('liquidity_manager', 'admin'), asy
     },
   });
   appendAudit(req.userId!, 'portfolio.created', 'portfolio', p.id);
+  absorbPortfolio(p);
   res.status(201).json(plain(p));
 });
 
@@ -1449,6 +1469,7 @@ app.patch('/api/portfolios/:id', auth, requireRole('liquidity_manager', 'admin')
   const data: Record<string, unknown> = {};
   for (const k of PORTFOLIO_FIELDS) { if (k in req.body) data[k] = (req.body as Record<string, unknown>)[k]; }
   const updated = await prisma.portfolio.update({ where: { id: req.params.id }, data });
+  absorbPortfolio(updated);
   appendAudit(req.userId!, 'portfolio.updated', 'portfolio', updated.id);
   res.json(plain(updated));
 });
@@ -1484,6 +1505,7 @@ app.post('/api/rules', auth, requireVerified, withIdempotency, async (req: Reque
     },
   });
   appendAudit(req.userId!, 'rule.created', 'sweep_rule', r.id);
+  absorbRule(r);
   res.status(201).json(plain(r));
 });
 
@@ -1498,6 +1520,7 @@ app.patch('/api/rules/:id', auth, requireVerified, async (req: Request, res) => 
   const data: Record<string, unknown> = {};
   for (const k of RULE_FIELDS) { if (k in req.body) data[k] = (req.body as Record<string, unknown>)[k]; }
   const updated = await prisma.sweepRule.update({ where: { id: req.params.id }, data });
+  absorbRule(updated);
   appendAudit(req.userId!, 'rule.updated', 'sweep_rule', updated.id);
   res.json(plain(updated));
 });
@@ -1508,6 +1531,7 @@ app.delete('/api/rules/:id', auth, requireVerified, async (req: Request, res) =>
   });
   if (!existing) return res.status(404).json({ error: 'Not found' });
   await prisma.sweepRule.delete({ where: { id: req.params.id } });
+  evictRule(req.params.id); // keep the memory mirror consistent
   appendAudit(req.userId!, 'rule.deleted', 'sweep_rule', req.params.id);
   res.status(204).end();
 });
@@ -1603,7 +1627,11 @@ app.post('/api/wallets/:id/operations', auth, requireVerified, requireFeature('w
     currency: wallet.currency, counterparty: counterparty || '—', memo,
     hash: sha(`${type}:${amount}:${Date.now()}`), createdAt: new Date().toISOString(),
   };
-  db.walletTransactions.unshift(tx);
+  // Persist wallet state to MySQL (balance + escrow + transaction row), then the
+  // memory mutation above stays as the fast read path. Escrow lives in memory
+  // only (no DB column) — the upsert writes balance, memory keeps escrow.
+  mirrorWalletBalance(wallet);
+  mirrorWalletTxInsert(tx);
   appendAudit(req.userId!, `wallet.${type.replace('_', '.')}`, 'wallet_transaction', tx.id);
 
   res.status(201).json({ wallet, transaction: tx });
@@ -1694,6 +1722,7 @@ app.patch('/api/admin/users/:id', auth, requireRole('admin'), async (req, res) =
   if (typeof req.body.name === 'string' && req.body.name.trim()) data.name = req.body.name.trim();
   if (typeof req.body.organization === 'string') data.organization = req.body.organization;
   const u = await prisma.user.update({ where: { id: req.params.id }, data });
+  absorbUser(u);
   appendAudit(req.userId!, 'user.updated', 'user', u.id);
   res.json({ id: u.id, name: u.name, email: u.email, role: u.role, organization: u.organization, status: u.status, createdAt: u.createdAt.toISOString() });
 });
@@ -1960,6 +1989,7 @@ app.post('/api/sweeps/:id/retry', auth, async (req: Request, res) => {
   const existing = await prisma.sweepTransaction.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
   const updated = await prisma.sweepTransaction.update({ where: { id: req.params.id }, data: { status: 'swept_out', sweptOutAt: new Date() } });
+  absorbSweep(updated);
   appendAudit(req.userId!, 'sweep.retry', 'sweep_transaction', updated.id);
   res.json(plain(updated));
 });
@@ -1971,6 +2001,7 @@ app.post('/api/sweeps/:id/cancel', auth, async (req: Request, res) => {
     return res.status(400).json({ error: 'Only pending or in-flight sweeps can be cancelled' });
   }
   const updated = await prisma.sweepTransaction.update({ where: { id: req.params.id }, data: { status: 'failed' } });
+  absorbSweep(updated);
   appendAudit(req.userId!, 'sweep.cancelled', 'sweep_transaction', updated.id);
   res.json(plain(updated));
 });
@@ -2712,7 +2743,10 @@ app.patch('/api/settings/account', auth, async (req: Request, res) => {
     if (typeof data.organization === 'string') mem.organization = data.organization as string;
   }
   if (Object.keys(data).length) {
-    try { await prisma.user.update({ where: { id: req.userId! }, data }); }
+    try {
+      const updated = await prisma.user.update({ where: { id: req.userId! }, data });
+      absorbUser(updated);
+    }
     catch { /* database unavailable — in-memory store updated above */ }
   }
   // Preferences (phone/timezone/language/notifications/privacy) in the kv store
@@ -3857,6 +3891,9 @@ function notify(userId: string, kind: AppNotification['kind'], title: string, de
 
 // Hand the feature router the live notify/SSE/webhook helpers (all defined above).
 wireFeatureHelpers({ notify, pushSseEvent, allHooksFor, notificationsStore: notifications });
+// Status alerting delivers admin alerts through the same in-app notification
+// pipeline (plus email when SMTP is configured).
+wireStatusNotify(notify);
 
 app.get('/api/notifications', auth, async (req: Request, res) => {
   let dbNotes = await prisma.notification.findMany({
@@ -4185,13 +4222,6 @@ wirePersistence({
 
 
 
-// Seed the demo user's repo portfolio catalog at boot (paper desk priced off real rates)
-syncConnections()
-  .then(() => listUserRepoPortfolios('u1'))
-  .then(rows => {
-    if (rows.length > 0) console.log(`[repo] ${rows.length} repo portfolios available across ${repoProviderConnections.length} provider connections`);
-  })
-  .catch(() => {});
 
 // ── Usage telemetry persistence + scheduled flush ─────────────────────────────
 wireUsagePersistence(
@@ -4322,6 +4352,17 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const PORT = parseInt(process.env.PORT || '4000');
+// Boot hydration: merge persisted MySQL rows into the in-memory mirror so
+// every reader (wallet ops, CSV exports, analytics, jobs) sees database state
+// even while individual routes keep their Prisma write paths. Memory-only rows
+// (demo data) survive, so the app still runs with no database at all.
+void hydrateFromDb().then(() => {
+  // Re-run the seed-dependent wiring that needs hydrated ids (no-op without a DB).
+  return syncConnections().then(() => listUserRepoPortfolios('u1')).then(rows => {
+    if (rows.length > 0) console.log(`[repo] ${rows.length} repo portfolios available across ${repoProviderConnections.length} provider connections`);
+  }).catch(() => {});
+});
+
 // Test mode: export the app for supertest instead of binding a port, and skip
 // cron/background jobs so tests are deterministic and side-effect free.
 if (process.env.NODE_ENV === 'test') {
@@ -4331,6 +4372,8 @@ if (process.env.NODE_ENV === 'test') {
     console.log(`SweepPro API listening on http://localhost:${PORT}`);
     console.log(`API Reference:  http://localhost:${PORT}/docs`);
     startJobs();
+    // Watch system status: raise admin alerts when a subsystem degrades (and once on recovery).
+    startStatusAlerts();
     // Pull the first repo-market snapshot in the background so the market panel
     // and pricing engines have real rates ready before the first request arrives.
     warmRepoMarketCache();

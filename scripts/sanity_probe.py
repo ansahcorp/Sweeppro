@@ -116,3 +116,8 @@ for ep, tok in ENDPOINTS:
 
 print('\n=== FINDINGS ===' if findings else '\n=== CLEAN — no anomalies found ===')
 for f in findings: print(' !', f)
+
+# CI gate: skipped probes (no data to resolve ids from) are informational;
+# anything else — 5xx, NaN, absurd magnitudes, negative balances — fails.
+hard = [f for f in findings if 'SKIPPED' not in f]
+sys.exit(1 if hard else 0)
