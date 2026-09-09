@@ -1,10 +1,11 @@
 import { FormEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Alert, BankAccount, DashboardSummary, Portfolio, RepoMarketSnapshot, SweepTransaction } from '@sweeppro/shared';
+import type { Alert, BankAccount, DashboardSummary, Portfolio, RepoMarketSnapshot, SweepTransaction, TodayFundFlow } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
-import { EfficiencyGauge, FundFlowSankey, GlassChartCard, GoalBar, Sparkline, TrendArea, type FlowLink } from '../../components/charts';
+import { EfficiencyGauge, GlassChartCard, GoalBar, Sparkline, TrendArea } from '../../components/charts';
+import { SankeyFlowDiagram } from '../../components/fundflow';
 import CountUp from '../../components/CountUp';
 import Reveal from '../../components/Reveal';
 
@@ -64,19 +65,15 @@ export default function Dashboard() {
     onError: (e: Error) => setSweepError(e.message),
   });
 
-  const dayAgo = Date.now() - 86400_000;
-  const mergedFlows = new Map<string, number>();
-  for (const s of sweeps ?? []) {
-    if (new Date(s.sweptOutAt).getTime() < dayAgo) continue;
-    const acc = accounts?.find(x => x.id === s.accountId);
-    const port = portfolios?.find(x => x.id === s.portfolioId);
-    const key = `${acc ? `${acc.institutionName} ••${acc.mask}` : s.accountId}→${port?.name ?? s.portfolioId}`;
-    mergedFlows.set(key, (mergedFlows.get(key) ?? 0) + s.amount);
-  }
-  const flowLinks: FlowLink[] = [...mergedFlows.entries()].map(([key, value]) => {
-    const [source, target] = key.split('→');
-    return { source, target, value };
-  }).sort((a, b) => b.value - a.value).slice(0, 8);
+  // Today's Fund Flow — served by the live endpoint (same data as the
+  // /app/fund-flow page: FX-normalized, busiest-day fallback so the chart is
+  // never empty, bank→portfolio ribbons). One source of truth, no client math.
+  const { data: fundFlow } = useQuery({
+    queryKey: ['fund-flow-today'],
+    queryFn: () => api.get<TodayFundFlow>('/fund-flow/today'),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
 
   if (isLoading) return <Spinner />;
   if (!summary) return null;
@@ -87,9 +84,9 @@ export default function Dashboard() {
     setSweepModal(true);
   };
 
-  // ---- decision-support derived metrics ----
-  const idleCash = Math.max(0, (accounts?.reduce((a, x) => a + x.balance, 0) ?? 0) - summary.totalSwept);
-  const totalBalance = accounts?.reduce((a, x) => a + x.balance, 0) ?? 0;
+  // ---- decision-support derived metrics (idle cash is USD-normalized server-side) ----
+  const idleCash = summary.idleCashUsd;
+  const totalBalance = summary.totalBalanceUsd;
   const sweepUtilization = totalBalance > 0 ? summary.totalSwept / totalBalance : 0;
   const annualizedYield = summary.totalSwept > 0 ? (summary.interestMtd * 12) / summary.totalSwept : 0;
   const yieldGoal = 0.05; // 5% blended APY target
@@ -199,16 +196,33 @@ export default function Dashboard() {
         </GlassChartCard>
       </Reveal>
 
-      {/* Today's fund flow Sankey */}
-      <Reveal delay={200} className="mt-6">
-        <GlassChartCard
-          title="Today's Fund Flow"
-          subtitle="Accounts → portfolios · last 24 hours"
-          badge={<Badge tone="green">Live</Badge>}
-        >
-          <FundFlowSankey links={flowLinks} height={260} />
-        </GlassChartCard>
-      </Reveal>
+      {/* Today's fund flow — same measured Sankey as the Fund Flow page.
+          No scroll-entrance Reveal here: live-data cards should paint
+          immediately, and the height-adapting chart confuses the observer. */}
+      <div className="mt-6">
+        <div className="card p-6">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold">Today's Fund Flow</h2>
+              <p className="text-sm text-muted">Accounts → portfolios · last 24 hours</p>
+            </div>
+            <Badge tone="green">Live</Badge>
+          </div>
+          {fundFlow && fundFlow.flows.length > 0 ? (
+            <SankeyFlowDiagram
+              flows={fundFlow.flows}
+              targetAccounts={fundFlow.targetAccounts}
+              totalFlows={fundFlow.totalFlows}
+              totalVolume={fundFlow.totalVolume}
+              embedded
+            />
+          ) : (
+            <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted">
+              No fund movements today yet — sweeps return with interest by 06:00.
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Account balances */}
       <div className="card mt-6 p-5">

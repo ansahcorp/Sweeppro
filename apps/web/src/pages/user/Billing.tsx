@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { BillingInfo, Plan } from '@sweeppro/shared';
+import type { BillingInfo, FeaturesResponse, Plan } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
 import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } from '../../components/charts';
@@ -9,6 +9,7 @@ import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } f
 export default function Billing() {
   const qc = useQueryClient();
   const { data: billing, isLoading } = useQuery({ queryKey: ['billing'], queryFn: () => api.get<BillingInfo>('/billing') });
+  const { data: featureInfo } = useQuery({ queryKey: ['features'], queryFn: () => api.get<FeaturesResponse>('/features'), staleTime: 60_000 });
   const [changeModal, setChangeModal] = useState(false);
 
   const changePlan = useMutation({
@@ -78,6 +79,25 @@ export default function Billing() {
           </div>
         </div>
       </div>
+
+      {/* Feature availability (live from /api/features — admin toggles apply here) */}
+      {featureInfo && (
+        <div className="card mt-6 p-5">
+          <h2 className="font-bold">Feature availability</h2>
+          <p className="mt-1 text-sm text-muted">Enabled features on your {featureInfo.planName} plan. Disabled features return “not available on your plan” if you try to use them.</p>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            {featureInfo.features.map(f => (
+              <div key={f.key} className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">{f.label}</div>
+                  <div className="truncate text-xs text-muted">{f.description}</div>
+                </div>
+                <Badge tone={f.enabled ? 'green' : 'red'}>{f.enabled ? 'Enabled' : 'Disabled'}</Badge>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {feeTrend.length > 1 && (
         <div className="mt-6">

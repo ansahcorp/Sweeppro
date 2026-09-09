@@ -41,6 +41,8 @@ const Approvals = lazy(() => import('./pages/user/Approvals'));
 const Beneficiaries = lazy(() => import('./pages/user/Beneficiaries'));
 const AlertRules = lazy(() => import('./pages/user/AlertRules'));
 const CashPosition = lazy(() => import('./pages/user/CashPosition'));
+const Verification = lazy(() => import('./pages/user/Verification'));
+const VerificationCallback = lazy(() => import('./pages/user/VerificationCallback'));
 const MagicLogin = lazy(() => import('./pages/MagicLogin'));
 const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
 
@@ -146,6 +148,8 @@ export default function App() {
             <Route path="beneficiaries" element={<RequireVerified><Beneficiaries /></RequireVerified>} />
             <Route path="alerts" element={<RequireVerified><AlertRules /></RequireVerified>} />
             <Route path="cash-position" element={<RequireVerified><CashPosition /></RequireVerified>} />
+            <Route path="verification" element={<Verification />} />
+            <Route path="verification/callback" element={<VerificationCallback />} />
           </Route>
 
           {/* ── Manager portal ────────────────────────────────────────────── */}

@@ -56,7 +56,10 @@ export default function RepoTrading() {
     const open = positions.data ?? [];
     return {
       outstanding: open.reduce((a, p) => a + p.repoOutstanding, 0),
-      cash: open.reduce((a, p) => a + p.cashAvailable, 0),
+      // Idle cash is a user-level number — the same idle USD is shown per
+      // venue (capped by each venue's remaining capacity), so it must be
+      // taken once, not summed across venues.
+      cash: open.length ? Math.max(...open.map(p => p.cashAvailable)) : 0,
       accrued: open.reduce((a, p) => a + p.accruedInterest, 0),
     };
   }, [positions.data]);
@@ -87,7 +90,7 @@ export default function RepoTrading() {
       {/* KPI row */}
       <div className="mb-6 grid gap-4 md:grid-cols-3">
         <StatCard label="Repo principal outstanding" value={fmtMoney(summary.outstanding)} sub={`${(positions.data ?? []).filter(p => p.openTrades > 0).length} venue(s) with open trades`} />
-        <StatCard label="Deployable cash (repo capacity)" value={fmtMoney(summary.cash)} sub="Across connected portfolios" />
+        <StatCard label="Deployable cash (idle USD)" value={fmtMoney(summary.cash)} sub="Uninvested USD balances · per-venue caps apply" />
         <StatCard label="Accrued interest (open trades)" value={fmtMoney(summary.accrued, 'USD')} sub={risk.data ? `effective ${risk.data.effectiveRatePct}% vs market ${risk.data.marketRatePct}% (${risk.data.deltaBps >= 0 ? '+' : ''}${risk.data.deltaBps} bps)` : undefined} />
       </div>
 

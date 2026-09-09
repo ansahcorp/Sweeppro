@@ -25,7 +25,7 @@
 // goes through a real state machine. Events are emitted to a sink wired by the
 // API layer so notifications, webhooks and audit hooks stay provider-neutral.
 
-import { sha } from './store.js';
+import { db, sha } from './store.js';
 import { getRepoMarketSnapshot } from './repoMarket.js';
 import { CONFIG } from './config.js';
 import {
@@ -361,6 +361,18 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
       .reduce((a, t) => a + t.amount, 0);
     const cash = Math.max(0, portfolio.maxAmount - open);
     if (amount > cash) return { order: emptyOrder(userId), error: `Insufficient capacity on this portfolio (${portfolio.currency} ${open.toLocaleString()} already deployed of ${portfolio.maxAmount.toLocaleString()})` };
+    // Real funding check: repo orders are cash-borrowed against YOUR idle
+    // balances, not against the venue's listed maximum. Idle = USD bank
+    // balances − cash currently deployed in open repo trades.
+    const usdBalance = db.bankAccounts
+      .filter(a => a.userId === userId && (a.currency || 'USD') === 'USD')
+      .reduce((s, a) => s + a.balance, 0);
+    const deployed = repoTrades.filter(t => t.userId === userId && t.status === 'open')
+      .reduce((s, t) => s + t.amount, 0);
+    const idle = Math.max(0, usdBalance - deployed);
+    if (amount > idle) {
+      return { order: emptyOrder(userId), error: `Insufficient idle cash: you have ${portfolio.currency} ${Math.round(idle).toLocaleString()} uninvested (orders are funded from your balances, not venue capacity)` };
+    }
   }
 
   const anchors = await anchorRates();
@@ -516,6 +528,17 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
 // ── Positions + risk ──────────────────────────────────────────────────────────
 export function repoPositionsFor(userId: string): RepoPosition[] {
   const conns = repoProviderConnections;
+  // Idle cash is a USER-level number: their USD balances minus everything
+  // already deployed in open repo. Venue listed maxima are order-size caps,
+  // not funding — summing them produced absurd 'deployable cash' figures.
+  const usdBalance = db.bankAccounts
+    .filter(a => a.userId === userId && (a.currency || 'USD') === 'USD')
+    .reduce((s, a) => s + a.balance, 0);
+  const totalDeployed = repoTrades
+    .filter(t => t.userId === userId && t.status === 'open')
+    .reduce((s, t) => s + t.amount, 0);
+  const userIdleUsd = Math.max(0, usdBalance - totalDeployed);
+
   return conns.map(conn => {
     const trades = repoTrades.filter(t => t.userId === userId && t.providerId === conn.provider && t.status === 'open');
     const portfolio = repoPortfolios.find(p => p.userId === userId && p.providerId === conn.provider && p.status === 'open');
@@ -527,7 +550,9 @@ export function repoPositionsFor(userId: string): RepoPosition[] {
       providerId: conn.provider,
       providerConnectionId: conn.id,
       currency: portfolio?.currency ?? 'USD',
-      cashAvailable: Math.max(0, cap - outstanding),
+      // Real deployable cash: the user's idle USD, further capped by the
+      // venue's remaining listed capacity (both constraints bind).
+      cashAvailable: Math.min(userIdleUsd, Math.max(0, cap - outstanding)),
       repoOutstanding: outstanding,
       accruedInterest: Math.round(accruing * 100) / 100,
       collateralPosted: outstanding,          // cash lender receives collateral = deployed principal

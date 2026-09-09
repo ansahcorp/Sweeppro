@@ -287,8 +287,9 @@ export const BulkUserImportSchema = z.object({
 
 export const ReportGenerateSchema = z.object({
   templateId: zId,
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  // Optional — the route defaults to the last 30 days when omitted.
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 // ── Wallet operation schema ───────────────────────────────────────────────────

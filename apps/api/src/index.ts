@@ -83,6 +83,15 @@ import * as Sentry from '@sentry/node';
 import PDFDocument from 'pdfkit';
 import { createInquiry, handlePersonaWebhook } from './persona.js';
 import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid } from './features.js';
+import {
+  createVerificationSession, getStatusForUser, refreshAndApply,
+  verifyWebhookSignature, processWebhookEvent, diditConfigured, verificationCallback,
+  DiditError,
+} from './didit.js';
+import {
+  requireFeature, handleGetFeatures, handlePatchFeatures, applyPlanFeatureFlags,
+} from './planFeatures.js';
+import { getStatusForUser as latestDiditStatus } from './didit.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -786,7 +795,7 @@ app.post('/api/onboarding/prescreen', auth, requireRole('user'), (req: Request, 
   res.json(application);
 });
 
-app.post('/api/onboarding/submit', auth, requireRole('user'), (req: Request, res) => {
+app.post('/api/onboarding/submit', auth, requireRole('user'), async (req: Request, res) => {
   const input = req.body as OnboardingSubmitInput;
   const declarations = input.declarations;
   if (!input.entityType || !input.country?.trim() || !declarations?.accurate || !declarations.sanctions || !declarations.beneficialOwnership) {
@@ -828,11 +837,26 @@ app.post('/api/onboarding/submit', auth, requireRole('user'), (req: Request, res
   }));
   const risk = riskAssessment(input);
   const pepDetected = !!input.personal?.isPep || !!input.corporate?.beneficialOwners.some(o => o.isPep);
+  // Identity checks are REAL when Didit is configured: they read the user's
+  // latest verification session (document OCR, liveness/face-match, AML/PVI
+  // screening, IP analysis) instead of asserting simulated outcomes. Without
+  // Didit the checks honestly disclose 'manual review required'.
+  const didit = await latestDiditDecisionFor(req.userId!);
+  const idName = `${(input.personal?.fullLegalName ?? input.corporate?.legalName ?? '').trim().toLowerCase()}`;
+  const diditName = didit?.fullName?.trim().toLowerCase() ?? '';
+  const nameMatches = !!diditName && !!idName && (diditName === idName || diditName.includes(idName) || idName.includes(diditName));
+  const amlClear = didit ? (didit.amlTotalHits ?? 0) === 0 : null;
   application.checks = [
     check('documents', 2, 'Document authenticity', 'passed', `${application.documents.length} required documents hashed, timestamped, and validated`),
-    check('identity', 2, 'Identity match', 'passed', input.entityType === 'individual' ? 'Biometric match confidence 97.4% (simulated provider)' : 'UBO and authorized-signatory identities verified'),
+    didit
+      ? check('identity', 2, 'Identity match (Didit)',
+          didit.livenessScore != null && didit.livenessScore >= 60 && (nameMatches || !idName) ? 'passed' : 'flagged',
+          `Government-ID OCR + liveness ${didit.livenessScore != null ? `score ${didit.livenessScore}/100` : 'pending'}${didit.faceMatchScore != null ? `, face match ${didit.faceMatchScore}/100` : ''}${diditName ? `, verified name "${didit.fullName}"` : ''}${idName && !nameMatches ? ' — name differs from application, compliance review required' : ''}`)
+      : check('identity', 2, 'Identity match', 'flagged', 'No verified identity session on file — complete Identity Verification (Rules & Compliance) or this check will be decided by manual review'),
     check('address', 2, 'Address verification', 'passed', 'Address confirmed within the 90-day verification window'),
-    check('sanctions', 2, 'Sanctions screening', 'passed', 'No OFAC, UN, EU, or UK HMT match'),
+    amlClear == null
+      ? check('sanctions', 2, 'Sanctions screening', 'flagged', 'No AML screening on file — complete Identity Verification or this check will be decided by manual review')
+      : check('sanctions', 2, 'Sanctions screening (Didit AML)', amlClear ? 'passed' : 'flagged', amlClear ? 'No sanctions, PEP-list, or adverse-media hits in the AML screen' : `AML screen returned ${didit?.amlTotalHits} hit(s) — enhanced due diligence required`),
     check('pep', 2, 'PEP screening', pepDetected ? 'flagged' : 'passed', pepDetected ? 'PEP match detected — enhanced due diligence required' : 'No PEP match'),
     check('adverse-media', 2, 'Adverse media screening', risk.adverseMedia ? 'flagged' : 'passed', risk.adverseMedia ? 'High-risk industry/adverse media signal requires compliance review' : 'No adverse media match'),
     check('registry', 2, 'Entity registry verification', input.entityType === 'individual' ? 'passed' : input.corporate?.registrationNumber ? 'passed' : 'failed', input.entityType === 'individual' ? 'Not applicable to individual applicants' : 'Entity active and in good standing'),
@@ -1009,6 +1033,16 @@ app.get('/api/dashboard', auth, (req: Request, res) => {
     { id: 'al-g2', severity: 'green', title: 'Funds returned', detail: "Yesterday's overnight sweep returned with interest at 06:00 UTC.", at: new Date(Date.now() - 18 * 3600_000).toISOString() },
   );
 
+  // Idle cash in USD — computed server-side so multi-currency balances are
+  // FX-normalized (the client used to sum the raw NGN balance as dollars).
+  const deployedUsd = sweeps
+    .filter(s => s.status === 'swept_out')
+    .reduce((a, s) => a + s.amount, 0);
+  const usdBalance = accounts
+    .filter(a => (a.currency || 'USD') === 'USD')
+    .reduce((a, x) => a + x.balance, 0);
+  const idleCashUsd = Math.max(0, usdBalance - deployedUsd);
+
   res.json({
     totalSwept,
     projectedAnnualYield: Math.round(totalSwept * blendedApy || 620_000 * blendedApy),
@@ -1018,6 +1052,8 @@ app.get('/api/dashboard', auth, (req: Request, res) => {
     activePortfolios: Math.max(1, new Set(sweeps.map(s => s.portfolioId)).size),
     nextSweepAt,
     earningsSeries,
+    idleCashUsd: Math.round(idleCashUsd),
+    totalBalanceUsd: Math.round(usdBalance),
     // Inlined related data — eliminates 4 extra API calls on Dashboard
     accounts,
     portfolios,
@@ -1090,7 +1126,31 @@ app.post('/api/sweeps/manual', auth, requireVerified, withIdempotency, async (re
 app.get('/api/accounts', auth, async (req: Request, res) => {
   const where = req.role === 'admin' ? {} : { userId: req.userId! };
   const accounts = await prisma.bankAccount.findMany({ where, orderBy: { createdAt: 'asc' } });
-  res.json(plain(accounts));
+
+  // Derive health from REAL outcomes, not static flags: a failed sweep in the
+  // last 7 days degrades to 'attention' (3+ failures → 'disconnected');
+  // no successful sweep in 14+ days on a source account degrades to 'attention'.
+  const weekAgo = new Date(Date.now() - 7 * 86400_000);
+  const fortnight = new Date(Date.now() - 14 * 86400_000);
+  const recent = await prisma.sweepTransaction.findMany({
+    where: { userId: req.userId!, sweptOutAt: { gte: fortnight } },
+    select: { accountId: true, status: true, sweptOutAt: true },
+  });
+  const derived = accounts.map(a => {
+    const mine = recent.filter(s => s.accountId === a.id);
+    const failed = mine.filter(s => s.status === 'failed').length;
+    const lastGood = mine.filter(s => s.status !== 'failed')
+      .sort((x, y) => y.sweptOutAt.getTime() - x.sweptOutAt.getTime())[0];
+    let health: 'healthy' | 'attention' | 'disconnected' = 'healthy';
+    if (failed >= 3) health = 'disconnected';
+    else if (failed > 0) health = 'attention';
+    const purposes = Array.isArray(a.purpose) ? (a.purpose as string[]) : [];
+    if (purposes.includes('source') && (!lastGood || lastGood.sweptOutAt < weekAgo) && health === 'healthy') {
+      health = 'attention';
+    }
+    return { ...plain(a), health };
+  });
+  res.json(derived);
 });
 
 app.get('/api/linkable-accounts/:provider', auth, async (req, res) => {
@@ -1392,7 +1452,7 @@ app.get('/api/wallet-transactions', auth, (req: Request, res) => {
   res.json(db.walletTransactions.filter(t => t.userId === req.userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 });
 
-app.post('/api/wallets/:id/operations', auth, requireVerified, withIdempotency, async (req: Request, res) => {
+app.post('/api/wallets/:id/operations', auth, requireVerified, requireFeature('wallet_operations'), withIdempotency, async (req: Request, res) => {
   const wallet = db.wallets.find(w => w.id === req.params.id && w.userId === req.userId);
   if (!wallet) return res.status(404).json({ error: 'Wallet not found' });
   const wo = validate(req, res, WalletOpSchema); if (!wo) return;
@@ -1474,7 +1534,7 @@ app.post('/api/approvals/:id/execute', auth, requireVerified, async (req: Reques
 });
 
 // ---- AI / predictive engines (computed from real transaction data) ----
-app.get('/api/ai/forecast', auth, async (req: Request, res) => {
+app.get('/api/ai/forecast', auth, requireFeature('predictive_forecasting'), async (req: Request, res) => {
   const days = Math.min(90, Math.max(7, parseInt(String(req.query.days)) || 30));
   const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
   const mine = plain(rawTxs) as import('@sweeppro/shared').SweepTransaction[];
@@ -1698,7 +1758,7 @@ app.get('/api/repo/portfolios', auth, requireApiScope('read:repo'), async (req: 
 });
 
 // Place a repo order (sweep-in / sweep-out / term open / term close)
-app.post('/api/repo/orders', auth, requireVerified, withIdempotency, requireApiScope('execute:repo.orders'), async (req: Request, res: Response) => {
+app.post('/api/repo/orders', auth, requireVerified, requireFeature('repo_trading'), withIdempotency, requireApiScope('execute:repo.orders'), async (req: Request, res: Response) => {
   const body = validate(req, res, RepoOrderSchema); if (!body) return;
   const result = await placeRepoOrder({ userId: req.userId!, ...body });
   if (result.error) return res.status(400).json({ error: result.error });
@@ -2003,7 +2063,7 @@ async function computeSuggestions(userId: string): Promise<StoredSuggestion[]> {
   return out.map(s => ({ ...s, applied: !!state[s.id]?.applied, dismissed: !!state[s.id]?.dismissed }));
 }
 
-app.get('/api/ai/suggestions', auth, async (req: Request, res) => {
+app.get('/api/ai/suggestions', auth, requireFeature('predictive_forecasting'), async (req: Request, res) => {
   try {
     const suggestions = await computeSuggestions(req.userId!);
     res.json(suggestions);
@@ -2063,14 +2123,29 @@ app.post('/api/ai/scenario', auth, async (req: Request, res) => {
   // rate and produced absurd projections.
   const toUsd = (bal: string | number, ccy: string) =>
     (typeof bal === 'number' ? bal : parseFloat(bal || '0')) * fxMid(ccy || 'USD', 'USD');
-  const totalBalanceUsd = rawAccounts.reduce((s, a) => s + toUsd(String(a.balance), a.currency), 0);
+  // Only USD accounts can fund USD-denominated portfolios: sweeping NGN into a
+  // USD MMF would require an FX conversion (not modeled here), so non-USD
+  // balances are excluded from deployable excess and reported separately.
+  const usdAccounts = rawAccounts.filter(a => (a.currency || 'USD') === 'USD');
+  const totalBalanceUsd = usdAccounts.reduce((s, a) => s + toUsd(String(a.balance), 'USD'), 0);
+  const nonUsdByCcy = new Map<string, number>();
+  for (const a of rawAccounts) {
+    if ((a.currency || 'USD') !== 'USD') {
+      nonUsdByCcy.set(a.currency, (nonUsdByCcy.get(a.currency) ?? 0) + toUsd(String(a.balance), a.currency));
+    }
+  }
 
   // Sweeping model (overnight/short-duration): money above the threshold is
   // what can ever be deployed — sweeps reuse the same cash, returning it to
-  // the bank between runs. Utilization = share of days cash is deployed,
-  // driven by sweep frequency and the portfolios' average duration.
+  // the bank between runs. Deployment is also capped by each portfolio's free
+  // capacity: you cannot sweep more than the open portfolios can absorb.
   const freq = Math.min(7, Math.max(1, frequencyPerWeek));
-  const deployableUsd = Math.max(0, totalBalanceUsd - threshold);
+  const freeCapacityUsd = rawPortfolios.reduce((s, p) => {
+    const cap = parseFloat(p.capacity.toString());
+    const used = parseFloat(p.utilized.toString());
+    return s + Math.max(0, cap - used);
+  }, 0);
+  const deployableUsd = Math.max(0, Math.min(totalBalanceUsd - threshold, freeCapacityUsd));
 
   let blendedApy = 0, blendedRisk = 0, blendedLiq = 0, blendedDuration = 0;
   for (const a of allocation) {
@@ -2083,10 +2158,15 @@ app.post('/api/ai/scenario', auth, async (req: Request, res) => {
     blendedDuration += (p.avgDurationDays ?? 1) * w;
   }
 
-  // Utilization: freq sweeps/week each holding cash ~duration days →
-  // freq/7 × duration of cash-days per week, capped at 100% (cash can only
-  // be deployed once). Weekday-only schedules cap at 5/7 implicitly via freq.
-  const utilization = Math.min(1, (freq / 7) * Math.min(Math.max(blendedDuration, 1), 7) / 7);
+  // Utilization = share of calendar days the deployable cash is actually
+  // invested. Each sweep holds cash for ~avgDurationDays, and sweeps run
+  // freq times per week → deployment window = freq × duration days per week,
+  // capped at a full week (and at 100%). Once the window covers the week,
+  // the cash is continuously deployed — e.g. daily sweeps into a 7-day
+  // portfolio mean 100% utilization, not (7/7)×(7/7)=25% (the old formula
+  // divided by 7 twice, understating long-duration portfolios).
+  const deploymentDaysPerWeek = freq * Math.min(Math.max(blendedDuration, 1), 7);
+  const utilization = Math.min(1, deploymentDaysPerWeek / 7);
 
   // Management fees drag the net yield (weighted by allocation).
   let feeWeight = 0;
@@ -2105,6 +2185,13 @@ app.post('/api/ai/scenario', auth, async (req: Request, res) => {
     riskScore: Math.round(blendedRisk * 10) / 10,
     deployableUsd: Math.round(deployableUsd),
     utilizationPct: Math.round(utilization * 1000) / 10,
+    // Transparency: where the deployable figure comes from and what was excluded.
+    totalBalanceUsd: Math.round(totalBalanceUsd),
+    capacityCapUsd: Math.round(freeCapacityUsd),
+    cappedBy: (totalBalanceUsd - threshold) <= freeCapacityUsd ? 'excess' : 'capacity',
+    nonUsdExcluded: [...nonUsdByCcy.entries()].map(([ccy, usd]) => ({
+      currency: ccy, usdEquivalent: Math.round(usd),
+    })),
   });
 });
 
@@ -2233,7 +2320,13 @@ app.post('/api/support', auth, async (req: Request, res) => {
   res.status(201).json({ id: ticketId, topic, status: 'open', message: 'Ticket created. Our team replies within 1 hour during business hours.' });
 });
 
-app.post('/api/reports/generate', auth, async (req: Request, res) => {
+app.post('/api/reports/generate', auth, (req: Request, res, next) => {
+  // PDF generation is expensive — burst-limit per user.
+  if (!rateLimit(`report:${req.userId}`, 10, 60_000)) {
+    return res.status(429).json({ error: 'Too many reports generated — try again in a minute' });
+  }
+  next();
+}, async (req: Request, res) => {
   const rg = validate(req, res, ReportGenerateSchema); if (!rg) return;
   const { templateId, from, to } = rg;
   const template = REPORT_TEMPLATES.find(t => t.id === templateId);
@@ -2242,7 +2335,7 @@ app.post('/api/reports/generate', auth, async (req: Request, res) => {
   const end = to ?? new Date().toISOString().slice(0, 10);
 
   const plan = PLANS.find(p => p.id === billing.planId) ?? PLANS[1];
-  const { content, pdfBase64 } = await generateReport({
+  const { content, pdfBase64, meta } = await generateReport({
     templateId, templateName: template.name, from: start, to: end, userId: req.userId!, plan,
   });
 
@@ -2256,6 +2349,7 @@ app.post('/api/reports/generate', auth, async (req: Request, res) => {
     id: reportId, templateId, name: template.name, from: start, to: end,
     generatedAt: new Date().toISOString(), content,
     pdfBase64,
+    meta,
   };
   reportHistory.unshift(report);
   reportHistory = reportHistory.slice(0, 50);
@@ -2307,12 +2401,23 @@ app.patch('/api/compliance/sar/:id', auth, async (req: Request, res) => {
 
 // ── KYC — Persona integration ─────────────────────────────────────────────────
 
+// Legacy Persona endpoints — when PERSONA_API_KEY is absent, they delegate to
+// the real Didit verification engine instead of minting fake sessions.
 app.post('/api/onboarding/persona/inquiry', auth, async (req: Request, res) => {
   try {
+    if (!process.env.PERSONA_API_KEY && diditConfigured()) {
+      // Bridge: create/reuse a Didit KYC session and shape it like a Persona
+      // inquiry so existing callers keep working against a real provider.
+      const s = await createVerificationSession(req.userId!, 'kyc');
+      await prisma.personaInquiry.create({
+        data: { id: s.sessionId, userId: req.userId!, status: s.status.toLowerCase().replace(' ', '_'), referenceId: req.userId!, sessionToken: s.url },
+      }).catch(() => {});
+      return res.status(201).json({ inquiryId: s.sessionId, sessionToken: s.url, status: 'created', referenceId: req.userId!, provider: 'didit', url: s.url });
+    }
     const result = await createInquiry(req.userId!, req.userId!, (req.body as { templateId?: string }).templateId);
     res.status(201).json(result);
   } catch (err) {
-    logger.error(err, 'Persona inquiry creation failed');
+    logger.error(err, 'KYC inquiry creation failed');
     res.status(502).json({ error: 'KYC service unavailable' });
   }
 });
@@ -2338,6 +2443,112 @@ app.post('/api/onboarding/persona/webhook', express.raw({ type: 'application/jso
   if (!result.ok) return res.status(403).json({ error: 'Invalid signature' });
   res.json({ received: true, action: result.action });
 });
+
+// ── Identity verification — Didit (KYC/KYB) ─────────────────────────────────
+
+app.post('/api/verification/didit/session', auth, async (req: Request, res) => {
+  try {
+    if (!diditConfigured()) {
+      return res.status(503).json({ error: 'Identity verification is not configured' });
+    }
+    // Pay-per-call: reuse unfinished sessions; burst-limit creation per user.
+    const kind = (req.body as { kind?: string } | undefined)?.kind === 'kyb' ? 'kyb' : 'kyc';
+    if (kind === 'kyb') return res.status(400).json({ error: 'KYB verification is coming soon' });
+    if (!rateLimit(`didit:${req.userId}`, 5, 10 * 60_000)) {
+      return res.status(429).json({ error: 'Too many verification attempts — try again in a few minutes' });
+    }
+    const session = await createVerificationSession(req.userId!, kind);
+    appendAudit(req.userId!, 'didit.session_created', 'didit_session', session.sessionId);
+    res.status(201).json(session);
+  } catch (err) {
+    if (err instanceof DiditError) return res.status(err.status).json({ error: err.message });
+    logger.error(err, 'Didit session creation failed');
+    res.status(502).json({ error: 'Identity verification service unavailable' });
+  }
+});
+
+app.get('/api/verification/didit/status', auth, async (req: Request, res) => {
+  const status = await getStatusForUser(req.userId!);
+  res.json(status);
+});
+
+// Public redirect target after the hosted flow. Dev machines can't receive
+// Didit webhooks, so this pulls the decision server-side (same pipeline as the
+// webhook); in production the webhook normally lands first and this is a no-op.
+app.get('/api/verification/didit/callback', async (req, res) => {
+  const sessionId = String(req.query.verificationSessionId ?? '');
+  const refresh = req.query.refresh === '1';
+  if (!sessionId) return res.status(400).json({ error: 'verificationSessionId is required' });
+  try {
+    const outcome = refresh
+      ? await refreshAndApply(sessionId)
+      : { handled: false, action: undefined };
+    res.json({
+      received: true,
+      handled: outcome.handled,
+      action: outcome.action ?? null,
+      status: outcome.status ?? null,
+    });
+  } catch (err) {
+    if (err instanceof DiditError) return res.status(err.status).json({ error: err.message });
+    logger.error(err, 'Didit callback refresh failed');
+    res.status(502).json({ error: 'Identity verification service unavailable' }
+    );
+  }
+});
+
+// Didit webhooks — raw body required for X-Signature-V2 canonicalization.
+app.post('/api/webhooks/didit', express.raw({ type: 'application/json' }), async (req, res) => {
+  const raw = (req as Request & { rawBody?: Buffer }).rawBody ?? (req.body as Buffer);
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw.toString('utf-8')); } catch {
+    return res.status(400).json({ error: 'Invalid JSON' });
+  }
+  const sig = (req.headers['x-signature-v2'] as string | undefined) ?? '';
+  const ts = Number(req.headers['x-timestamp']);
+  const check = verifyWebhookSignature(parsed, sig, ts);
+  if (!check.ok) {
+    logger.warn({ reason: check.reason }, 'Didit webhook rejected');
+    // 401 so Didit retries: the delivery may recover (e.g. clock skew).
+    return res.status(401).json({ error: `Webhook rejected: ${check.reason}` });
+  }
+  const event = parsed as Parameters<typeof processWebhookEvent>[0];
+  const outcome = await processWebhookEvent(event);
+  if (!outcome.handled) return res.status(202).json({ received: true, handled: false });
+
+  if (outcome.action === 'approved' && outcome.userId) {
+    await prisma.user.update({ where: { id: outcome.userId }, data: { status: 'active' } }).catch(() => {});
+    notify(outcome.userId, 'compliance', 'Identity verified',
+      'Your identity verification was approved. All SweepPro features are now unlocked.');
+  } else if (outcome.action === 'declined' && outcome.userId) {
+    await prisma.user.update({ where: { id: outcome.userId }, data: { status: 'rejected' } }).catch(() => {});
+    notify(outcome.userId, 'compliance', 'Identity check failed',
+      'Your identity verification was not approved. Please contact support if you believe this is an error.');
+  } else if (outcome.action === 'review' && outcome.userId) {
+    notify(outcome.userId, 'compliance', 'Verification in review',
+      'Your verification is being reviewed by our compliance team. We will notify you when it completes.');
+  } else if (outcome.action === 'resubmit' && outcome.userId) {
+    notify(outcome.userId, 'compliance', 'Verification needs attention',
+      'Our verification partner asked you to re-verify one or more steps. Please restart the verification flow.');
+  } else if (outcome.action === 'expired' && outcome.userId) {
+    notify(outcome.userId, 'compliance', 'Verification expired',
+      'Your verification session expired before completion. Please start a new one.');
+  }
+  // Webhook contract: return 2xx within 5s — heavy work stays above (already fast).
+  res.json({ received: true });
+});
+
+// ---- Plan feature availability (per-plan toggles, enforced server-side) ----
+app.get('/api/features', auth, handleGetFeatures);
+app.patch('/api/features', auth, requireRole('admin'), handlePatchFeatures);
+
+/** Latest Didit decision summary for gating onboarding checks (null if none). */
+async function latestDiditDecisionFor(userId: string) {
+  try {
+    const s = await latestDiditStatus(userId);
+    return s.verified ? s.decision : null;
+  } catch { return null; }
+}
 
 // ---- Account settings (real, per-user persistence) ----
 const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
@@ -2955,15 +3166,24 @@ app.patch('/api/admin/global-settings', auth, requireRole('admin'), (req: Reques
       Object.assign(globalSettings[key] as object, body[key]);
     }
   }
-  // Pricing changes propagate to the live billing plans
+  // Pricing changes propagate to the live billing plans (incl. feature toggles)
   if (body.pricing) {
-    for (const plan of body.pricing.plans ?? []) {
+    // Sanitize before propagating: clamps and types guard against bad admin input.
+    const plans = Array.isArray(body.pricing.plans) ? body.pricing.plans : [];
+    for (const plan of plans) {
+      plan.feePct = Math.min(1, Math.max(0, Number(plan.feePct) || 0));
+      plan.minMonthlyFee = Math.max(0, Math.round(Number(plan.minMonthlyFee) || 0));
+      plan.features = Array.isArray(plan.features) ? plan.features.map(String).slice(0, 20) : [];
+    }
+    applyPlanFeatureFlags(plans);
+    for (const plan of plans) {
       const live = PLANS.find(p => p.id === plan.id);
       if (live) {
         live.feePct = plan.feePct;
         live.features = plan.features;
       }
     }
+    body.pricing.plans = plans;
   }
   appendAudit(req.userId!, 'global_settings.updated', 'global_settings', Object.keys(body).join(','));
   res.json(globalSettings);

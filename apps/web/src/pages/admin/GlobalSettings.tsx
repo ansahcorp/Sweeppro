@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { GlobalSettings } from '@sweeppro/shared';
+import { PLAN_FEATURES } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner } from '../../components/ui';
 
@@ -487,13 +488,35 @@ export default function GlobalSettingsPage() {
                     </div>
                   </div>
                   <div className="mt-3">
-                    <label className="label">Features (one per line)</label>
-                    <textarea className="input min-h-20 text-xs" value={p.features.join('\n')}
+                    <label className="label">Feature toggles (enforced server-side per plan)</label>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {PLAN_FEATURES.map(f => {
+                        const on = p.featureFlags?.[f.key] ?? true;
+                        return (
+                          <div key={f.key} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2">
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold">{f.label}</div>
+                              <div className="truncate text-[10px] text-muted">{f.description}</div>
+                            </div>
+                            <Toggle
+                              on={on}
+                              onClick={() => set('pricing', {
+                                plans: form.pricing.plans.map((x, j) => j === i
+                                  ? { ...x, featureFlags: { ...(x.featureFlags ?? {}), [f.key]: !on } }
+                                  : x),
+                              })}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <label className="label mt-3">Marketing feature list (shown on pricing page)</label>
+                    <textarea className="input min-h-16 text-xs" value={p.features.join('\n')}
                       onChange={e => set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, features: e.target.value.split('\n') } : x) })} />
                   </div>
                 </div>
               ))}
-              <p className="text-xs text-muted">Saving pricing propagates fee percentages to live billing and the landing page tiers immediately.</p>
+              <p className="text-xs text-muted">Saving pricing propagates fee percentages and feature toggles to live billing immediately — disabled features are rejected server-side (HTTP 403 with code <code>PLAN_FEATURE_DISABLED</code>).</p>
             </div>
           </>
         )}

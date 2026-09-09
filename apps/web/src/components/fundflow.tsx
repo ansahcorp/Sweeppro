@@ -83,14 +83,14 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<{ [k: string]: number }>({});
-  const [height, setHeight] = useState(384); // h-96
+  // Height adapts to node count: compact for 1–2 flows, up to h-96 for many.
+  const [height, setHeight] = useState(170);
 
   useEffect(() => {
     const measure = () => {
       const read = (el: HTMLElement | null) => {
         if (!el) return {} as { [k: string]: number };
         const box = el.getBoundingClientRect();
-        setHeight(Math.round(box.height));
         const out: { [k: string]: number } = {};
         for (const child of Array.from(el.children)) {
           const name = child.getAttribute('data-node');
@@ -102,6 +102,8 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
       };
       const l = read(leftRef.current);
       const r = read(rightRef.current);
+      const count = Math.max(Object.keys(l).length, Object.keys(r).length, 1);
+      setHeight(Math.max(150, Math.min(384, count * 92 + 24)));
       setRows({ ...l, ...r });
     };
     measure();
@@ -164,7 +166,7 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
         </div>
       </div>
 
-      <div className="relative h-96 overflow-hidden">
+      <div className="relative overflow-hidden transition-[height] duration-300" style={{ height }}>
         {/* left: source bank cards (data-node drives ribbon anchoring) */}
         <div ref={leftRef} className="absolute left-0 top-0 flex h-full w-44 flex-col justify-center gap-4 sm:w-48">
           {sources.map(s => (

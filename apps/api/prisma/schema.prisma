@@ -41,6 +41,7 @@ model User {
   sessions         UserSession[]
   sars             SuspiciousActivityReport[]
   personaInquiries PersonaInquiry[]
+  diditSessions    DiditSession[]
   generatedReports GeneratedReport[]
   alertRules       AlertRule[]
   beneficiaries    Beneficiary[]
@@ -477,6 +478,33 @@ model PersonaInquiry {
 
   @@index([userId])
   @@index([referenceId])
+}
+
+// ── Didit identity verification (KYC/KYB) ────────────────────────────────────
+
+/// One Didit verification session. Status mirrors Didit's exact literal strings
+/// ("Not Started", "In Progress", "Awaiting User", "In Review", "Approved",
+/// "Declined", "Resubmitted", "Abandoned", "Expired", "Kyc Expired").
+model DiditSession {
+  id            String   @id @db.VarChar(64)      // Didit session_id (uuid)
+  userId        String
+  kind          String   @default("kyc") @db.VarChar(10) // kyc | kyb
+  status        String   @default("Not Started") @db.VarChar(20)
+  workflowId    String   @db.VarChar(64)
+  sessionToken  String   @db.VarChar(64)          // 12-char hosted-URL token — treat as secret
+  url           String   @db.VarChar(512)         // hosted verification URL on verify.didit.me
+  vendorData    String   @db.VarChar(64)          // our user id, echoed by Didit
+  decision      Json?                             // full v3 decision payload (plural arrays)
+  metadata      Json?
+  environment   String   @default("sandbox") @db.VarChar(10) // live | sandbox
+  completedAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([vendorData])
 }
 
 // ── Report storage ────────────────────────────────────────────────────────────

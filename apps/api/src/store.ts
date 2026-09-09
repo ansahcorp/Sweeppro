@@ -541,9 +541,9 @@ export const globalSettings: GlobalSettings = {
   pricing: {
     currency: 'USD', billingDayOfMonth: 1, largeVolumeThreshold: 50_000_000, largeVolumeFeePct: 0.04,
     plans: [
-      { id: 'core', name: 'Core', feePct: 0.15, minMonthlyFee: 0, features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links', 'Real-time monitoring', 'Email support'] },
-      { id: 'professional', name: 'Professional', feePct: 0.10, minMonthlyFee: 0, features: ['Everything in Core', 'Multi-portfolio allocation', 'Predictive forecasting engine', 'Wallet operations', 'Priority support'] },
-      { id: 'enterprise', name: 'Enterprise', feePct: 0.06, minMonthlyFee: 2_500, features: ['Everything in Professional', 'Custom mandates', 'Dedicated manager', 'API & webhooks', 'SLA guarantee'] },
+      { id: 'core', name: 'Core', feePct: 0.15, minMonthlyFee: 0, features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links', 'Real-time monitoring', 'Email support'], featureFlags: { developer_api: false } },
+      { id: 'professional', name: 'Professional', feePct: 0.10, minMonthlyFee: 0, features: ['Everything in Core', 'Multi-portfolio allocation', 'Predictive forecasting engine', 'Wallet operations', 'Priority support'], featureFlags: {} },
+      { id: 'enterprise', name: 'Enterprise', feePct: 0.06, minMonthlyFee: 2_500, features: ['Everything in Professional', 'Custom mandates', 'Dedicated manager', 'API & webhooks', 'SLA guarantee'], featureFlags: {} },
     ],
   },
   legal: {

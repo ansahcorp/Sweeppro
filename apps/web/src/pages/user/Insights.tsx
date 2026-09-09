@@ -415,8 +415,25 @@ export default function Insights() {
                     <span className="text-lg font-extrabold text-accent">{v}</span>
                   </div>
                 ))}
+                {/* Deployment-basis breakdown — makes the number auditable */}
+                <div className="rounded-xl border border-border bg-raised/50 px-4 py-3 text-xs text-muted space-y-1">
+                  <div className="font-medium text-text">Deployable-excess basis</div>
+                  <div className="flex justify-between"><span>USD balances (USD accounts)</span><span className="font-mono">{fmtMoney(scenario.data.totalBalanceUsd)}</span></div>
+                  <div className="flex justify-between"><span>− Operating threshold</span><span className="font-mono">−{fmtMoney(threshold)}</span></div>
+                  <div className="flex justify-between"><span>min( … , free portfolio capacity)</span><span className="font-mono">{fmtMoney(scenario.data.capacityCapUsd)}</span></div>
+                  <div className="flex justify-between border-t border-border pt-1 font-semibold text-text">
+                    <span>{scenario.data.cappedBy === 'capacity' ? 'Capped by portfolio capacity' : 'Capped by excess cash'}</span>
+                    <span className="font-mono text-accent">{fmtMoney(scenario.data.deployableUsd)}</span>
+                  </div>
+                  {scenario.data.nonUsdExcluded.map(n => (
+                    <div key={n.currency} className="flex justify-between italic">
+                      <span>excl. {n.currency} balances (FX out of scope)</span>
+                      <span className="font-mono">≈{fmtMoney(n.usdEquivalent)}</span>
+                    </div>
+                  ))}
+                </div>
                 <p className="pt-2 text-xs text-muted">
-                  Model: your excess above the threshold (USD-normalized across currencies) is deployed {scenario.data.utilizationPct}% of the year — sweeps reuse the same cash, overnight-style — earning net APY on deployed cash.{' '}
+                  Model: your USD excess above the threshold (capped by free portfolio capacity) is deployed {scenario.data.utilizationPct}% of the year — sweeps reuse the same cash, overnight-style — earning net APY on deployed cash.{' '}
                   {recommendation ? `vs. current strategy (${fmtMoney(recommendation.currentInterest)}/yr at ${fmtMoney(recommendation.currentThreshold)} threshold)` : 'Adjust sliders to compare strategies, then apply via the Optimization tab.'}
                 </p>
               </div>

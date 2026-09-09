@@ -409,6 +409,14 @@ export interface ScenarioResult {
   deployableUsd: number;
   /** Share of the year cash is actually deployed (freq × duration), in %. */
   utilizationPct: number;
+  /** Total USD (USD-currency accounts only) feeding the excess computation. */
+  totalBalanceUsd: number;
+  /** Sum of free capacity across the allocated portfolios (deployment cap). */
+  capacityCapUsd: number;
+  /** Which constraint bound the deployable figure: excess cash or capacity. */
+  cappedBy: 'excess' | 'capacity';
+  /** Non-USD balances excluded from deployment (FX conversion out of scope). */
+  nonUsdExcluded: { currency: string; usdEquivalent: number }[];
 }
 
 export interface AnomalyAlert {
@@ -426,6 +434,44 @@ export interface Plan {
   name: string;
   feePct: number; // fee per swept transaction, e.g. 0.10 = 0.10%
   features: string[];
+  /** Per-plan feature availability, enforced server-side via requireFeature(). */
+  featureFlags?: Partial<Record<PlanFeatureKey, boolean>>;
+}
+
+/** Enforceable, plan-gated platform features. Toggles live in Admin → Global
+ *  Settings → Pricing and are enforced by requireFeature() middleware. */
+export type PlanFeatureKey =
+  | 'predictive_forecasting'   // /api/ai/forecast (Insights forecast + suggestions)
+  | 'wallet_operations'        // wallet send/convert/escrow operations
+  | 'repo_trading'             // repo order placement
+  | 'dual_auth_approvals'      // creating maker/checker approval requests
+  | 'developer_api';           // sandbox API keys
+
+export interface PlanFeatureDef {
+  key: PlanFeatureKey;
+  label: string;
+  description: string;
+}
+
+export const PLAN_FEATURES: PlanFeatureDef[] = [
+  { key: 'predictive_forecasting', label: 'Predictive forecasting', description: 'Liquidity forecast, threshold optimizer & AI suggestions' },
+  { key: 'wallet_operations', label: 'Wallet operations', description: 'Send, convert, and escrow wallet transactions' },
+  { key: 'repo_trading', label: 'Repo trading', description: 'Place and manage repo orders with providers' },
+  { key: 'dual_auth_approvals', label: 'Dual-authorization approvals', description: 'Maker/checker queue for high-value operations' },
+  { key: 'developer_api', label: 'Developer API', description: 'Create and manage sandbox API keys' },
+];
+
+export interface FeatureStatus {
+  key: PlanFeatureKey;
+  label: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface FeaturesResponse {
+  planId: string;
+  planName: string;
+  features: FeatureStatus[];
 }
 
 export interface FeeStatement {
@@ -463,6 +509,15 @@ export interface GeneratedReport {
   generatedAt: string;
   content: string;
   pdfBase64?: string;
+  /** Key figures for card display (absent on legacy rows). */
+  meta?: ReportMeta;
+}
+
+export interface ReportMeta {
+  sweeps: number;
+  volume: number;
+  interest: number;
+  fees: number;
 }
 
 export interface DeliverySettings {
@@ -823,6 +878,7 @@ export interface PricingPlanConfig {
   feePct: number;
   minMonthlyFee: number;
   features: string[];
+  featureFlags?: Partial<Record<PlanFeatureKey, boolean>>;
 }
 
 export interface PricingSettings {
@@ -1069,6 +1125,11 @@ export interface DashboardSummary {
   activePortfolios: number;
   nextSweepAt?: string;
   earningsSeries: { date: string; earnings: number; balance: number }[];
+  /** Idle cash in USD: USD-account balances minus currently-deployed sweeps.
+   *  Computed server-side so multi-currency balances are FX-normalized. */
+  idleCashUsd: number;
+  /** Total treasury in USD (USD accounts only) for context. */
+  totalBalanceUsd: number;
 }
 
 export interface Alert {
@@ -1216,4 +1277,48 @@ export interface TodayFundFlow {
   violations: FundFlowViolation[]; // currently-firing alert rules
   recent: { id: string; description: string; amount: number; status: 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed'; at: string }[];
   generatedAt: string;
+}
+
+// ── Didit identity verification ───────────────────────────────────────────────
+
+/** Literal Didit session status strings — compare case-sensitively. */
+export type DiditStatus =
+  | 'Not Started' | 'In Progress' | 'Awaiting User' | 'In Review'
+  | 'Approved' | 'Declined' | 'Resubmitted' | 'Abandoned' | 'Expired' | 'Kyc Expired';
+
+/** Terminal-active statuses that unlock verified features. */
+export const DIDIT_VERIFIED_STATUSES: DiditStatus[] = ['Approved'];
+
+export interface DiditSessionDto {
+  sessionId: string;
+  status: DiditStatus;
+  kind: 'kyc' | 'kyb';
+  url: string;
+  environment: 'live' | 'sandbox';
+  createdAt: string;
+  completedAt: string | null;
+}
+
+/** Projection of GET /v3/session/{id}/decision/ used by the UI. */
+export interface DiditDecisionSummary {
+  fullName: string | null;
+  dateOfBirth: string | null;
+  nationality: string | null;
+  documentType: string | null;
+  documentNumber: string | null;
+  expirationDate: string | null;
+  warnings: string[];
+  livenessScore: number | null;
+  faceMatchScore: number | null;
+  amlScore: number | null;
+  amlTotalHits: number | null;
+  ipCountry: string | null;
+  isVpnOrTor: boolean | null;
+}
+
+export interface DiditStatusDto {
+  session: DiditSessionDto | null;
+  decision: DiditDecisionSummary | null;
+  verified: boolean;
+  configured: boolean;
 }

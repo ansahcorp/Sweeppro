@@ -6,6 +6,8 @@
 // registered — it reuses the same request augmentation (req.userId / req.role).
 
 import { Router, type Request, type Response } from 'express';
+import { requireFeature } from './planFeatures.js';
+import { fxMid as liveFxMid, usdPerUnit, fxStatus } from './fx.js';
 import crypto from 'node:crypto';
 import {
   CashPositionSnapshot, AlertRule, ApprovalRequest, Beneficiary, FxQuote,
@@ -86,18 +88,15 @@ function dec(v: unknown): number { return num(v); }
 // Mid rates are anchored to published central-bank reference rates and are
 // re-computed with a slow drift so quotes never look frozen. The spread is
 // disclosed per quote — no hidden margins.
-const FX_MID: Record<string, number> = {
-  USD: 1.0, EUR: 1.0865, GBP: 1.2705, NGN: 1 / 1_532, KES: 1 / 129.2, GHS: 1 / 15.1, ZAR: 1 / 18.3, CAD: 1 / 1.3655,
-};
+//
+// Rates are LIVE: refreshed hourly from open.er-api.com (see fx.ts) with the
+// static table as offline baseline. All consumers route through fxMid().
 const FX_SPREAD_PCT = 0.45; // disclosed 45 bps retail spread
 const FX_QUOTE_TTL_MS = 5 * 60_000;
 
-/** Rate converting `from` → `to`. FX_MID[ccy] is the USD value of one unit,
- *  so e.g. fxMid('NGN','USD') = (1/1532)/1 ≈ 0.000653. */
+/** Rate converting `from` → `to`. Backed by the live FX engine. */
 export function fxMid(from: string, to: string): number {
-  const f = FX_MID[from] ?? 1;
-  const t = FX_MID[to] ?? 1;
-  return f / t;
+  return liveFxMid(from, to);
 }
 
 function drift(mid: number): number {
@@ -426,7 +425,7 @@ featureRouter.get('/api/approvals', authOf, async (req: Aug, res: Response) => {
   } satisfies ApprovalRequest)));
 });
 
-featureRouter.post('/api/approvals', authOf, async (req: Aug, res: Response) => {
+featureRouter.post('/api/approvals', authOf, requireFeature('dual_auth_approvals'), async (req: Aug, res: Response) => {
   const parsed = ApprovalCreateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: (parsed as { error: string }).error });
   const b = parsed.data as Record<string, unknown>;
@@ -548,9 +547,11 @@ featureRouter.get('/api/fx/quote', authOf, (req: Aug, res: Response) => {
   if (from.length !== 3 || to.length !== 3) return res.status(400).json({ error: 'from/to must be 3-letter currency codes' });
   if (!(amount > 0)) return res.status(400).json({ error: 'amount must be positive' });
   if (from === to) return res.status(400).json({ error: 'from and to currencies must differ' });
-  if (!FX_MID[from] || !FX_MID[to]) return res.status(400).json({ error: `Unsupported currency — supported: ${Object.keys(FX_MID).join(', ')}` });
+  if (usdPerUnit(from) === 1 && from !== 'USD') return res.status(400).json({ error: `Unsupported currency: ${from}` });
+  if (usdPerUnit(to) === 1 && to !== 'USD') return res.status(400).json({ error: `Unsupported currency: ${to}` });
 
   const mid = drift(fxMid(from, to));
+  const fx = fxStatus();
   const clientRate = mid * (1 - FX_SPREAD_PCT / 100);
   const quote: FxQuote = {
     fromCurrency: from, toCurrency: to,
@@ -560,7 +561,7 @@ featureRouter.get('/api/fx/quote', authOf, (req: Aug, res: Response) => {
     fromAmount: amount,
     toAmount: Math.round(amount * clientRate * 100) / 100,
     expiresAt: new Date(Date.now() + FX_QUOTE_TTL_MS).toISOString(),
-    source: 'Central-bank reference mid rates with a disclosed 0.45% retail spread. Quote locks for 5 minutes.',
+    source: `${fx.source === 'live' ? 'Live reference mid rates' : 'Offline reference mid rates (live feed unavailable)'} refreshed ${fx.fetchedAt} - disclosed 0.45% retail spread. Quote locks for 5 minutes.`,
   };
   res.json(quote);
 });
@@ -964,7 +965,7 @@ featureRouter.get('/api/sandbox-keys', authOf, async (req: Aug, res: Response) =
   res.json(rows.map(({ keyHash: _h, ...r }) => ({ ...r, createdAt: r.createdAt.toISOString(), lastUsedAt: r.lastUsedAt?.toISOString() })));
 });
 
-featureRouter.post('/api/sandbox-keys', authOf, async (req: Aug, res: Response) => {
+featureRouter.post('/api/sandbox-keys', authOf, requireFeature('developer_api'), async (req: Aug, res: Response) => {
   const name = String((req.body as { name?: unknown })?.name ?? 'Sandbox key').slice(0, 120);
   const count = await prisma.sandboxKey.count({ where: { userId: req.userId! } });
   if (count >= 5) return res.status(400).json({ error: 'Maximum of 5 sandbox keys per user' });

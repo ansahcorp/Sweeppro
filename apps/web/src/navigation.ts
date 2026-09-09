@@ -51,6 +51,7 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/app/rules', label: 'Sweep Rules', icon: 'rules' },
           { to: '/app/alerts', label: 'Alert Rules', icon: 'monitor' },
+          { to: '/app/verification', label: 'Identity Verification', icon: 'users' },
           { to: '/app/onboarding', label: 'Compliance KYC/KYB', icon: 'audit' },
           { to: '/app/audit', label: 'Audit Trail', icon: 'audit' },
         ],
