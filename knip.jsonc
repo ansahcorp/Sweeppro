@@ -1,0 +1,23 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {},
+    "apps/api": {
+      "entry": ["src/index.ts", "scripts/*.mjs", "src/test/**/*.ts", "prisma/**/*.prisma"]
+    },
+    "apps/web": {
+      "entry": ["index.html"]
+    },
+    "packages/shared": {
+      "entry": []
+    }
+  },
+  "ignoreDependencies": ["pino-pretty", "@types/pino"],
+  "ignoreBinaries": ["docker-compose", "tsc", "infisical"],
+  "ignore": [
+    // Registered dynamically by string in the web-push enable flow (AccountSettings).
+    "apps/web/public/sw.js",
+    // One-time DIDIT/KYC setup tool, run manually per its header docs.
+    "scripts/didit-setup.mjs"
+  ]
+}

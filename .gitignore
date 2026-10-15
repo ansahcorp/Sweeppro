@@ -2,6 +2,8 @@
 .env
 .env.local
 .env.*.local
+# Created when verifying that secrets resolve from Infisical, not disk
+.env.backup
 
 # Dependencies & build output
 node_modules/
@@ -18,3 +20,10 @@ dist/
 .claude/
 .zcode/
 server.err
+
+# Local runtime state (dev persistence lives in apps/api/, not the repo root)
+/sweeppro-data.json
+
+# ESLint & Prettier
+.eslintcache
+.prettierignore
