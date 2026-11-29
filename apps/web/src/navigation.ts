@@ -31,8 +31,10 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         icon: 'sweeps',
         tabs: [
           { to: '/app/rules', label: 'Sweep Rules', icon: 'rules' },
-          { to: '/app/banks', label: 'Bank Balances', icon: 'banks' },
           { to: '/app/sweeps', label: 'Sweep Status', icon: 'monitor' },
+          { to: '/app/banks', label: 'Bank Balances', icon: 'banks' },
+          { to: '/app/cash-position', label: 'Cash Position', icon: 'analysis' },
+          { to: '/app/alerts', label: 'Alert Rules', icon: 'monitor' },
         ],
       },
       {
@@ -44,26 +46,19 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/app/portfolios', label: 'Portfolios', icon: 'portfolios' },
           { to: '/app/repo', label: 'Repo Trading', icon: 'pools' },
           { to: '/app/analysis', label: 'Portfolio Analysis', icon: 'analysis' },
-          { to: '/app/cash-position', label: 'Cash Position', icon: 'analysis' },
         ],
       },
       {
-        title: 'Payees & Approvals',
-        icon: 'users',
-        tabs: [
-          { to: '/app/beneficiaries', label: 'Beneficiaries', icon: 'users' },
-          { to: '/app/approvals', label: 'Approvals', icon: 'audit' },
-        ],
-      },
-      {
-        title: 'Rules & Compliance',
+        title: 'Reports & Compliance',
         icon: 'rules',
         tabs: [
-          { to: '/app/alerts', label: 'Alert Rules', icon: 'monitor' },
-          { to: '/app/verification', label: 'Identity Verification', icon: 'users' },
-          { to: '/app/onboarding', label: 'Compliance KYC/KYB', icon: 'audit' },
+          { to: '/app/reports', label: 'Executive Reports', icon: 'reports' },
           { to: '/app/audit', label: 'Audit Trail', icon: 'audit' },
           { to: '/app/reconciliation', label: 'Reconciliation', icon: 'audit' },
+          { to: '/app/beneficiaries', label: 'Beneficiaries', icon: 'users' },
+          { to: '/app/approvals', label: 'Approvals', icon: 'audit' },
+          { to: '/app/verification', label: 'Identity Verification', icon: 'users' },
+          { to: '/app/onboarding', label: 'Compliance KYC/KYB', icon: 'audit' },
         ],
       },
       {
@@ -71,17 +66,10 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         icon: 'integrations',
         tabs: [
           { to: '/app/integrations', label: 'Integrations', icon: 'integrations' },
-          { to: '/app/reports', label: 'Executive Reports', icon: 'reports' },
           { to: '/app/messages', label: 'Messages', icon: 'messages' },
           { to: '/app/team', label: 'Team', icon: 'users' },
-        ],
-      },
-      {
-        title: 'Account',
-        icon: 'config',
-        tabs: [
-          { to: '/app/billing', label: 'Billing', icon: 'billing' },
           { to: '/app/developer', label: 'Developer Portal', icon: 'integrations' },
+          { to: '/app/billing', label: 'Billing', icon: 'billing' },
           { to: '/app/settings', label: 'Account Settings', icon: 'config' },
         ],
       },

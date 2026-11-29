@@ -60,6 +60,9 @@
   .cur .btn.sec { background:var(--raised); color:var(--text); border:1px solid var(--border); }
   .cur .chart { display:flex; align-items:flex-end; gap:8px; height:110px; padding-top:8px; }
   .cur .chart i { flex:1; border-radius:6px 6px 3px 3px; background:linear-gradient(180deg, rgba(124,255,178,.85), rgba(62,182,85,.35)); box-shadow:0 0 14px rgba(124,255,178,.18); }
+  .cur .tabs { display:flex; gap:6px; margin-bottom:16px; }
+  .cur .tabs a { font-size:11.5px; padding:6px 12px; border-radius:999px; border:1px solid var(--border); color:var(--muted); text-decoration:none; }
+  .cur .tabs a.on { background:rgba(62,182,85,.16); color:var(--text); border-color:rgba(62,182,85,.4); }
 
   /* ════════════════════════════════════════════════════════════════════════
      PROPOSED — "Trust" treatment for authenticated portals
@@ -115,6 +118,9 @@
   .trust .pager { display:flex; align-items:center; justify-content:space-between; margin-top:12px; font-size:11.5px; color:var(--muted); }
   .trust .pager button { font:inherit; font-size:11.5px; padding:5px 11px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--muted); cursor:pointer; }
   .trust .pager button:hover { border-color:var(--border-strong); color:var(--text); }
+  .trust .tabs { display:flex; gap:4px; margin-bottom:16px; border:1px solid var(--border); border-radius:8px; background:var(--surface); padding:3px; width:max-content; box-shadow:var(--shadow); }
+  .trust .tabs a { font-size:11.5px; font-weight:600; padding:6px 12px; border-radius:6px; color:var(--muted); text-decoration:none; }
+  .trust .tabs a.on { background:var(--accent-soft); color:var(--brand); }
 
   /* ── Token table ─────────────────────────────────────────────────────── */
   .tokens { max-width:1280px; margin:36px auto 0; background:#fff; border:1px solid #e2e6e1; border-radius:12px; padding:22px 24px; }
@@ -141,18 +147,13 @@
       <div class="app">
         <aside class="side">
           <div class="logo"><i></i>SweepPro</div>
-          <div class="navsec">Cash &amp; Investments</div>
+          <div class="navsec">Menu</div>
           <nav class="nav">
-            <a href="#" class="on">Dashboard</a>
+            <a href="#" class="on">Overview</a>
             <a href="#">Sweeps</a>
-            <a href="#">Wallets</a>
-            <a href="#">Investments <span class="dot"></span></a>
-          </nav>
-          <div class="navsec">Rules &amp; Compliance</div>
-          <nav class="nav">
-            <a href="#">Sweep Rules</a>
-            <a href="#">Reports</a>
-            <a href="#">Integrations</a>
+            <a href="#">Cash &amp; Investments</a>
+            <a href="#">Reports &amp; Compliance</a>
+            <a href="#">Workspace</a>
           </nav>
         </aside>
         <main class="main">
@@ -160,6 +161,7 @@
             <div class="crumb">Dashboard / <b>Overview</b></div>
             <div class="live"><i></i>Live engine connected</div>
           </div>
+          <div class="tabs"><a href="#" class="on">Dashboard</a><a href="#">Fund Flow</a><a href="#">Settlements</a><a href="#">Monitor</a><a href="#">Insights</a></div>
           <div class="kpis">
             <div class="kpi"><div class="lbl">Total Swept</div><div class="val">$1,284,930</div><div class="delta">▲ 12.4% vs last month</div></div>
             <div class="kpi"><div class="lbl">Idle Cash</div><div class="val">$42,180</div><div class="delta">▼ 3.1% vs last month</div></div>
@@ -193,18 +195,13 @@
       <div class="app">
         <aside class="side">
           <div class="logo"><i>S</i>SweepPro</div>
-          <div class="navsec">Cash &amp; Investments</div>
+          <div class="navsec">Menu</div>
           <nav class="nav">
-            <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Dashboard</a>
+            <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Overview</a>
             <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>Sweeps</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M2 10h20"/></svg>Wallets</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>Investments</a>
-          </nav>
-          <div class="navsec">Rules &amp; Compliance</div>
-          <nav class="nav">
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Sweep Rules</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Reports</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/></svg>Integrations</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M2 10h20"/></svg>Cash &amp; Investments</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Reports &amp; Compliance</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/></svg>Workspace</a>
           </nav>
         </aside>
         <main class="main">
@@ -212,6 +209,7 @@
             <div class="crumb">Dashboard / <b>Overview</b></div>
             <div class="env"><i></i>All systems operational</div>
           </div>
+          <div class="tabs"><a href="#" class="on">Dashboard</a><a href="#">Fund Flow</a><a href="#">Settlements</a><a href="#">Monitor</a><a href="#">Insights</a></div>
           <div class="kpis">
             <div class="kpi"><div class="lbl">Total swept</div><div class="val">$1,284,930</div><div class="delta up">▲ 12.4% vs last month</div></div>
             <div class="kpi"><div class="lbl">Idle cash</div><div class="val">$42,180</div><div class="delta down">▼ 3.1% vs last month</div></div>
