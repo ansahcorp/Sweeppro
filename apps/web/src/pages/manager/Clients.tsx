@@ -7,6 +7,9 @@ import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, fmtDate, fmtMo
 
 const TIER_TONE = { institutional: 'green', professional: 'blue', standard: 'gray' } as const;
 const STATUS_TONE = { active: 'green', onboarding: 'gold', suspended: 'red' } as const;
+const KYC_TONE = { not_started: 'gray', in_progress: 'blue', in_review: 'gold', verified: 'green', failed: 'red' } as const;
+const AML_TONE = { pending: 'gold', clear: 'green', flagged: 'red' } as const;
+const kycReady = (c: ManagerClient) => c.kycStatus === 'verified' && c.amlStatus === 'clear';
 
 export default function Clients() {
   const qc = useQueryClient();
@@ -34,6 +37,27 @@ export default function Clients() {
 
   const [commNote, setCommNote] = useState('');
   const [commChannel, setCommChannel] = useState('call');
+
+  // KYC/AML workflow state (scoped to the open client detail modal)
+  const [kycProvider, setKycProvider] = useState('');
+  const [kycReference, setKycReference] = useState('');
+  const [kycNotes, setKycNotes] = useState('');
+  const [amlNotes, setAmlNotes] = useState('');
+
+  const kycInitiate = useMutation({
+    mutationFn: (id: string) => api.post<ManagerClient>(`/manager/clients/${id}/kyc/initiate`, { provider: kycProvider || undefined }),
+    onSuccess: (c) => { setDetail(c); qc.invalidateQueries({ queryKey: ['manager-clients'] }); },
+  });
+  const kycComplete = useMutation({
+    mutationFn: ({ id, result }: { id: string; result: 'verified' | 'failed' }) =>
+      api.post<ManagerClient>(`/manager/clients/${id}/kyc/complete`, { result, provider: kycProvider, reference: kycReference || undefined, notes: kycNotes || undefined }),
+    onSuccess: (c) => { setDetail(c); setKycNotes(''); setKycReference(''); qc.invalidateQueries({ queryKey: ['manager-clients'] }); },
+  });
+  const amlScreen = useMutation({
+    mutationFn: ({ id, result }: { id: string; result: 'clear' | 'flagged' }) =>
+      api.post<ManagerClient>(`/manager/clients/${id}/aml/screen`, { result, notes: amlNotes || undefined }),
+    onSuccess: (c) => { setDetail(c); setAmlNotes(''); qc.invalidateQueries({ queryKey: ['manager-clients'] }); },
+  });
 
   const onboardingRows = (clients ?? []).filter(c => c.status === 'onboarding');
   const onboarding = usePagedRows(onboardingRows, [onboardingRows.length]);
@@ -70,7 +94,9 @@ export default function Clients() {
                   <div className="text-xs text-muted">{c.tier} tier · applied {new Date(c.since).toLocaleDateString()} · {c.preferences.riskAppetite} appetite</div>
                 </div>
                 <div className="flex gap-2">
-                  <button className="btn-primary !px-4 !py-1.5 text-xs" onClick={() => update.mutate({ id: c.id, patch: { status: 'active' } })}>
+                  <button className="btn-primary !px-4 !py-1.5 text-xs" disabled={!kycReady(c)}
+                    title={kycReady(c) ? 'Approve onboarding' : 'Requires verified KYC + clear AML screen'}
+                    onClick={() => update.mutate({ id: c.id, patch: { status: 'active' } })}>
                     Approve
                   </button>
                   <button className="btn-ghost !px-4 !py-1.5 text-xs" onClick={() => update.mutate({ id: c.id, patch: { status: 'suspended' } })}>
@@ -150,6 +176,65 @@ export default function Clients() {
                 </div>
               </div>
             )}
+            {/* KYC / AML compliance */}
+            <div>
+              <div className="mb-2 font-bold">KYC / AML</div>
+              <div className="rounded-[10px] border border-border p-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-muted">KYC:</span>
+                  <Badge tone={KYC_TONE[detail.kycStatus ?? 'not_started']}>{(detail.kycStatus ?? 'not_started').replace('_', ' ')}</Badge>
+                  {detail.kycProvider && <span className="text-muted">via {detail.kycProvider}{detail.kycReference ? ` · ${detail.kycReference}` : ''}</span>}
+                  {detail.kycCompletedAt && <span className="text-muted">· {fmtDate(detail.kycCompletedAt)}</span>}
+                  <span className="ml-3 text-muted">AML:</span>
+                  <Badge tone={AML_TONE[detail.amlStatus ?? 'pending']}>{detail.amlStatus ?? 'pending'}</Badge>
+                  {detail.amlScreenedAt && <span className="text-muted">· screened {fmtDate(detail.amlScreenedAt)}</span>}
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <input className="input !py-1.5 text-xs" placeholder="Provider (Persona, Didit…)" value={kycProvider}
+                    onChange={e => setKycProvider(e.target.value)} />
+                  <input className="input !py-1.5 text-xs" placeholder="Reference / inquiry ID" value={kycReference}
+                    onChange={e => setKycReference(e.target.value)} />
+                  <input className="input !py-1.5 text-xs" placeholder="Notes (optional)" value={kycNotes}
+                    onChange={e => setKycNotes(e.target.value)} />
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(detail.kycStatus ?? 'not_started') !== 'in_progress' && detail.kycStatus !== 'verified' && (
+                    <button className="btn-ghost !px-3 !py-1.5 text-xs" disabled={kycInitiate.isPending}
+                      onClick={() => kycInitiate.mutate(detail.id)}>
+                      Start KYC check
+                    </button>
+                  )}
+                  {detail.kycStatus !== 'verified' && (
+                    <>
+                      <button className="btn-primary !px-3 !py-1.5 text-xs" disabled={!kycProvider || kycComplete.isPending}
+                        title={kycProvider ? '' : 'Enter a provider first'}
+                        onClick={() => kycComplete.mutate({ id: detail.id, result: 'verified' })}>
+                        Mark verified
+                      </button>
+                      <button className="btn-ghost !px-3 !py-1.5 text-xs !text-bad" disabled={!kycProvider || kycComplete.isPending}
+                        onClick={() => { if (confirm('Mark this client\'s KYC as failed?')) kycComplete.mutate({ id: detail.id, result: 'failed' }); }}>
+                        Mark failed
+                      </button>
+                    </>
+                  )}
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <input className="input flex-1 !py-1.5 text-xs" placeholder="AML screening notes (optional)" value={amlNotes}
+                    onChange={e => setAmlNotes(e.target.value)} />
+                  <button className="btn-ghost !px-3 !py-1.5 text-xs" disabled={amlScreen.isPending}
+                    onClick={() => amlScreen.mutate({ id: detail.id, result: 'clear' })}>
+                    Screen — clear
+                  </button>
+                  <button className="btn-ghost !px-3 !py-1.5 text-xs !text-bad" disabled={amlScreen.isPending}
+                    onClick={() => { if (confirm('Flag this client in AML screening?')) amlScreen.mutate({ id: detail.id, result: 'flagged' }); }}>
+                    Screen — flagged
+                  </button>
+                </div>
+                {detail.status === 'onboarding' && !kycReady(detail) && (
+                  <div className="mt-2 text-xs text-warn">Onboarding approval is blocked until KYC is verified and AML is clear.</div>
+                )}
+              </div>
+            </div>
             {/* Communication log */}
             <div>
               <div className="mb-2 font-bold">Communication Log</div>
@@ -187,7 +272,9 @@ export default function Clients() {
             </div>
             <div className="flex flex-wrap justify-end gap-2">
               {detail.status === 'onboarding' && (
-                <button className="btn-primary" onClick={() => update.mutate({ id: detail.id, patch: { status: 'active' } })}>
+                <button className="btn-primary" disabled={!kycReady(detail)}
+                  title={kycReady(detail) ? '' : 'Requires verified KYC + clear AML screen'}
+                  onClick={() => update.mutate({ id: detail.id, patch: { status: 'active' } })}>
                   Approve onboarding
                 </button>
               )}

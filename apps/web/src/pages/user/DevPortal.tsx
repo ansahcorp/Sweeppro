@@ -189,53 +189,6 @@ export default function DevPortal() {
         </div>
       </section>
 
-      {/* Usage analytics */}
-      <section className="space-y-4">
-        <h2 className="text-base font-bold">Usage — last 30 days</h2>
-        {usageLoading ? <Spinner /> : usage ? (
-          <>
-            <div className="grid gap-4 sm:grid-cols-4">
-              {[
-                { label: 'Total requests', value: usage.totalRequests.toLocaleString() },
-                { label: 'Error rate',     value: `${usage.errorRate}%` },
-                { label: 'P50 latency',    value: `${usage.avgLatencyP50} ms` },
-                { label: 'P99 latency',    value: `${usage.avgLatencyP99} ms` },
-              ].map(m => (
-                <div key={m.label} className="rounded-[10px] border border-border bg-surface p-4">
-                  <div className="text-xs text-muted">{m.label}</div>
-                  <div className="mt-1 text-[22px] font-bold tracking-[-0.01em] tabular-nums">{m.value}</div>
-                </div>
-              ))}
-            </div>
-            <div className="rounded-[10px] border border-border bg-surface p-4">
-              <div className="mb-3 text-xs font-medium text-muted">Daily requests (blue) · errors (red)</div>
-              <MiniChart series={usage.dailySeries} />
-              <div className="mt-2 flex justify-between text-[10px] text-muted">
-                <span>{usage.dailySeries[0]?.date}</span>
-                <span>{usage.dailySeries[usage.dailySeries.length - 1]?.date}</span>
-              </div>
-            </div>
-            <div className="rounded-[10px] border border-border bg-surface p-4">
-              <div className="mb-3 text-xs font-medium uppercase tracking-wider text-muted">Top endpoints</div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead><tr className="border-b border-border"><Th>Endpoint</Th><Th>Calls</Th><Th>Avg latency</Th></tr></thead>
-                  <tbody>
-                    {usage.topEndpoints.map(e => (
-                      <tr key={e.endpoint} className="border-b border-border/50 last:border-0">
-                        <Td><code className="text-xs tabular-nums text-accent">{e.endpoint}</code></Td>
-                        <Td>{e.calls.toLocaleString()}</Td>
-                        <Td>{e.avgMs} ms</Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </>
-        ) : null}
-      </section>
-
       {/* API keys */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -314,6 +267,53 @@ export default function DevPortal() {
             </table>
           </div>
         )}
+      </section>
+
+      {/* Usage analytics */}
+      <section className="space-y-4">
+        <h2 className="text-base font-bold">Usage — last 30 days</h2>
+        {usageLoading ? <Spinner /> : usage ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-4">
+              {[
+                { label: 'Total requests', value: usage.totalRequests.toLocaleString() },
+                { label: 'Error rate',     value: `${usage.errorRate}%` },
+                { label: 'P50 latency',    value: `${usage.avgLatencyP50} ms` },
+                { label: 'P99 latency',    value: `${usage.avgLatencyP99} ms` },
+              ].map(m => (
+                <div key={m.label} className="rounded-[10px] border border-border bg-surface p-4">
+                  <div className="text-xs text-muted">{m.label}</div>
+                  <div className="mt-1 text-[22px] font-bold tracking-[-0.01em] tabular-nums">{m.value}</div>
+                </div>
+              ))}
+            </div>
+            <div className="rounded-[10px] border border-border bg-surface p-4">
+              <div className="mb-3 text-xs font-medium text-muted">Daily requests (blue) · errors (red)</div>
+              <MiniChart series={usage.dailySeries} />
+              <div className="mt-2 flex justify-between text-[10px] text-muted">
+                <span>{usage.dailySeries[0]?.date}</span>
+                <span>{usage.dailySeries[usage.dailySeries.length - 1]?.date}</span>
+              </div>
+            </div>
+            <div className="rounded-[10px] border border-border bg-surface p-4">
+              <div className="mb-3 text-xs font-medium uppercase tracking-wider text-muted">Top endpoints</div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b border-border"><Th>Endpoint</Th><Th>Calls</Th><Th>Avg latency</Th></tr></thead>
+                  <tbody>
+                    {usage.topEndpoints.map(e => (
+                      <tr key={e.endpoint} className="border-b border-border/50 last:border-0">
+                        <Td><code className="text-xs tabular-nums text-accent">{e.endpoint}</code></Td>
+                        <Td>{e.calls.toLocaleString()}</Td>
+                        <Td>{e.avgMs} ms</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        ) : null}
       </section>
 
       {/* Sandbox note */}

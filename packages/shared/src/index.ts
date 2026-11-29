@@ -928,6 +928,13 @@ export interface ManagerClient {
   allocations: { portfolioId: string; amount: number }[];
   preferences: { riskAppetite: 'conservative' | 'moderate' | 'aggressive'; liquidityNeedDays: number; preferredContact: string };
   commLog?: CommLogEntry[];
+  // KYC/AML — managers run verification on behalf of clients before onboarding approval.
+  kycStatus?: 'not_started' | 'in_progress' | 'in_review' | 'verified' | 'failed';
+  kycProvider?: string;
+  kycReference?: string;
+  kycCompletedAt?: string;
+  amlStatus?: 'pending' | 'clear' | 'flagged';
+  amlScreenedAt?: string;
 }
 
 export interface ManagerDashboardSummary {

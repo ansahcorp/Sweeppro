@@ -393,6 +393,24 @@ export const ContactLogSchema = z.object({
   note: z.string().min(1).max(2000),
 });
 
+// ── Manager client KYC/AML ────────────────────────────────────────────────────
+
+export const ClientKycInitiateSchema = z.object({
+  provider: z.string().min(1).max(60).optional(),
+});
+
+export const ClientKycCompleteSchema = z.object({
+  result: z.enum(['verified', 'failed']),
+  provider: z.string().min(1).max(60),
+  reference: z.string().max(120).optional(),
+  notes: z.string().max(2000).optional(),
+});
+
+export const ClientAmlScreenSchema = z.object({
+  result: z.enum(['clear', 'flagged']),
+  notes: z.string().max(2000).optional(),
+});
+
 // ── Onboarding schemas ────────────────────────────────────────────────────────
 
 export const PrescreenSchema = z.object({

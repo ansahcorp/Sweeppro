@@ -117,6 +117,7 @@ function plain<T>(obj: T): any {
   ManualSweepSchema, ChatMessageSchema, TeamInviteSchema, TeamMemberEmailSchema,
   RoleCreateSchema, BulkUserImportSchema, ReportGenerateSchema, WalletOpSchema,
   ContactLogSchema, PrescreenSchema, BankVerificationSchema, OnboardingDraftSchema, PlaidTokenSchema,
+  ClientKycInitiateSchema, ClientKycCompleteSchema, ClientAmlScreenSchema,
   SaltEdgeSessionSchema, MonoTokenSchema, OAuthCallbackSchema, AiScenarioSchema,
   BnyValidateAccountSchema, BnyFundsTransferSchema, BnyFxQuoteSchema,
   ChatHistorySchema, RateConfigPatchSchema, PoolCapacitySchema, VestingCustomSchema,
@@ -4471,6 +4472,51 @@ app.get('/api/manager/maturity', ...managerOnly, (_req, res) => {
   res.json(out.filter(m => new Date(m.maturesAt).getTime() >= Date.now()).sort((a, b) => a.maturesAt.localeCompare(b.maturesAt)));
 });
 
+// ---- Manager client KYC/AML (on behalf of clients) ----
+// Liquidity managers verify client identity (KYC) and screen against sanctions
+// (AML) before approving onboarding. Statuses are recorded attestations — the
+// provider reference ties each decision to an external verification record.
+
+app.post('/api/manager/clients/:id/kyc/initiate', ...managerOnly, (req: Request, res) => {
+  const c = managerClients.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Not found' });
+  const body = validate(req, res, ClientKycInitiateSchema); if (!body) return;
+  c.kycStatus = 'in_progress';
+  if (body.provider) c.kycProvider = body.provider;
+  appendAudit(req.userId!, 'client.kyc.initiated', 'manager_client', c.id);
+  res.json(c);
+});
+
+app.post('/api/manager/clients/:id/kyc/complete', ...managerOnly, (req: Request, res) => {
+  const c = managerClients.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Not found' });
+  const body = validate(req, res, ClientKycCompleteSchema); if (!body) return;
+  c.kycStatus = body.result;
+  c.kycProvider = body.provider;
+  c.kycReference = body.reference;
+  c.kycCompletedAt = new Date().toISOString();
+  if (body.notes) {
+    c.commLog = c.commLog ?? [];
+    c.commLog.unshift({ date: c.kycCompletedAt, channel: 'in-app', note: `KYC ${body.result} via ${body.provider}${body.reference ? ` (ref ${body.reference})` : ''}: ${body.notes}` });
+  }
+  appendAudit(req.userId!, `client.kyc.${body.result}`, 'manager_client', c.id);
+  res.json(c);
+});
+
+app.post('/api/manager/clients/:id/aml/screen', ...managerOnly, (req: Request, res) => {
+  const c = managerClients.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Not found' });
+  const body = validate(req, res, ClientAmlScreenSchema); if (!body) return;
+  c.amlStatus = body.result;
+  c.amlScreenedAt = new Date().toISOString();
+  if (body.notes) {
+    c.commLog = c.commLog ?? [];
+    c.commLog.unshift({ date: c.amlScreenedAt, channel: 'in-app', note: `AML screen ${body.result}: ${body.notes}` });
+  }
+  appendAudit(req.userId!, `client.aml.${body.result}`, 'manager_client', c.id);
+  res.json(c);
+});
+
 // Client communication log
 app.post('/api/manager/clients/:id/comm', ...managerOnly, (req: Request, res) => {
   const c = managerClients.find(x => x.id === req.params.id);
@@ -4531,6 +4577,11 @@ app.get('/api/manager/clients', ...managerOnly, (_req, res) => { res.json(manage
 app.patch('/api/manager/clients/:id', ...managerOnly, (req: Request, res) => {
   const c = managerClients.find(x => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Not found' });
+  // Onboarding approval requires completed KYC + a clear AML screen.
+  if (req.body?.status === 'active' && c.status === 'onboarding'
+      && !(c.kycStatus === 'verified' && c.amlStatus === 'clear')) {
+    return res.status(409).json({ error: 'KYC verification and a clear AML screen are required before approving onboarding', kycStatus: c.kycStatus ?? 'not_started', amlStatus: c.amlStatus ?? 'pending' });
+  }
   const ALLOWED = ['name', 'email', 'phone', 'tier', 'notes', 'status', 'assignedManagerId', 'riskTolerance', 'targetApy'] as const;
   for (const k of ALLOWED) {
     if (k in req.body) (c as unknown as Record<string, unknown>)[k] = req.body[k];
