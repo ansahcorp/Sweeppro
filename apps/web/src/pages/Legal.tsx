@@ -4,6 +4,7 @@ import SiteHeader from '../components/site/SiteHeader';
 import SiteFooter from '../components/site/SiteFooter';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { markdownToNodes } from '../components/md';
+import { useBranding } from '../branding';
 
 interface LegalDoc { id: string; title: string; meta: string; updated: string; sections: { h: string; p: string[] }[] }
 
@@ -96,7 +97,11 @@ export default function Legal() {
 
   useEffect(() => { window.scrollTo(0, 0); }, [active.id]);
 
-  const effTitle = (admin?.hasCustom && admin.title) || active.title;
+  const name = useBranding().platformName;
+  // Legal copy mentions the product by name throughout — rewrite the built-in
+  // default (and any admin-published custom doc) to the live platform name.
+  const rb = (t: string) => t.replace(/SweepPro/g, name || 'SweepPro');
+  const effTitle = rb((admin?.hasCustom && admin.title) || active.title);
   const effUpdated = (admin?.hasCustom && admin.updated) || active.updated;
   const customBody = admin && admin.hasCustom ? admin.body : null;
 
@@ -126,14 +131,14 @@ export default function Legal() {
           <div className="mt-2 text-sm text-muted">Last updated {effUpdated} · questions: legal@sweep.pro</div>
           <div className="mt-8">
             {customBody !== null ? (
-              markdownToNodes(customBody)
+              markdownToNodes(rb(customBody))
             ) : (
               <div className="space-y-8">
                 {active.sections.map(s => (
                   <section key={s.h}>
-                    <h2 className="text-lg font-bold">{s.h}</h2>
+                    <h2 className="text-lg font-bold">{rb(s.h)}</h2>
                     <div className="mt-2 space-y-3">
-                      {s.p.map((para, i) => <p key={i} className="leading-relaxed text-muted">{para}</p>)}
+                      {s.p.map((para, i) => <p key={i} className="leading-relaxed text-muted">{rb(para)}</p>)}
                     </div>
                   </section>
                 ))}

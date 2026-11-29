@@ -4,6 +4,7 @@ import SiteHeader from '../components/site/SiteHeader';
 import SiteFooter from '../components/site/SiteFooter';
 import CookieConsent from '../components/site/CookieConsent';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { useBranding } from '../branding';
 
 interface Post {
   id: string;
@@ -90,7 +91,8 @@ const POSTS: Post[] = [
 const CATEGORIES = ['All', ...new Set(POSTS.map(p => p.category))];
 
 export default function Blog() {
-  useDocumentMeta('The Treasury Brief — SweepPro Blog', 'Liquidity strategy, forecasting engine deep-dives, and compliance thinking from the SweepPro team.', '/blog');
+  const brandName = useBranding().platformName;
+  useDocumentMeta('The Treasury Brief — SweepPro Blog', 'Liquidity strategy, forecasting engine deep-dives, and compliance thinking from the {brandName} team.', '/blog');
   const [category, setCategory] = useState('All');
   const [openPost, setOpenPost] = useState<Post | null>(null);
   const filtered = POSTS.filter(p => category === 'All' || p.category === category);
@@ -103,7 +105,7 @@ export default function Blog() {
         <div className="mx-auto max-w-6xl px-6 py-16">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">The Treasury Brief</div>
           <h1 className="h1-hero font-extrabold">Blog</h1>
-          <p className="mt-3 max-w-2xl text-muted">Liquidity strategy, engineering deep-dives, and compliance thinking from the SweepPro team.</p>
+          <p className="mt-3 max-w-2xl text-muted">Liquidity strategy, engineering deep-dives, and compliance thinking from the {brandName} team.</p>
         </div>
       </section>
 

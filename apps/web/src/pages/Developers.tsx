@@ -6,6 +6,7 @@ import SiteFooter from '../components/site/SiteFooter';
 import CookieConsent from '../components/site/CookieConsent';
 import { useDocumentMeta, useHashScroll } from '../hooks/useDocumentMeta';
 import { TablePager, usePagedRows } from '../components/ui';
+import { useBranding } from '../branding';
 
 // ── Loose OpenAPI 3 types (public spec is served live from the API server) ──
 interface SpecParameter {
@@ -133,6 +134,7 @@ function CodeTabs({ tabs }: { tabs: { label: string; code: string }[] }) {
 }
 
 export default function Developers() {
+  const name = useBranding().platformName;
   useDocumentMeta(
     'Developers — SweepPro API Documentation',
     'Integrate SweepPro into your systems: REST API, API keys, OAuth 2.0, and signed webhooks. Full endpoint reference with live request testing.',
@@ -206,11 +208,11 @@ export default function Developers() {
             <Radio className="h-3.5 w-3.5" aria-hidden="true" /> API v1 · REST · JSON · OpenAPI 3.0
           </div>
           <h1 className="max-w-2xl h1-hero font-extrabold">
-            Build on SweepPro.
+            Build on {name}.
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">
-            SweepPro moves idle corporate cash into earning portfolios overnight and returns it with interest by
-            morning. The SweepPro API exposes that engine — accounts, sweep rules, transactions, portfolios, reports,
+            {name} moves idle corporate cash into earning portfolios overnight and returns it with interest by
+            morning. The {name} API exposes that engine — accounts, sweep rules, transactions, portfolios, reports,
             and real-time webhooks — so third-party systems can integrate treasury automation end-to-end.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
@@ -274,7 +276,7 @@ export default function Developers() {
                     <h3 className="text-sm font-bold">Create a sandbox key</h3>
                   </div>
                   <p className="text-sm leading-relaxed text-muted">
-                    Sign in to your SweepPro account and open <strong className="text-text">Developer Portal → Sandbox keys → New key</strong>.
+                    Sign in to your {name} account and open <strong className="text-text">Developer Portal → Sandbox keys → New key</strong>.
                     Name the key and copy it once — the raw key is never shown or stored again. Sandbox keys
                     (<code className="font-mono text-xs">sk_test_…</code>) authenticate every <code className="font-mono text-xs">/api</code> endpoint
                     with your account's permissions at the sandbox rate limit (100 req/min, up to 5 keys). For production
@@ -334,7 +336,7 @@ export default function Developers() {
             <section id="authentication" className="scroll-mt-24">
               <h2 className="font-heading text-2xl font-bold tracking-tight">Authentication</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-                SweepPro uses the standard <code className="font-mono text-xs">Authorization: Bearer &lt;token&gt;</code> header.
+                {name} uses the standard <code className="font-mono text-xs">Authorization: Bearer &lt;token&gt;</code> header.
                 Two token types are accepted, with identical scoping rules:
               </p>
               <div className="mt-6 grid gap-4 md:grid-cols-2">
@@ -348,7 +350,7 @@ export default function Developers() {
                     back-office systems. Self-serve keys created in the Developer Portal are sandbox keys
                     (<code className="font-mono text-xs">sk_test_…</code>) — they act with your account's full API surface
                     at sandbox rate limits. Live keys (<code className="font-mono text-xs">sk_live_…</code>) are provisioned
-                    by SweepPro for production integrations.
+                    by {name} for production integrations.
                   </p>
                   <div className="mt-3 space-y-1 text-xs text-muted">
                     <div className="flex justify-between border-b border-border/50 pb-1"><span>Rate limit (live key)</span><code className="font-mono text-text">1,000 req/min</code></div>
@@ -364,7 +366,7 @@ export default function Developers() {
                   </div>
                   <p className="mt-2 text-sm leading-relaxed text-muted">
                     Issued by <code className="font-mono text-xs">POST /api/auth/login</code> for interactive sessions
-                    inside the SweepPro portals. Short-lived (7 days) and revocable. Intended for the product UI, not
+                    inside the {name} portals. Short-lived (7 days) and revocable. Intended for the product UI, not
                     third-party integrations — prefer API keys or OAuth for programmatic access.
                   </p>
                 </div>
@@ -373,9 +375,9 @@ export default function Developers() {
               <div className="mt-4 rounded-2xl border border-warn/20 bg-warnbg p-5">
                 <div className="text-sm font-bold text-warn dark:text-warn">Security notes</div>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
-                  <li>Always use HTTPS. SweepPro rejects plain-HTTP webhook endpoints.</li>
+                  <li>Always use HTTPS. {name} rejects plain-HTTP webhook endpoints.</li>
                   <li>Never embed keys in client-side code. If a key leaks, revoke it immediately from the Developer Portal.</li>
-                  <li>Keys are matched by SHA-256 hash — SweepPro never stores the raw key, and it cannot be retrieved after creation.</li>
+                  <li>Keys are matched by SHA-256 hash — {name} never stores the raw key, and it cannot be retrieved after creation.</li>
                   <li>Sandbox keys do not expire but can be revoked at any time from the Developer Portal; live keys carry a provisioned expiry.</li>
                 </ul>
               </div>
@@ -449,8 +451,8 @@ export default function Developers() {
             <section id="oauth" className="scroll-mt-24">
               <h2 className="font-heading text-2xl font-bold tracking-tight">OAuth 2.0 for user-facing apps</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-                If your product acts on behalf of a SweepPro customer (for example, a treasury dashboard that reads
-                their sweep rules), use SweepPro as an OAuth 2.0 authorization server — <strong className="text-text">authorization code
+                If your product acts on behalf of a {name} customer (for example, a treasury dashboard that reads
+                their sweep rules), use {name} as an OAuth 2.0 authorization server — <strong className="text-text">authorization code
                 with PKCE</strong>, rotating refresh tokens, and a hosted consent screen.
               </p>
 
@@ -458,17 +460,17 @@ export default function Developers() {
                 <div>
                   <h3 className="text-sm font-bold">1. Register an application</h3>
                   <p className="mt-1 text-sm leading-relaxed text-muted">
-                    In the SweepPro Developer Portal, open <strong className="text-text">OAuth Apps → New app</strong>.
-                    Register your name, a redirect URI (must be HTTPS), and the scopes you will request. SweepPro
+                    In the {name} Developer Portal, open <strong className="text-text">OAuth Apps → New app</strong>.
+                    Register your name, a redirect URI (must be HTTPS), and the scopes you will request. {name}
                     returns a <code className="font-mono text-xs">client_id</code> and a <code className="font-mono text-xs">client_secret</code> —
                     the secret is shown once.
                   </p>
                 </div>
 
                 <div>
-                  <h3 className="text-sm font-bold">2. Redirect the user to SweepPro for consent</h3>
+                  <h3 className="text-sm font-bold">2. Redirect the user to {name} for consent</h3>
                   <p className="mt-1 text-sm leading-relaxed text-muted">
-                    Build the authorization URL with a PKCE challenge. SweepPro shows a consent screen listing exactly
+                    Build the authorization URL with a PKCE challenge. {name} shows a consent screen listing exactly
                     what your app can access; the user approves or denies.
                   </p>
                   <div className="mt-3">
@@ -498,7 +500,7 @@ const challenge = base64url(createHash('sha256').update(verifier).digest());
                 <div>
                   <h3 className="text-sm font-bold">3. Exchange the code for tokens</h3>
                   <p className="mt-1 text-sm leading-relaxed text-muted">
-                    SweepPro redirects back to your URI with <code className="font-mono text-xs">?code=…&amp;state=…</code>.
+                    {name} redirects back to your URI with <code className="font-mono text-xs">?code=…&amp;state=…</code>.
                     Verify <code className="font-mono text-xs">state</code>, then exchange the code — sending the PKCE
                     verifier proves your app started the flow.
                   </p>
@@ -528,7 +530,7 @@ const challenge = base64url(createHash('sha256').update(verifier).digest());
                 <div>
                   <h3 className="text-sm font-bold">4. Refresh the access token</h3>
                   <p className="mt-1 text-sm leading-relaxed text-muted">
-                    Access tokens last one hour. When one expires, exchange your refresh token — SweepPro rotates it,
+                    Access tokens last one hour. When one expires, exchange your refresh token — {name} rotates it,
                     returning a fresh pair. A refresh token stops working after rotation, so store the newest one.
                   </p>
                   <div className="mt-3">
@@ -815,7 +817,7 @@ curl -X PATCH '${API_BASE}/api/repo/trades/trd_9f3…/rollover' \\
 
               <h3 className="mt-8 text-sm font-bold">Delivery format</h3>
               <p className="mt-1 text-sm leading-relaxed text-muted">
-                SweepPro POSTs the event as JSON with a stable envelope. Acknowledge with any 2xx; non-2xx responses
+                {name} POSTs the event as JSON with a stable envelope. Acknowledge with any 2xx; non-2xx responses
                 and timeouts (10s) are retried with jittered exponential backoff (≈2s → 4s → 8s, up to 3 attempts).
               </p>
               <div className="mt-3">

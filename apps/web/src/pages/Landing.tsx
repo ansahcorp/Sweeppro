@@ -7,6 +7,7 @@ import { useDocumentMeta, useHashScroll } from '../hooks/useDocumentMeta';
 import SiteFooter from '../components/site/SiteFooter';
 import IntegrationsSection from '../components/site/IntegrationsSection';
 import Reveal from '../components/Reveal';
+import { useBranding } from '../branding';
 
 const FEATURES: { icon: LucideIcon; title: string; desc: string }[] = [
   { icon: ArrowLeftRight, title: 'Automated Sweep Rules', desc: 'Set thresholds and schedules once — SweepPro moves excess funds into high-yield portfolios every night.' },
@@ -49,6 +50,8 @@ const PLANS = [
 ];
 
 export default function Landing() {
+  const brandName = useBranding().platformName;
+  const rb = (t: string) => t.replace(/SweepPro/g, brandName || 'SweepPro');
   useHashScroll();
   useDocumentMeta('SweepPro — Engine-Powered Overnight Liquidity Management', 'Turn idle corporate cash into earning assets automatically. Overnight sweeps into high-yield portfolios, AI forecasting engines, and bank-grade compliance. Fees from 0.06% per sweep.', '/');
   return (
@@ -63,7 +66,7 @@ export default function Landing() {
             Turn idle cash into <span className="text-accent">earning assets</span> — automatically.
           </h1>
           <p className="mx-auto mt-6 max-w-[560px] text-sm leading-relaxed text-muted">
-            SweepPro moves excess funds from your business accounts into high-yield investment
+            {brandName} moves excess funds from your business accounts into high-yield investment
             portfolios overnight and returns them with interest by morning. Full liquidity. Full control.
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
@@ -98,7 +101,7 @@ export default function Landing() {
               <Reveal key={s.n} variant="slide-right" delay={i * 140} className="card relative p-6 transition hover:border-accent/40">
                 <div className="text-sm font-extrabold text-accent">{s.n}</div>
                 <h3 className="mt-2 text-[13px] font-semibold text-brandink">{s.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{s.desc}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{rb(s.desc)}</p>
               </Reveal>
             ))}
           </div>
@@ -119,7 +122,7 @@ export default function Landing() {
               <Reveal key={f.title} variant="fade-up" delay={(i % 3) * 120} className="card p-6 transition hover:border-accent/40">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent"><f.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
                 <h3 className="mt-4 text-[13px] font-semibold text-brandink">{f.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{f.desc}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{rb(f.desc)}</p>
               </Reveal>
             ))}
           </div>
@@ -140,7 +143,7 @@ export default function Landing() {
               <Reveal key={p.title} variant="fade-up" delay={i * 140} className="card p-6 transition hover:border-accent/40">
                 <div className="text-accent"><p.icon className="h-6 w-6" strokeWidth={2} aria-hidden="true" /></div>
                 <h3 className="mt-3 text-[13px] font-semibold text-brandink">{p.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{p.desc}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{rb(p.desc)}</p>
               </Reveal>
             ))}
           </div>
