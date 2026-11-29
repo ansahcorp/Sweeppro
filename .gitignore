@@ -30,3 +30,4 @@ server.err
 
 # Local KV runtime state (dev persistence)
 apps/api/kv-fallback.json
+apps/api/sweeppro-data.json
