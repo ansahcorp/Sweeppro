@@ -951,7 +951,7 @@ export interface ManagerDashboardSummary {
     benchmarkDelta: number;
   };
   activityToday: { id: string; clientName: string; portfolioName: string; amount: number; at: string; status: string }[];
-  pendingActions: { id: string; kind: 'onboarding' | 'compliance' | 'capacity' | 'alert'; title: string; detail: string }[];
+  pendingActions: { id: string; kind: 'onboarding' | 'compliance' | 'capacity' | 'alert'; title: string; detail: string; link: string }[];
 }
 
 export interface AllocationRule {
@@ -1015,8 +1015,14 @@ export interface StressScenario {
   id: string;
   name: string;
   description: string;
+  /** Signed impact on annual income (USD/yr). */
   impactAmount: number;
+  /** impactAmount as a percentage of annualIncome. */
   impactPct: number;
+  /** Signed mark-to-market impact on AUM (USD), when the scenario moves prices. */
+  navImpactAmount?: number;
+  /** navImpactAmount as a percentage of totalAum. */
+  navImpactPct?: number;
   severity: 'low' | 'medium' | 'high';
 }
 

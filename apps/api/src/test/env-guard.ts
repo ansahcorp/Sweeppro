@@ -22,3 +22,29 @@ delete process.env.SMTP_PORT;
 delete process.env.SMTP_USER;
 delete process.env.SMTP_PASS;
 delete process.env.SMTP_SECURE;
+
+// Provider credentials persisted in the dev data file (providerConfig.bny etc.)
+// flip provider clients into live mode — suites then hit real networks
+// (BNY sandbox ENOTFOUND → 502s). Point DATA_PATH at a per-file sanitized
+// snapshot of the dev file with providerConfig stripped: each suite hydrates
+// keyless/simulated, and test writes land on the copy — the real
+// sweeppro-data.json is never touched by the suite. Suites that need
+// credentials (persist/providerIntegrity) set their own DATA_PATH afterwards.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+if (!process.env.DATA_PATH) {
+  try {
+    const src = join(process.cwd(), 'sweeppro-data.json');
+    if (existsSync(src)) {
+      const data = JSON.parse(readFileSync(src, 'utf-8')) as Record<string, unknown>;
+      if (data.providerConfig && typeof data.providerConfig === 'object' && Object.keys(data.providerConfig as object).length > 0) {
+        delete data.providerConfig;
+        const copy = join(tmpdir(), `sweeppro-vitest-data-${process.pid}.json`);
+        writeFileSync(copy, JSON.stringify(data), 'utf-8');
+        process.env.DATA_PATH = copy;
+      }
+    }
+  } catch { /* fall back to the real data file */ }
+}

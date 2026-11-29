@@ -677,9 +677,9 @@ app.post('/api/auth/login', async (req, res) => {
   if (dbUser.status === 'suspended') {
     return res.status(403).json({ error: 'Account is suspended — contact your administrator' });
   }
-  if (dbUser.status === 'rejected') {
-    return res.status(403).json({ error: 'Onboarding was not approved — contact compliance support' });
-  }
+  // 'rejected' users may sign in: money-moving endpoints cap them at
+  // NON_APPROVED_LIMITS via requireVerifiedOrRestricted + kycRestrictedBlock,
+  // and non-money endpoints stay hard-blocked by requireVerified.
   const user: User = toUser(dbUser);
   // 2FA step for accounts with it enabled
   if (twoFactorEnabled.has(user.id)) {
@@ -4339,13 +4339,13 @@ app.get('/api/manager/dashboard', ...managerOnly, (_req, res) => {
     const util = (p.utilized / p.capacity) * 100;
     if (p.softClosePct && util >= p.softClosePct) {
       alerts.push(`${p.name} crossed its soft-close threshold (${Math.round(util)}% utilized) — new investors restricted.`);
-      pendingActions.push({ id: `pa-sc-${p.id}`, kind: 'capacity', title: `Raise capacity for ${p.name}`, detail: `Utilization ${Math.round(util)}% has crossed the ${p.softClosePct}% soft-close threshold.` });
+      pendingActions.push({ id: `pa-sc-${p.id}`, kind: 'capacity', title: `Raise capacity for ${p.name}`, detail: `Utilization ${Math.round(util)}% has crossed the ${p.softClosePct}% soft-close threshold.`, link: '/manager/pools' });
     }
     if (util > 92) alerts.push(`${p.name} utilization at ${Math.round(util)}% — consider raising capacity.`);
   }
   for (const c of managerClients) {
     if (c.status === 'onboarding') {
-      pendingActions.push({ id: `pa-ob-${c.id}`, kind: 'onboarding', title: `Approve onboarding — ${c.name}`, detail: `${c.organization} · ${c.tier} tier · awaiting KYC sign-off.` });
+      pendingActions.push({ id: `pa-ob-${c.id}`, kind: 'onboarding', title: `Approve onboarding — ${c.name}`, detail: `${c.organization} · ${c.tier} tier · awaiting KYC sign-off.`, link: '/manager/clients' });
     }
   }
   for (const rl of riskLimits) {
@@ -4353,7 +4353,7 @@ app.get('/api/manager/dashboard', ...managerOnly, (_req, res) => {
     if (failing.length) {
       const pname = db.portfolios.find(p => p.id === rl.portfolioId)?.name ?? rl.portfolioId;
       alerts.push(`${pname} has compliance checks in review.`);
-      pendingActions.push({ id: `pa-cm-${rl.portfolioId}`, kind: 'compliance', title: `Review compliance — ${pname}`, detail: failing.map(f => f.name).join(', ') + ' pending review.' });
+      pendingActions.push({ id: `pa-cm-${rl.portfolioId}`, kind: 'compliance', title: `Review compliance — ${pname}`, detail: failing.map(f => f.name).join(', ') + ' pending review.', link: '/manager/risk' });
     }
   }
 
@@ -4508,19 +4508,72 @@ app.post('/api/manager/pools/rebalance', ...managerOnly, (_req: Request, res) =>
   });
 });
 
-// Stress testing: scenario impact on portfolio income and liquidity
+// Stress testing: scenario impact on portfolio income and mark-to-market value.
+// Impacts are derived from live portfolio data — modified duration (same model
+// the NAV history uses) converts rate shocks into price impact, and yield
+// pass-through converts them into income impact.
 app.get('/api/manager/stress', ...managerOnly, (_req, res) => {
-  const totalAum = db.portfolios.reduce((a, p) => a + p.utilized, 0);
-  const avgYield = db.portfolios.reduce((a, p) => a + p.targetApy * p.utilized, 0) / Math.max(1, totalAum);
-  const annualIncome = totalAum * avgYield;
+  const books = db.portfolios.filter(p => p.utilized > 0);
+  const totalAum = books.reduce((a, p) => a + p.utilized, 0);
+  const annualIncome = books.reduce((a, p) => a + p.utilized * p.targetApy, 0);
+
+  // Modified duration ≈ (avgDurationDays / 365) / (1 + yield/2) — identical to
+  // the NAV-history model in store.ts. Weighted across utilized AUM.
+  const modDur = (p: (typeof db.portfolios)[number]) =>
+    ((p.avgDurationDays ?? 1) / 365) / (1 + p.targetApy / 2);
+  const weightedModDur = totalAum > 0
+    ? books.reduce((a, p) => a + p.utilized * modDur(p), 0) / totalAum
+    : 0;
+  // Floating-rate share: money-market, treasury and short-term credit reprice
+  // with rate moves; only the bond ladder is duration-fixed.
+  const floatingAum = books.filter(p => p.type !== 'bonds').reduce((a, p) => a + p.utilized, 0);
+  const floatShare = totalAum > 0 ? floatingAum / totalAum : 0;
+
+  const incomePct = (amount: number) =>
+    annualIncome > 0 ? Math.round((amount / annualIncome) * 10000) / 100 : 0;
+  const navPct = (amount: number) =>
+    totalAum > 0 ? Math.round((amount / totalAum) * 10000) / 100 : 0;
+  const sc = (
+    id: string, name: string, description: string,
+    incomeDelta: number, navDelta: number, severity: 'low' | 'medium' | 'high',
+  ): import('@sweeppro/shared').StressScenario => ({
+    id, name, description,
+    impactAmount: Math.round(incomeDelta),
+    impactPct: incomePct(incomeDelta),
+    navImpactAmount: Math.round(navDelta),
+    navImpactPct: navPct(navDelta),
+    severity,
+  });
+
+  // Rate shocks: income moves by the shock × floating share (bps → decimal),
+  // NAV moves by −modDur × shock on the whole book.
+  const rateShock = (bps: number) => {
+    const d = bps / 10000;
+    return {
+      income: totalAum * d * floatShare,          // floating assets reprice
+      nav: -totalAum * weightedModDur * d,        // duration-priced assets mark
+    };
+  };
+  const cut100 = rateShock(-100), cut200 = rateShock(-200), hike150 = rateShock(150);
+
+  // Credit event: a downgrade hits the credit portfolio's principal ~1.5%.
+  const creditBook = books.find(p => p.type === 'short_term') ?? books[0];
+  const creditLoss = creditBook ? creditBook.utilized * 0.015 : 0;
+
+  // Liquidity run: 20% of AUM withdrawn — lose that share of annual income plus
+  // a 25bps forced-sale discount on the redeemed amount.
+  const runWithdraw = totalAum * 0.2;
+  const runIncome = -(runWithdraw * (annualIncome / Math.max(1, totalAum)));
+  const runNav = -runWithdraw * 0.0025;
+
   const scenarios: import('@sweeppro/shared').StressScenario[] = [
-    { id: 'st1', name: 'Rates −100bps', description: 'Central bank cuts 100bps; all portfolio yields reprice within 30 days.', impactAmount: Math.round(annualIncome * 0.01 * -1), impactPct: -1, severity: 'low' },
-    { id: 'st2', name: 'Rates −200bps', description: 'Recession-driven easing; yields reprice and credit spreads widen.', impactAmount: Math.round(annualIncome * 0.02 * -1), impactPct: -2, severity: 'medium' },
-    { id: 'st3', name: '20% liquidity run', description: 'Clients withdraw 20% of allocations in 48h — forced instrument sales.', impactAmount: Math.round(annualIncome * 0.2 * -1), impactPct: -20, severity: 'high' },
-    { id: 'st4', name: 'Credit event (AAA→AA)', description: 'Downgrade of a major holding triggers instrument floor breach in Short Duration Credit.', impactAmount: Math.round(annualIncome * 0.015 * -1), impactPct: -1.5, severity: 'medium' },
-    { id: 'st5', name: 'Rates +150bps', description: 'Hawkish repricing — existing fixed-income holdings mark-to-market loss.', impactAmount: Math.round(annualIncome * 0.025 * -1), impactPct: -2.5, severity: 'medium' },
+    sc('st1', 'Rates −100bps', 'Central bank cuts 100bps; floating-rate assets reprice within 30 days while duration holdings mark up.', cut100.income, cut100.nav, Math.abs(incomePct(cut100.income)) > 10 ? 'medium' : 'low'),
+    sc('st2', 'Rates −200bps', 'Recession-driven easing; yields reprice and credit spreads widen.', cut200.income, cut200.nav, 'high'),
+    sc('st3', '20% liquidity run', 'Clients withdraw 20% of allocations in 48h — forced instrument sales at a discount.', runIncome, runNav, 'high'),
+    sc('st4', 'Credit event (AAA→AA)', `Downgrade hits ${creditBook?.name ?? 'credit book'} principal ~1.5% and pauses new subscriptions.`, -creditLoss, -creditLoss, 'medium'),
+    sc('st5', 'Rates +150bps', 'Hawkish repricing — floating assets earn more while duration holdings mark down.', hike150.income, hike150.nav, hike150.income > 0 ? 'low' : 'medium'),
   ];
-  res.json({ totalAum, annualIncome: Math.round(annualIncome), scenarios });
+  res.json({ totalAum: Math.round(totalAum), annualIncome: Math.round(annualIncome), scenarios });
 });
 
 // Maturity calendar: upcoming vesting completions from client allocations
@@ -5970,16 +6023,42 @@ const notifications: AppNotification[] = [];
 // call sites get links automatically — no per-site edits to forget. The SPA
 // route is matched on kind first, then keyword probes on the title/detail.
 
-// SPA deep links live under /app/* (the authenticated layout).
-const NOTIFICATION_LINK_ROUTES: Record<AppNotification['kind'], string> = {
-  sweep: '/app/monitor',      // sweep lifecycle → Monitor (in-flight + settled rows)
-  alert: '/app/insights',     // engine anomalies/alerts → AI Insights
-  chat: '/app/messages',      // chat events → inbox
-  team: '/app/team',          // approvals/team decisions → Team & Approvals
-  billing: '/app/billing',
-  security: '/app/settings',  // sessions/password/2FA → Account settings
-  compliance: '/app/verification',
-  repo: '/app/repo',
+// SPA deep links are portal-scoped: the same event kind resolves to the
+// equivalent page inside the recipient's own portal. Manager/admin users must
+// never receive /app/* links — RequireRole would bounce them to the portal root.
+type NotificationPortal = 'user' | 'manager' | 'admin';
+
+const NOTIFICATION_LINK_ROUTES: Record<NotificationPortal, Record<AppNotification['kind'], string>> = {
+  user: {
+    sweep: '/app/monitor',      // sweep lifecycle → Monitor (in-flight + settled rows)
+    alert: '/app/monitor',      // engine anomalies/alerts → Monitor alerts feed (Insights page was removed)
+    chat: '/app/messages',
+    team: '/app/team',
+    billing: '/app/billing',
+    security: '/app/settings',
+    compliance: '/app/verification',
+    repo: '/app/repo',
+  },
+  manager: {
+    sweep: '/manager',          // sweep activity surfaces on the manager dashboard feed
+    alert: '/manager/risk',
+    chat: '/manager/clients',
+    team: '/manager/clients',
+    billing: '/manager',
+    security: '/manager',       // managers have no settings page
+    compliance: '/manager/risk',
+    repo: '/manager/risk',
+  },
+  admin: {
+    sweep: '/admin/audit',
+    alert: '/admin/health',
+    chat: '/admin',
+    team: '/admin/users',
+    billing: '/admin/settings',
+    security: '/admin/settings',
+    compliance: '/admin/compliance',
+    repo: '/admin/integrations',
+  },
 };
 
 const NOTIFICATION_LINK_OVERRIDES: { re: RegExp; link: string }[] = [
@@ -5992,7 +6071,7 @@ const NOTIFICATION_LINK_OVERRIDES: { re: RegExp; link: string }[] = [
   { re: /interest credited/i, link: '/app/reports' },        // earnings → Reports
   { re: /escrow/i, link: '/app/wallets' },                   // escrow detail → Wallets (escrow panel)
   { re: /wallet/i, link: '/app/wallets' },                   // wallet ops → Wallets
-  { re: /threshold|optimiz|forecast|anomal/i, link: '/app/insights' },
+  { re: /threshold|optimiz|forecast|anomal/i, link: '/app/monitor' },
   { re: /sweep rule/i, link: '/app/rules' },
   { re: /repo (order|trade|position|rollover|maturity|margin)/i, link: '/app/repo' },
   { re: /password|2fa|totp|session|login/i, link: '/app/settings' },
@@ -6012,12 +6091,65 @@ const NOTIFICATION_LINK_OVERRIDES: { re: RegExp; link: string }[] = [
 // down, that hit a temporal-dead-zone ReferenceError and crashed boot.
 const sseClients = new Map<string, Set<Response>>();
 
+// User-portal override targets translated to each portal's nearest equivalent
+// page; anything unmapped falls back to the portal home.
+const PORTAL_LINK_EQUIVALENTS: Record<Exclude<NotificationPortal, 'user'>, Record<string, string>> = {
+  manager: {
+    '/app/verification': '/manager/clients',
+    '/app/onboarding': '/manager/clients',
+    '/app/approvals': '/manager/clients',
+    '/app/reconciliation': '/manager/risk',
+    '/app/monitor': '/manager',
+    '/app/insights': '/manager/risk',
+    '/app/reports': '/manager',
+    '/app/rules': '/manager/allocations',
+    '/app/repo': '/manager/risk',
+    '/app/wallets': '/manager',
+    '/app/banks': '/manager/clients',
+    '/app/integrations': '/manager/developer',
+    '/app/billing': '/manager',
+    '/app/team': '/manager/clients',
+    '/app/messages': '/manager/clients',
+    '/app/settings': '/manager',
+  },
+  admin: {
+    '/app/verification': '/admin/onboarding',   // KYC queue
+    '/app/onboarding': '/admin/onboarding',
+    '/app/approvals': '/admin/onboarding',
+    '/app/reconciliation': '/admin/audit',
+    '/app/monitor': '/admin/audit',
+    '/app/insights': '/admin/ai',
+    '/app/reports': '/admin/audit',
+    '/app/rules': '/admin/config',
+    '/app/repo': '/admin/integrations',
+    '/app/wallets': '/admin/users',
+    '/app/banks': '/admin/users',
+    '/app/integrations': '/admin/integrations',
+    '/app/billing': '/admin/settings',
+    '/app/team': '/admin/users',
+    '/app/messages': '/admin',
+    '/app/settings': '/admin/settings',
+  },
+};
+
+function portalForUserId(userId: string | undefined): NotificationPortal {
+  if (!userId) return 'user';
+  const role = db.users.find(u => u.id === userId)?.role;
+  return role === 'admin' ? 'admin' : role === 'liquidity_manager' ? 'manager' : 'user';
+}
+
 /** Best-effort SPA route for a notification; never throws, '' when unmapped. */
-export function notificationDeepLink(kind: AppNotification['kind'] | string, title: string, detail: string): string {
+export function notificationDeepLink(kind: AppNotification['kind'] | string, title: string, detail: string, userId?: string): string {
   try {
-    const base = NOTIFICATION_LINK_ROUTES[kind as AppNotification['kind']] ?? '/monitor';
+    const portal = portalForUserId(userId);
+    const base = NOTIFICATION_LINK_ROUTES[portal][kind as AppNotification['kind']] ?? (portal === 'user' ? '/app/monitor' : `/${portal}`);
     const text = `${title} ${detail}`;
-    for (const { re, link } of NOTIFICATION_LINK_OVERRIDES) if (re.test(text)) return link;
+    for (const { re, link } of NOTIFICATION_LINK_OVERRIDES) {
+      if (re.test(text)) {
+        if (portal === 'user') return link;
+        return PORTAL_LINK_EQUIVALENTS[portal][link] ?? `/${portal}`;
+      }
+    }
     return base;
   } catch {
     return '';
@@ -6026,7 +6158,7 @@ export function notificationDeepLink(kind: AppNotification['kind'] | string, tit
 
 function notify(userId: string, kind: AppNotification['kind'], title: string, detail: string) {
   const id = `nt${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-  const link = notificationDeepLink(kind, title, detail);
+  const link = notificationDeepLink(kind, title, detail, userId);
   // Global Settings → Notifications → inAppEnabled gates the in-app row, the
   // SSE tick and browser push. Webhook dispatch below is unaffected — those
   // are user-registered integrations, not notifications.
@@ -6086,12 +6218,12 @@ app.get('/api/notifications', auth, async (req: Request, res) => {
     await prisma.notification.createMany({
       data: [
         { id: `nt${Date.now()}a`, userId: req.userId!, type: 'sweep', title: 'Funds returned', detail: "Yesterday's overnight sweep returned with interest at 06:00 UTC.", link: '/app/monitor', read: false },
-        { id: `nt${Date.now()}b`, userId: req.userId!, type: 'alert', title: 'AI optimizer found a better threshold', detail: 'Open AI Insights → Optimization to review the grid-search recommendation.', link: '/app/insights', read: false },
+        { id: `nt${Date.now()}b`, userId: req.userId!, type: 'alert', title: 'AI optimizer found a better threshold', detail: 'Open Monitor → alerts to review the grid-search recommendation.', link: '/app/monitor', read: false },
       ],
     });
     dbNotes = await prisma.notification.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' }, take: 30 });
   }
-  res.json(dbNotes.map(n => ({ id: n.id, userId: n.userId, kind: n.type, title: n.title, detail: n.detail, link: notificationDeepLink(n.type as AppNotification['kind'], n.title, n.detail), at: n.createdAt.toISOString(), read: n.read })));
+  res.json(dbNotes.map(n => ({ id: n.id, userId: n.userId, kind: n.type, title: n.title, detail: n.detail, link: notificationDeepLink(n.type as AppNotification['kind'], n.title, n.detail, n.userId), at: n.createdAt.toISOString(), read: n.read })));
 });
 
 app.post('/api/notifications/:id/read', auth, async (req: Request, res) => {

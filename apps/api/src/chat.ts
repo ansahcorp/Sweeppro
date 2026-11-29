@@ -2,6 +2,8 @@
 // Powered by Gemini 2.0 Flash when GEMINI_API_KEY is configured; otherwise a
 // keyword-driven concierge keeps the same conversation contract.
 
+import { brandName } from './store.js';
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -34,7 +36,7 @@ export const SERVICE_TAG_ROUTES: Record<string, string> = {
   '@treasurysweep': '/app/portfolios',
   '@sweeprules': '/app/rules',
   '@wallets': '/app/wallets',
-  '@aiinsights': '/app/insights',
+  '@aiinsights': '/app/monitor',
   '@bankconnections': '/app/banks',
   '@repo': '/app/repo',
   '@monitor': '/app/monitor',
@@ -44,7 +46,7 @@ export const SERVICE_TAG_ROUTES: Record<string, string> = {
   '@integrations': '/app/integrations',
 };
 
-export const ALIC_SYSTEM_PROMPT = `You are ALIC (AI Liquidity Concierge) for SweepPro, an engine-powered overnight bank sweep platform.
+export const ALIC_SYSTEM_PROMPT = `You are ALIC (AI Liquidity Concierge) for ${brandName()}, an engine-powered overnight bank sweep platform.
 You help corporate treasurers, CFOs, and high-net-worth individuals browse liquidity services like a personal investment advisor.
 
 Style rules:

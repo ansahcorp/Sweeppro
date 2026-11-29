@@ -22,8 +22,11 @@ interface RiskRow {
 interface StressResponse {
   totalAum: number;
   annualIncome: number;
-  scenarios: { id: string; name: string; description: string; impactAmount: number; impactPct: number; severity: 'low' | 'medium' | 'high' }[];
+  scenarios: { id: string; name: string; description: string; impactAmount: number; impactPct: number; navImpactAmount?: number; navImpactPct?: number; severity: 'low' | 'medium' | 'high' }[];
 }
+
+const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
+const signedUsd = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
 
 export default function Risk() {
   const qc = useQueryClient();
@@ -166,7 +169,7 @@ export default function Risk() {
         <div className="card mt-6 p-5">
           <div className="mb-1 flex items-center justify-between">
             <h2 className="font-bold">Stress Testing</h2>
-            <span className="text-xs text-muted">Base: {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(stress.annualIncome)}/yr income on {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(stress.totalAum)} AUM</span>
+            <span className="text-xs text-muted">Base: {usd(stress.annualIncome)}/yr income on {usd(stress.totalAum)} AUM</span>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {stress.scenarios.map(s => (
@@ -177,13 +180,24 @@ export default function Risk() {
               }`}>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold">{s.name}</span>
-                  <span className={`text-sm font-bold ${s.severity === 'high' ? 'text-bad' : 'text-warn'}`}>
-                    {s.impactPct}%
+                  <span className={`text-sm font-bold tabular-nums ${
+                    s.severity === 'high' ? 'text-bad'
+                    : s.severity === 'medium' ? 'text-warn'
+                    : 'text-good'
+                  }`}>
+                    {s.impactPct > 0 ? '+' : ''}{s.impactPct}%
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-muted">{s.description}</p>
-                <div className="mt-2 text-sm font-semibold">
-                  −{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Math.abs(s.impactAmount))}/yr income impact
+                <div className="mt-2 space-y-0.5 text-sm font-semibold tabular-nums">
+                  <div className={s.impactAmount < 0 ? 'text-bad' : 'text-good'}>
+                    {signedUsd(s.impactAmount)}/yr income
+                  </div>
+                  {s.navImpactAmount != null && (
+                    <div className="text-xs font-medium text-muted">
+                      NAV {signedUsd(s.navImpactAmount)} ({s.navImpactPct! > 0 ? '+' : ''}{s.navImpactPct}%)
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

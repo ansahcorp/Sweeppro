@@ -2,12 +2,13 @@
 // transfer and FX, plus the flip to live when the OAuth2 client is configured.
 // Run ordering: uses unique ids and resets its own simulated transfer ledger.
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../index.js';
 import { db } from '../store.js';
+import { markDirty } from '../persist.js';
 import {
-  saveProviderConfig, clearProviderConfig, providerConfigured,
+  saveProviderConfig, clearProviderConfig, providerConfigured, providerStore,
 } from '../providerConfig.js';
 import {
   bnyMode, listBnyAccounts, validateBnyAccount, initiateBnyTransfer,
@@ -17,10 +18,24 @@ import {
 let token: string;
 const auth = () => ({ Authorization: `Bearer ${token}` });
 
+// The dev data file can carry real BNY credentials — they'd flip every test
+// below into live mode (and hit the network). Snapshot + clear for the suite,
+// restore afterwards so the persisted config is untouched.
+let savedBny: (typeof providerStore)[string] | undefined;
+
 beforeAll(async () => {
+  savedBny = providerStore['bny'];
+  clearProviderConfig('bny');
   const res = await request(app).post('/api/auth/login').send({ email: 'user@sweep.pro', password: 'demo1234' }).expect(200);
   token = res.body.token;
   resetBnySim();
+});
+
+afterAll(() => {
+  if (savedBny) {
+    providerStore['bny'] = savedBny;
+    markDirty();
+  }
 });
 
 describe('bnyMellon simulated mode (default, keyless)', () => {

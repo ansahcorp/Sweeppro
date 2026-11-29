@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import type { ManagerDashboardSummary } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Hero, PageHeader, Spinner, StatCard, TablePager, fmtMoneyShort, usePagedRows } from '../../components/ui';
@@ -49,17 +50,20 @@ export default function ManagerDashboard() {
             <h2 className="mb-3 font-bold">Pending Actions <span className="ml-1 rounded-full bg-accent2/10 px-2 py-0.5 text-xs text-accent2">{d.pendingActions.length}</span></h2>
             <div className="space-y-2">
               {d.pendingActions.map(pa => (
-                <div key={pa.id} className="flex items-start justify-between gap-3 rounded-[10px] bg-raised px-4 py-3">
+                <Link key={pa.id} to={pa.link} className="flex items-start justify-between gap-3 rounded-[10px] bg-raised px-4 py-3 transition-colors hover:bg-raised/70">
                   <div>
                     <div className="text-sm font-semibold">{pa.title}</div>
                     <div className="text-xs text-muted">{pa.detail}</div>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                    pa.kind === 'onboarding' ? 'bg-infobg text-info'
-                    : pa.kind === 'compliance' ? 'bg-warnbg text-warn'
-                    : 'bg-accent2/10 text-accent2'
-                  }`}>{pa.kind}</span>
-                </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      pa.kind === 'onboarding' ? 'bg-infobg text-info'
+                      : pa.kind === 'compliance' ? 'bg-warnbg text-warn'
+                      : 'bg-accent2/10 text-accent2'
+                    }`}>{pa.kind}</span>
+                    <span className="text-muted">→</span>
+                  </div>
+                </Link>
               ))}
             </div>
           </div>
