@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { Area, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { BillingInfo, FeaturesResponse, Plan } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
-import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } from '../../components/charts';
+import { Area, Bar, Line, ResponsiveContainer, Tooltip, ComposedChart } from 'recharts';
+import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
 export default function Billing() {
   const qc = useQueryClient();
@@ -117,10 +117,6 @@ export default function Billing() {
                       <stop offset="100%" stopColor="rgb(var(--c-accent))" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid {...chartGrid} vertical={false} />
-                  <XAxis dataKey="day" {...chartAxisProps} tickFormatter={(v: string) => v.slice(5)} />
-                  <YAxis yAxisId="vol" {...chartAxisProps} tickFormatter={compactNum} width={52} />
-                  <YAxis yAxisId="fee" orientation="right" {...chartAxisProps} tickFormatter={compactNum} width={44} />
                   <Tooltip content={<GlassTooltip money />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                   <Area yAxisId="vol" type="monotone" dataKey="volume" name="Swept volume" stroke="rgb(var(--c-accent))" strokeWidth={2.5} fill="url(#feeVol)" animationDuration={1000} />
                   <Bar yAxisId="fee" dataKey="fee" name="Fee" fill="rgb(var(--c-accent2))" fillOpacity={0.5} radius={[3, 3, 0, 0]} animationDuration={1200} />

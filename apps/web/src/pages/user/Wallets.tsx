@@ -1,12 +1,12 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Circle, X } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { FxQuote, Wallet, WalletTransaction } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
-import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } from '../../components/charts';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, Cell } from 'recharts';
+import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
 const TX_TONE = { send: 'red', receive: 'green', convert: 'blue', escrow_lock: 'gold', escrow_release: 'gold', sweep: 'green' } as const;
 const TX_LABEL = { send: 'Send', receive: 'Receive', convert: 'Convert', escrow_lock: 'Escrow lock', escrow_release: 'Escrow release', sweep: 'Sweep' } as const;
@@ -223,9 +223,6 @@ export default function Wallets() {
               <div style={{ height: 224 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={walletData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-                    <CartesianGrid {...chartGrid} vertical={false} />
-                    <XAxis dataKey="name" {...chartAxisProps} interval={0} tickFormatter={(v: string) => v.replace(/ \(.+\)$/, '')} />
-                    <YAxis {...chartAxisProps} tickFormatter={compactNum} width={44} />
                     <Tooltip content={<GlassTooltip money />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                     <Bar dataKey="available" name="Available" radius={[4, 4, 0, 0]} animationDuration={900}>
                       {walletData.map((_, i) => <Cell key={i} fill={BAR_COLORS[i % BAR_COLORS.length]} />)}
@@ -243,9 +240,6 @@ export default function Wallets() {
               <div style={{ height: 224 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={flowData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-                    <CartesianGrid {...chartGrid} vertical={false} />
-                    <XAxis dataKey="day" {...chartAxisProps} tickFormatter={(v: string) => v.slice(5)} />
-                    <YAxis {...chartAxisProps} tickFormatter={compactNum} width={44} />
                     <Tooltip content={<GlassTooltip money />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                     <Bar dataKey="inflow" name="Inflow" fill="rgb(var(--c-accent))" radius={[3, 3, 0, 0]} animationDuration={900} />
                     <Bar dataKey="outflow" name="Outflow" fill="rgb(var(--c-warn))" fillOpacity={0.8} radius={[3, 3, 0, 0]} animationDuration={1100} />

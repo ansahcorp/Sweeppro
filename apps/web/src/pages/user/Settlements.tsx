@@ -9,13 +9,13 @@
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Circle } from 'lucide-react';
-import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { DailySettlementReport, SettlementRangeReport, SettlementLineItem } from '@sweeppro/shared';
 import { api, getToken } from '../../api';
 import {
   Badge, EmptyState, FilterPills, LoadMoreFooter, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney, fmtMoneyShort,
 } from '../../components/ui';
-import { GlassChartCard, GlassTooltip, chartAxisProps, chartGrid, compactNum } from '../../components/charts';
+import { Bar, Line, ResponsiveContainer, Tooltip, Cell, ComposedChart, ReferenceLine } from 'recharts';
+import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
 type SourceFilter = 'all' | 'sweep' | 'wallet' | 'repo';
 
@@ -208,9 +208,6 @@ export default function Settlements() {
           ) : chartData.some((d) => d.sweep !== 0 || d.wallet !== 0 || d.repo !== 0 || d.fees !== 0) ? (
             <ResponsiveContainer width="100%" height={260}>
               <ComposedChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-                <CartesianGrid {...chartGrid} vertical={false} />
-                <XAxis dataKey="date" {...chartAxisProps} interval="preserveStartEnd" />
-                <YAxis {...chartAxisProps} tickFormatter={(v: number) => compactNum(v)} width={54} />
                 <Tooltip content={<GlassTooltip money />} cursor={{ stroke: 'rgb(var(--c-border))' }} />
                 {(Object.values(SOURCE_BAR) as { key: 'sweep' | 'wallet' | 'repo'; name: string; fill: string }[]).map((bar) => (
                   <Bar key={bar.key} dataKey={bar.key} name={bar.name} fill={bar.fill} stackId="s" radius={[2, 2, 0, 0]} isAnimationActive>

@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner, TablePager, Td, Th, fmtMoney, usePagedRows } from '../../components/ui';
-import { GlassChartCard, chartAxisProps } from '../../components/charts';
+import { Area, AreaChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { GlassChartCard } from '../../components/charts';
 
 interface InvestmentsQuote {
   symbol: string;
@@ -145,8 +145,6 @@ export default function Investments() {
                       <stop offset="100%" stopColor="rgb(var(--c-accent))" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <XAxis dataKey="date" {...chartAxisProps} tickFormatter={(v: string) => v.slice(5)} />
-                  <YAxis {...chartAxisProps} width={64} tickFormatter={(v: number) => fmtMoney(v)} />
                   <Tooltip
                     content={({ active, payload, label }) => {
                       if (!active || !payload?.length) return null;

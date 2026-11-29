@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Portfolio, SweepTransaction, User } from '@sweeppro/shared';
 import { utilizationPct } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
-import { GlassChartCard } from '../../components/charts';
 import Reveal from '../../components/Reveal';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { GlassChartCard } from '../../components/charts';
 
 // Performance reporting: actual vs target yield per portfolio (seeded 30-day window)
 function perfSeries(tx: SweepTransaction[], portfolios: Portfolio[]) {
@@ -63,9 +63,6 @@ export default function Allocations() {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={series}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--c-border))" />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" />
-                <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `${v}%`} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => `${v}%`} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="target" fill="rgb(var(--c-info))" radius={[4, 4, 0, 0]} name="Target APY" />

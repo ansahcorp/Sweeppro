@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ManagerDashboardSummary } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Hero, PageHeader, Spinner, StatCard, TablePager, fmtMoneyShort, usePagedRows } from '../../components/ui';
-import { GlassChartCard, TrendArea } from '../../components/charts';
 import Reveal from '../../components/Reveal';
+import { Bar, BarChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { GlassChartCard, TrendArea } from '../../components/charts';
 
 export default function ManagerDashboard() {
   const { data: d, isLoading } = useQuery({ queryKey: ['manager-dashboard'], queryFn: () => api.get<ManagerDashboardSummary>('/manager/dashboard') });
@@ -117,9 +117,6 @@ export default function ManagerDashboard() {
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={d.topPortfolios}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--c-border))" />
-                <XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="rgb(var(--c-muted))" />
-                <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `$${(v / 1e6).toFixed(0)}M`} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoneyShort(v)} />
                 <Bar dataKey="aum" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="AUM" />
               </BarChart>

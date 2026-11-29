@@ -1,12 +1,10 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts';
 import type { Cashflow13wReport } from '@sweeppro/shared';
 import { api } from '../api';
 import { fmtMoney } from '../components/ui';
-import { GlassChartCard, GlassTooltip, chartAxisProps, chartGrid, compactNum } from './charts';
+import { Bar, Line, ResponsiveContainer, Tooltip, ComposedChart } from 'recharts';
+import { GlassChartCard, GlassTooltip } from './charts';
 
 /**
  * 13-week cash-flow — renders GET /api/reports/cashflow-13w weekly buckets:
@@ -76,9 +74,6 @@ export function Cashflow13wChart({ className = '' }: { className?: string }) {
       <div style={{ height: 260 }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-            <CartesianGrid {...chartGrid} vertical={false} />
-            <XAxis dataKey="week" {...chartAxisProps} interval={0} angle={-35} textAnchor="end" height={44} />
-            <YAxis {...chartAxisProps} tickFormatter={compactNum} width={54} />
             <Tooltip
               content={<GlassTooltip money />}
               labelFormatter={(_, payload) => {

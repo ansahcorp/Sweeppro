@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AuditEvent } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
-import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps } from '../../components/charts';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
 const CATEGORIES = [
   ['all', 'All Events'],
@@ -107,9 +107,6 @@ export default function AuditTrail() {
             <div style={{ height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={activity} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-                  <CartesianGrid {...chartGrid} vertical={false} />
-                  <XAxis dataKey="cat" {...chartAxisProps} tickFormatter={(v: string) => v[0].toUpperCase() + v.slice(1)} />
-                  <YAxis {...chartAxisProps} allowDecimals={false} width={32} />
                   <Tooltip content={<GlassTooltip />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Bar dataKey="success" name="Success" stackId="s" fill="rgb(var(--c-accent))" radius={[0, 0, 0, 0]} animationDuration={900} />

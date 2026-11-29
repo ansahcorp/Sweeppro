@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { CashPositionSnapshot } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, EmptyState, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
-import { GlassChartCard, GlassTooltip, chartAxisProps, chartGrid, compactNum } from '../../components/charts';
+import { Area, AreaChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
 export default function CashPosition() {
   const { data: snap, isLoading, error } = useQuery({
@@ -114,9 +114,6 @@ export default function CashPosition() {
                       <stop offset="100%" stopColor="rgb(var(--c-accent))" stopOpacity={0.05} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid {...chartGrid} vertical={false} />
-                  <XAxis dataKey="day" {...chartAxisProps} />
-                  <YAxis {...chartAxisProps} tickFormatter={compactNum} width={48} />
                   <Tooltip content={<GlassTooltip money />} />
                   <Area dataKey="upper" name="Upper bound" stroke="none" fill="url(#cpBand)" animationDuration={900} />
                   <Area dataKey="lower" name="Lower bound" stroke="none" fill="rgb(var(--c-surface))" fillOpacity={0.9} animationDuration={900} />

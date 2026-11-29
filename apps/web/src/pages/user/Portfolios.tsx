@@ -1,11 +1,11 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
 import type { Portfolio } from '@sweeppro/shared';
 import { utilizationPct } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner, fmtMoney } from '../../components/ui';
-import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps } from '../../components/charts';
+import { ResponsiveContainer, Tooltip, Cell, ScatterChart, Scatter, ReferenceLine, ZAxis } from 'recharts';
+import { GlassChartCard } from '../../components/charts';
 
 const TYPE_LABEL = { money_market: 'Money Market', bonds: 'Bonds', short_term: 'Short-Term Instruments', treasury: 'Overnight Treasury' } as const;
 const RISK_TONE = { low: 'green', medium: 'gold', high: 'red' } as const;
@@ -51,9 +51,6 @@ export default function UserPortfolios() {
             <div style={{ height: 240 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 12, right: 16, bottom: 4, left: 8 }}>
-                  <CartesianGrid {...chartGrid} />
-                  <XAxis type="number" dataKey="risk" name="Risk score" domain={[0, 10]} {...chartAxisProps} ticks={[0, 2, 4, 6, 8, 10]} />
-                  <YAxis type="number" dataKey="apy" name="Target APY" {...chartAxisProps} width={48} tickFormatter={(v: number) => `${v}%`} />
                   <ZAxis type="number" dataKey="z" range={[60, 620]} name="Open capacity" />
                   <ReferenceLine x={5} stroke="rgb(var(--c-border))" strokeDasharray="4 4" />
                   <Tooltip

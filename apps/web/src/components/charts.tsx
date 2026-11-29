@@ -1,22 +1,8 @@
 import { ReactNode, useMemo, useState } from 'react';
-import {
-  Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Sankey, Tooltip,
-} from 'recharts';
+import { Area, AreaChart, Line, LineChart, ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 import { fmtMoney } from './ui';
 
-/* ---------- Shared chart theme (reference-site aesthetic: minimal grid, glass tooltip) ---------- */
-
-export const chartGrid = { stroke: 'rgb(var(--c-border))', strokeDasharray: '3 6', strokeOpacity: 0.6 };
-
-/** Compact number formatter for chart axes (1.2k, 3.4M). */
-export const compactNum = (v: number): string =>
-  Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
-export const chartAxisProps = {
-  stroke: 'rgb(var(--c-muted))',
-  fontSize: 11,
-  tickLine: false,
-  axisLine: false,
-} as const;
+/* ---------- Shared chart theme: flat, axis-free, mock-style ---------- */
 
 export function GlassTooltip({ active, payload, label, money }: {
   active?: boolean;
@@ -26,7 +12,7 @@ export function GlassTooltip({ active, payload, label, money }: {
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="glass-panel px-3 py-2 text-xs shadow-card">
+    <div className="rounded-[5px] border border-border bg-surface px-3 py-2 text-xs shadow-sm">
       {label != null && <div className="mb-1 font-bold">{label}</div>}
       {payload.map((p, i) => (
         <div key={i} className="flex items-center gap-2">
@@ -50,12 +36,11 @@ export function GlassChartCard({ title, subtitle, badge, children, className = '
   className?: string;
 }) {
   return (
-    <div className={`glass-panel relative overflow-hidden p-5 transition hover:border-accent/30 ${className}`}>
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
+    <div className={`rounded-[10px] border border-border bg-surface p-5 ${className}`}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h3 className="font-heading font-bold">{title}</h3>
-          {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+          <h3 className="text-[13px] font-bold text-text">{title}</h3>
+          {subtitle && <p className="mt-0.5 text-[11.5px] text-muted">{subtitle}</p>}
         </div>
         {badge}
       </div>
@@ -71,7 +56,7 @@ export function Sparkline({ data, dataKey = 'v', positive = true, height = 36 }:
   positive?: boolean;
   height?: number;
 }) {
-  const color = positive ? 'rgb(var(--c-accent))' : 'rgb(239 68 68)';
+  const color = positive ? 'rgb(var(--c-accent))' : 'rgb(var(--c-bad))';
   const id = useMemo(() => `spark-${Math.random().toString(36).slice(2, 8)}`, []);
   return (
     <div style={{ height }}>
@@ -111,7 +96,6 @@ export function TrendArea({ data, dataKey, xKey, height = 260, money = true, col
               <stop offset="100%" stopColor={color} stopOpacity={0.02} />
             </linearGradient>
           </defs>
-          <CartesianGrid {...chartGrid} vertical={false} />
           <Tooltip content={<GlassTooltip money={money} />} cursor={{ stroke: 'rgb(var(--c-border))' }} />
           <Area type="monotone" dataKey={dataKey} stroke={color} strokeWidth={2.5} fill={`url(#${id})`}
             animationDuration={1100} isAnimationActive />
@@ -162,7 +146,7 @@ export function GoalBar({ value, label, hint }: { value: number; label: string; 
         <span className="text-muted">{hint}</span>
       </div>
       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-border">
-        <div className="h-full rounded-full bg-gradient-to-r from-accent2 to-accent"
+        <div className="h-full rounded-full bg-accent"
           style={{ width: `${clamped * 100}%`, transition: 'width 1.1s cubic-bezier(0.22, 1, 0.36, 1)' }} />
       </div>
     </div>
@@ -261,9 +245,9 @@ export function FundFlowSankey({ links, height = 320 }: { links: FlowLink[]; hei
                     strokeOpacity={isActive ? 0.55 : dim ? 0.05 : 0.22}
                     style={{ transition: 'stroke-opacity 300ms' }}
                   />
-                  {/* animated flow particles marching along the ribbon */}
-                  <path d={d} fill="none" stroke="rgb(var(--c-neon))" strokeWidth={1.5}
-                    strokeLinecap="round" strokeDasharray="1 14" strokeOpacity={dim ? 0.15 : 0.9}
+                  {/* flow direction ticks along the ribbon */}
+                  <path d={d} fill="none" stroke="rgb(var(--c-accent))" strokeWidth={1}
+                    strokeLinecap="round" strokeDasharray="1 16" strokeOpacity={dim ? 0.1 : 0.5}
                     className="flow-line" style={{ transition: 'stroke-opacity 300ms' }} />
                   <path d={d} fill="none" stroke="transparent" strokeWidth={Math.max(12, width + 10)}
                     style={{ cursor: 'pointer' }}

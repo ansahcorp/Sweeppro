@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Check, RefreshCw, X } from 'lucide-react';
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { HealthData, ReportDeliveryAccountOverview, SmtpMailHealth, SystemStatusReport, SystemSubsystemStatus } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner, StatCard, TablePager, fmtDate, usePagedRows } from '../../components/ui';
-import { GlassChartCard, TrendArea } from '../../components/charts';
 import Reveal from '../../components/Reveal';
+import { Line, LineChart, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { GlassChartCard, TrendArea } from '../../components/charts';
 
 const MODE_TONE: Record<SystemSubsystemStatus['mode'], 'green' | 'gold' | 'gray'> = {
   live: 'green', baseline: 'gold', unconfigured: 'gray',
@@ -415,9 +415,6 @@ export default function Health() {
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.performance}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--c-border))" />
-                <XAxis dataKey="time" tick={{ fontSize: 10 }} stroke="rgb(var(--c-muted))" />
-                <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" />
                 <Tooltip contentStyle={tooltipStyle} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Line type="monotone" dataKey="cpu" stroke="rgb(var(--c-info))" strokeWidth={2} dot={false} name="CPU %" />

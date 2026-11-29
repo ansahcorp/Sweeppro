@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ReconciliationException, ReconciliationExceptionStatus } from '@sweeppro/shared';
 import { api } from '../../api';
 import { reconciliationLifecycle } from '@sweeppro/shared';
@@ -8,7 +7,8 @@ import { StateBadge } from '../../components/StateBadge';
 import {
   Badge, EmptyState, FilterPills, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoneyShort, usePagedRows,
 } from '../../components/ui';
-import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } from '../../components/charts';
+import { Bar, Line, ResponsiveContainer, Tooltip, ComposedChart } from 'recharts';
+import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
 /** Follow-up statuses the shared lifecycle permits — the same table the API
  *  enforces, so a dead button can never appear (or a legal one go missing). */
@@ -119,10 +119,6 @@ export default function Reconciliation() {
                       <stop offset="100%" stopColor="rgb(var(--c-accent))" stopOpacity={0.35} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid {...chartGrid} vertical={false} />
-                  <XAxis dataKey="day" {...chartAxisProps} tickFormatter={(v: string) => v.slice(5)} />
-                  <YAxis yAxisId="count" {...chartAxisProps} allowDecimals={false} width={32} />
-                  <YAxis yAxisId="var" orientation="right" {...chartAxisProps} tickFormatter={compactNum} width={52} />
                   <Tooltip content={<GlassTooltip />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                   <Bar yAxisId="count" dataKey="count" name="Exceptions" fill="url(#reconCount)" radius={[4, 4, 0, 0]} animationDuration={900} />
                   <Line yAxisId="var" type="monotone" dataKey="absVarianceSum" name="abs variance (mixed)" stroke="rgb(var(--c-warn))" strokeWidth={2} dot={false} animationDuration={1100} />

@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Circle } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AdminDashboardSummary } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Hero, PageHeader, Spinner, StatCard, fmtMoney } from '../../components/ui';
-import { GlassChartCard, TrendArea } from '../../components/charts';
 import Reveal from '../../components/Reveal';
+import { Bar, BarChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { GlassChartCard, TrendArea } from '../../components/charts';
 
 export default function AdminDashboard() {
   const { data: d, isLoading } = useQuery({ queryKey: ['admin-dashboard'], queryFn: () => api.get<AdminDashboardSummary>('/admin/dashboard') });
@@ -73,9 +73,6 @@ export default function AdminDashboard() {
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={d.txVolume}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--c-border))" />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: string) => v.slice(5)} />
-                <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `$${(v / 1e6).toFixed(0)}M`} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoney(v)} />
                 <Bar dataKey="volume" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="Swept volume" />
               </BarChart>

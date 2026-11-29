@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { MarketRate, Portfolio, PortfolioRate, RateTier } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, Modal, PageHeader, Spinner, TablePager, fmtMoney, usePagedRows } from '../../components/ui';
-import { GlassChartCard } from '../../components/charts';
 import Reveal from '../../components/Reveal';
+import { Bar, BarChart, Line, LineChart, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { GlassChartCard } from '../../components/charts';
 
 export default function Rates() {
   const qc = useQueryClient();
@@ -79,9 +79,6 @@ export default function Rates() {
                 <div className="mt-4 h-28">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={r.history}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--c-border))" />
-                      <XAxis dataKey="date" hide />
-                      <YAxis domain={['auto', 'auto']} hide />
                       <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => `${v}%`} />
                       <Line type="monotone" dataKey="apy" stroke="rgb(var(--c-warn))" strokeWidth={2} dot={false} />
                     </LineChart>
@@ -102,9 +99,6 @@ export default function Rates() {
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={market.map(m => ({ ...m, market: m.marketApy, ours: m.ourApy }))}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--c-border))" />
-                  <XAxis dataKey="category" tick={{ fontSize: 10 }} stroke="rgb(var(--c-muted))" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `${v}%`} />
                   <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => `${v}%`} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Bar dataKey="market" fill="rgb(var(--c-info))" radius={[4, 4, 0, 0]} name="Market benchmark" />
