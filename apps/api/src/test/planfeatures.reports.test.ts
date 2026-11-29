@@ -123,8 +123,14 @@ describe('scenario model sanity', () => {
     expect(res.body.cappedBy).toBe('excess');
     expect(res.body.deployableUsd).toBeLessThanOrEqual(res.body.totalBalanceUsd);
     expect(res.body.utilizationPct).toBe(100); // daily sweeps × 1-day duration → continuous
-    // NGN balances must be excluded, not FX-inflated.
-    expect(res.body.totalBalanceUsd).toBeLessThan(2_000_000);
+    // NGN balances must be excluded, not FX-inflated. The dev DB is shared
+    // and balances drift, so assert against the live USD-account sum rather
+    // than a hardcoded fixture figure.
+    const accts = await request(app).get('/api/accounts').set(auth(userToken));
+    const usdSum = ((accts.body as { data: { balance: number; currency: string }[] }).data ?? [])
+      .filter(a => (a.currency || 'USD') === 'USD')
+      .reduce((s, a) => s + a.balance, 0);
+    expect(res.body.totalBalanceUsd).toBe(Math.round(usdSum));
     const ngn = res.body.nonUsdExcluded.find((n: { currency: string }) => n.currency === 'NGN');
     expect(ngn).toBeTruthy();
     expect(ngn.usdEquivalent).toBeLessThan(100_000); // 96.4M NGN ≈ $63k, not $96M
