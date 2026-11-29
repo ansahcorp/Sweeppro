@@ -91,13 +91,37 @@ export const AddBankAccountSchema = z.object({
 
 export const PatchBankAccountSchema = AddBankAccountSchema.partial();
 
+/**
+ * POST /api/accounts/link accepts TWO payload shapes:
+ *  • manual add — the AddBankAccountSchema fields (name/bank/accountType/…)
+ *  • provider link — the LinkedAccountDraft shape returned by the Plaid /
+ *    Salt Edge / Mono exchange endpoints (provider + institution/account/mask
+ *    + optional server-side credential fields persisted to KV, never echoed).
+ */
+export const LinkBankAccountSchema = z.union([
+  AddBankAccountSchema,
+  z.object({
+    provider: z.string().min(1).max(20),
+    institutionName: z.string().max(120).optional(),
+    accountName: z.string().max(80).optional(),
+    mask: z.string().max(10).optional(),
+    currency: z.string().max(10).optional(),
+    balance: z.number().finite().optional(),
+    mode: z.enum(['live', 'simulated']).optional(),
+    accessToken: z.string().max(4000).optional(),
+    externalAccountId: z.string().max(120).optional(),
+    customerId: z.string().max(120).optional(),
+    connectionId: z.string().max(120).optional(),
+  }),
+]);
+
 // ── Sweep rule schemas ────────────────────────────────────────────────────────
 
 export const SweepRuleSchema = z.object({
   name: zName,
   accountId: zId,
   portfolioId: zId,
-  threshold: zAmount,
+  threshold: zAmount.optional(),
   schedule: z.enum(['daily', 'weekly', 'biweekly', 'monthly']).default('daily'),
   timeOfDay: z.string().regex(/^\d{2}:\d{2}$/).default('18:00'),
   active: z.boolean().default(true),
@@ -110,9 +134,37 @@ export const SweepRuleSchema = z.object({
     portfolioId: zId,
     percent: z.number().min(0).max(100),
   })).optional(),
+  triggerType: z.enum(['threshold', 'time', 'hybrid', 'target']).optional(),
+  // Target-band rules: real balance band, validated in pairs below.
+  targetBalance: z.number().positive().optional(),
+  maxBalance: z.number().positive().optional(),
 });
 
+/** Threshold is only meaningful for the classic (non-target-band) modes. */
+export function sweepRuleTypeError(input: { triggerType?: unknown; threshold?: unknown }): string | null {
+  if (input.triggerType === 'target') return null;
+  const t = input.threshold;
+  if (typeof t === 'number' && Number.isFinite(t) && t >= 0) return null;
+  return 'threshold (number ≥ 0) required for this rule type';
+}
+
 export const PatchSweepRuleSchema = SweepRuleSchema.partial();
+
+/**
+ * Cross-field checks for target-band rules, reusable by the create + patch
+ * routes against the EFFECTIVE row (existing values merged with a patch).
+ */
+export function sweepRuleBandError(input: {
+  triggerType?: unknown; targetBalance?: unknown; maxBalance?: unknown;
+}): string | null {
+  if (input.triggerType !== 'target') return null;
+  const target = input.targetBalance;
+  const max = input.maxBalance;
+  if (typeof target !== 'number' || !(target > 0)) return 'targetBalance (positive number) required for target-band rules';
+  if (typeof max !== 'number' || !(max > 0)) return 'maxBalance (positive number) required for target-band rules';
+  if (max <= target) return 'maxBalance must be greater than targetBalance';
+  return null;
+}
 
 // ── Repo provider order schema ────────────────────────────────────────────────
 
@@ -208,9 +260,35 @@ export const PaginationSchema = z.object({
 
 // ── API key schema ────────────────────────────────────────────────────────────
 
+// Canonical scope registry — the single source of truth for every scope an
+// API key or OAuth client may hold (Stripe-style restricted keys). Route
+// guards (requireApiScope) must only ever check scopes listed here.
+export const API_SCOPES: { scope: string; label: string; writes: boolean }[] = [
+  { scope: 'read:accounts',        label: 'View bank accounts and balances',      writes: false },
+  { scope: 'read:transactions',    label: 'View wallet transactions',              writes: false },
+  { scope: 'read:sweeps',          label: 'View sweep rules and history',          writes: false },
+  { scope: 'write:sweeps',         label: 'Create and update sweep rules',         writes: true  },
+  { scope: 'read:portfolios',      label: 'View portfolio data and analytics',     writes: false },
+  { scope: 'read:reports',         label: 'Download generated reports',            writes: false },
+  { scope: 'read:repo',            label: 'View repo portfolios and positions',    writes: false },
+  { scope: 'read:repo.ledger',     label: 'Export the hash-chained repo ledger',   writes: false },
+  { scope: 'execute:repo.orders',  label: 'Place, cancel and roll repo orders',    writes: true  },
+  { scope: 'write:webhooks',       label: 'Register and manage webhook endpoints', writes: true  },
+];
+
+export const VALID_API_SCOPES = new Set(API_SCOPES.map(s => s.scope));
+
 export const ApiKeyCreateSchema = z.object({
   name: zName,
-  scopes: z.array(z.string()).min(1),
+  // Optional: omitted scopes default to ['read:accounts'] at the route.
+  scopes: z.array(z.string()).min(1)
+    .refine(scopes => scopes.every(s => VALID_API_SCOPES.has(s)), {
+      message: `Unknown scope - valid: ${[...VALID_API_SCOPES].join(', ')}`,
+    })
+    .optional(),
+  // 'test' mints an sk_test_ key (sandbox rate limit, money movement blocked);
+  // omitted mode defaults to 'live' for backward compatibility.
+  mode: z.enum(['live', 'test']).optional(),
   expiresInDays: z.number().int().positive().max(3650).optional(),
 });
 
@@ -324,7 +402,54 @@ export const PrescreenSchema = z.object({
 
 export const BankVerificationSchema = z.object({
   accountHolder: z.string().min(1).max(120).trim(),
+  bankAccountId: z.string().max(64).optional(),
+  bank: z.object({
+    institutionName: z.string().min(1).max(120).trim(),
+    accountName: z.string().min(1).max(120).trim(),
+    mask: z.string().max(20).optional(),
+    currency: z.string().max(10).optional(),
+  }).optional(),
+  depositAmounts: z.array(z.number().int().min(1).max(1_000_000)).max(4).optional(),
 });
+
+export const OnboardingDraftSchema = z.object({
+  entityType: z.enum(['individual', 'corporate', 'trust']).optional(),
+  country: z.string().max(100).trim().optional(),
+  draftStep: z.number().int().min(0).max(6).optional(),
+  personal: z.object({
+    fullLegalName: z.string().max(200).optional(),
+    dateOfBirth: z.string().max(20).optional(),
+    nationality: z.string().max(100).optional(),
+    residentialAddress: z.string().max(500).optional(),
+    taxId: z.string().max(100).optional(),
+    idType: z.enum(['passport', 'drivers_license', 'national_id']).optional(),
+    idNumber: z.string().max(100).optional(),
+    sourceOfFunds: z.string().max(500).optional(),
+    isPep: z.boolean().optional(),
+    pepDetails: z.string().max(500).optional(),
+  }).partial().optional(),
+  corporate: z.object({
+    legalName: z.string().max(200).optional(),
+    registrationNumber: z.string().max(100).optional(),
+    incorporationJurisdiction: z.string().max(100).optional(),
+    registeredAddress: z.string().max(500).optional(),
+    operatingAddress: z.string().max(500).optional(),
+    industry: z.string().max(200).optional(),
+    foundedYear: z.number().int().min(1800).max(2100).optional(),
+    expectedMonthlyVolume: z.number().min(0).optional(),
+    sourceOfFunds: z.string().max(500).optional(),
+    corporateStructure: z.string().max(500).optional(),
+    beneficialOwners: z.array(z.object({
+      name: z.string().max(200),
+      ownershipPct: z.number().min(0).max(100),
+      nationality: z.string().max(100),
+      address: z.string().max(500),
+      isPep: z.boolean(),
+    })).max(25).optional(),
+    authorizedSignatories: z.string().max(500).optional(),
+    boardResolutionConfirmed: z.boolean().optional(),
+  }).partial().optional(),
+}).refine(b => Object.values(b).some(v => v !== undefined), { message: 'Empty draft' });
 
 // ── Integration token schemas ─────────────────────────────────────────────────
 
@@ -339,6 +464,28 @@ export const SaltEdgeSessionSchema = z.object({
 
 export const MonoTokenSchema = z.object({
   code: z.string().min(1).max(512),
+});
+
+// ── BNY Mellon (cash & custody provider) schemas ─────────────────────────────
+
+export const BnyValidateAccountSchema = z.object({
+  accountNumber: z.string().regex(/^[0-9 ]{10,17}$/, '10–17 digits (spaces allowed)'),
+});
+
+export const BnyFundsTransferSchema = z.object({
+  amount: z.number().positive().max(100_000_000),
+  currency: z.string().length(3).toUpperCase(),
+  debitAccountId: z.string().min(1).max(64),
+  creditAccountNumber: z.string().min(4).max(34),
+  memo: z.string().max(140).optional(),
+  /** Client-supplied idempotency mirror of the api layer's own key (audit joins). */
+  idempotencyKey: z.string().min(8).max(64).optional(),
+});
+
+export const BnyFxQuoteSchema = z.object({
+  base: z.string().length(3).toUpperCase(),
+  counter: z.string().length(3).toUpperCase(),
+  amount: z.number().positive().max(100_000_000),
 });
 
 export const OAuthCallbackSchema = z.object({
@@ -403,7 +550,40 @@ export const TestSmsSchema = z.object({
   to: z.string().min(7).max(24).regex(/^[+\d\s\-()\\.]+$/),
 });
 
-// ── Support ticket schema ─────────────────────────────────────────────────────
+// ── Savings goals (P1) ───────────────────────────────────────────────────────
+
+export const GoalCreateSchema = z.object({
+  name: zName,
+  currency: zCurrency,
+  targetAmount: zAmount.max(1_000_000_000),
+  targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  accountId: z.string().max(64).optional(),
+  monthlyPlanned: z.number().min(0).finite().max(1_000_000_000).optional(),
+  note: z.string().max(500).trim().optional(),
+});
+
+export const GoalPatchSchema = z.object({
+  name: zName.optional(),
+  targetAmount: zAmount.max(1_000_000_000).optional(),
+  targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  accountId: z.string().max(64).optional(),
+  monthlyPlanned: z.number().min(0).finite().max(1_000_000_000).optional(),
+  note: z.string().max(500).trim().optional(),
+  archived: z.boolean().optional(),
+});
+
+// ── Web push subscription (P1) ──────────────────────────────
+
+export const PushSubscriptionSchema = z.object({
+  endpoint: z.string().min(20).max(500),
+  keys: z.object({
+    p256dh: z.string().min(10).max(200),
+    auth: z.string().min(6).max(200),
+  }).optional(),
+  userAgent: z.string().max(200).optional(),
+});
+
+// ── Support ticket schema ──────────────────────────────────────────────────────
 
 export const SupportMessageSchema = z.object({
   topic: z.enum(['Sweep issue', 'Bank connection', 'Billing', 'Other']),

@@ -24,7 +24,7 @@ export interface WebhookRegistration {
   createdAt?: string;
 }
 
-export type WebhookDeliveryStatus = 'sending' | 'delivered' | 'failed';
+type WebhookDeliveryStatus = 'sending' | 'delivered' | 'failed';
 
 export interface WebhookDelivery {
   id: string;                  // delivery id — unique per attempt chain

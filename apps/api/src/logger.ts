@@ -31,5 +31,3 @@ export const logger = pino({
     censor: '[REDACTED]',
   },
 });
-
-export type Logger = typeof logger;

@@ -14,21 +14,59 @@ import { logger } from './logger.js';
 
 // ── Email ─────────────────────────────────────────────────────────────────────
 
+/** Named SMTP provider presets. The provider is ONE env var; credentials are
+ *  NEVER in presets or code — they come from the secret store via SMTP_USER /
+ *  SMTP_PASS. Explicit SMTP_HOST / SMTP_PORT / SMTP_SECURE envs override the
+ *  preset for bring-your-own relays. */
+const SMTP_PRESETS: Record<string, { host: string; port: number; secure: boolean }> = {
+  // Production transactional relay for this deployment (STARTTLS on 2525).
+  maildog: { host: 'mail.maildog.io', port: 2525, secure: false },
+};
+
+export function smtpProviderName(): string {
+  return (process.env.SMTP_PROVIDER ?? 'maildog').toLowerCase();
+}
+
+/** Effective SMTP endpoint: explicit env overrides, else the named preset. */
+export function smtpEndpoint(): { provider: string; host: string; port: number; secure: boolean } | null {
+  const name = smtpProviderName();
+  const preset = SMTP_PRESETS[name];
+  const host = process.env.SMTP_HOST ?? preset?.host;
+  if (!host) return null;
+  return {
+    provider: name,
+    host,
+    port: parseInt(process.env.SMTP_PORT ?? String(preset?.port ?? '587'), 10),
+    secure: process.env.SMTP_SECURE == null
+      ? (preset?.secure ?? false)
+      : process.env.SMTP_SECURE === 'true',
+  };
+}
+
 let _mailer: Transporter | null = null;
 let _verified = false;
+// Result of the most recent SMTP handshake — surfaced to the admin Health
+// panel via smtpHealth() so operators can see endpoint, credential state and
+// the boot verify result without touching the secret env.
+let lastVerify: { ok: boolean; at: string; error?: string } | null = null;
 
 function getMailer(): Transporter | null {
   if (_mailer) return _mailer;
-  const host = process.env.SMTP_HOST;
-  if (!host) return null;
+  const endpoint = smtpEndpoint();
+  const user = process.env.SMTP_USER ?? '';
+  const pass = process.env.SMTP_PASS ?? '';
+  if (!endpoint) return null;
+  if (!user || !pass) {
+    // Credentials must come from the secret store. A live host without them
+    // degrades to the dev outbox (never a crash, never a failed-auth churn).
+    logger.warn(`[email] SMTP ${endpoint.host} configured without SMTP_USER/SMTP_PASS credentials — falling back to dev outbox. Store credentials in the secret env.`);
+    return null;
+  }
   _mailer = createTransport({
-    host,
-    port: parseInt(process.env.SMTP_PORT ?? '587'),
-    secure: process.env.SMTP_SECURE === 'true',
-    auth: {
-      user: process.env.SMTP_USER ?? 'apikey',
-      pass: process.env.SMTP_PASS ?? '',
-    },
+    host: endpoint.host,
+    port: endpoint.port,
+    secure: endpoint.secure,
+    auth: { user, pass },
     // Sensible bounds so a hung SMTP server can't stall request handlers.
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
@@ -40,21 +78,64 @@ function getMailer(): Transporter | null {
   return _mailer;
 }
 
+/** Test-only hygiene: drop the cached transport so a suite can re-resolve
+ *  SMTP env changes (mirrors vitest per-file isolation needs). */
+export function resetMailerForTests(): void {
+  _mailer = null;
+  _verified = false;
+}
+
 /** Verify the SMTP handshake once per process; warn (never throw) on failure. */
 export async function verifyMailer(): Promise<boolean> {
   const mailer = getMailer();
   if (!mailer) return false;
+  const endpoint = smtpEndpoint();
   if (_verified) return true;
   try {
     await mailer.verify();
     _verified = true;
-    logger.info(`[email] SMTP ready via ${process.env.SMTP_HOST}`);
+    lastVerify = { ok: true, at: new Date().toISOString() };
+    logger.info(`[email] SMTP ready — provider ${endpoint?.provider} via ${endpoint?.host}:${endpoint?.port}${endpoint?.secure ? ' (implicit TLS)' : ' (STARTTLS)'}`);
     return true;
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
+    lastVerify = { ok: false, at: new Date().toISOString(), error: msg.slice(0, 300) };
     logger.warn(`[email] SMTP verify failed (${msg}) — will retry on first send`);
     return false;
   }
+}
+
+/** Admin Health feed: effective SMTP provider/endpoint, credential presence
+ *  (boolean only — values NEVER leave the process), transport readiness and
+ *  the last verify handshake result. */
+export interface SmtpHealthInfo {
+  provider: string;
+  host: string;
+  port: number;
+  secure: boolean;              // implicit TLS when true, STARTTLS when false
+  configured: boolean;          // endpoint resolvable from env/preset
+  credsPresent: boolean;        // SMTP_USER + SMTP_PASS present (boolean only)
+  transportReady: boolean;      // live nodemailer transport resolved
+  lastVerifyAt?: string;        // absent until the first verify handshake ran
+  lastVerifyOk?: boolean;
+  lastVerifyError?: string;
+}
+
+export function smtpHealth(): SmtpHealthInfo {
+  const endpoint = smtpEndpoint();
+  const credsPresent = !!(process.env.SMTP_USER ?? '') && !!(process.env.SMTP_PASS ?? '');
+  return {
+    provider: smtpProviderName(),
+    host: endpoint?.host ?? '',
+    port: endpoint?.port ?? 0,
+    secure: endpoint?.secure ?? false,
+    configured: !!endpoint,
+    credsPresent,
+    transportReady: _mailer !== null,
+    ...(lastVerify?.at ? { lastVerifyAt: lastVerify.at } : {}),
+    ...(lastVerify ? { lastVerifyOk: lastVerify.ok } : {}),
+    ...(lastVerify?.error ? { lastVerifyError: lastVerify.error } : {}),
+  };
 }
 
 export interface EmailOptions {
@@ -62,13 +143,15 @@ export interface EmailOptions {
   subject: string;
   text: string;
   html?: string;
+  /** Nodemailer-style attachments — used for branded PDF report delivery. */
+  attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
 
 const FROM_ADDRESS = process.env.EMAIL_FROM ?? 'notifications@sweep.pro';
 const FROM_NAME = process.env.EMAIL_FROM_NAME ?? 'SweepPro';
 
 /** In-memory capture of every email this process — used by tests and the dev console. */
-export const emailOutbox: { to: string; subject: string; text: string; status: 'logged' | 'sent' | 'failed'; error?: string; at: Date }[] = [];
+export const emailOutbox: { to: string; subject: string; text: string; status: 'logged' | 'sent' | 'failed'; error?: string; attachmentCount?: number; at: Date }[] = [];
 
 /** Transient SMTP failures worth retrying (network/4xx-class). */
 function isRetryable(e: unknown): boolean {
@@ -127,8 +210,8 @@ export async function sendEmail(opts: EmailOptions): Promise<{ ok: boolean; erro
   const mailer = getMailer();
   if (!mailer) {
     // Dev fallback: log instead of send so the app works with zero config.
-    emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'logged', at: new Date() });
-    logger.info(`[email:dev] To: ${opts.to} | Subject: ${opts.subject}`);
+    emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'logged', attachmentCount: opts.attachments?.length ?? 0, at: new Date() });
+    logger.info(`[email:dev] To: ${opts.to} | Subject: ${opts.subject}${opts.attachments ? ` | +${opts.attachments.length} attachment(s)` : ''}`);
     return { ok: true, status: 'logged' };
   }
   const html = opts.html ?? wrapHtml(opts.subject.replace(/^SweepPro — /, ''), textToHtml(opts.text));
@@ -139,12 +222,13 @@ export async function sendEmail(opts: EmailOptions): Promise<{ ok: boolean; erro
       subject: opts.subject,
       text: opts.text,
       html,
+      ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
     }));
-    emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'sent', at: new Date() });
+    emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'sent', attachmentCount: opts.attachments?.length ?? 0, at: new Date() });
     return { ok: true, status: 'sent' };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'failed', error: msg, at: new Date() });
+    emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'failed', error: msg, attachmentCount: opts.attachments?.length ?? 0, at: new Date() });
     logger.error({ err: msg }, '[email] send failed after retries');
     return { ok: false, error: msg, status: 'failed' };
   }
@@ -233,7 +317,7 @@ export async function testEmailConfig(to: string): Promise<{ ok: boolean; messag
   return {
     ok: result.ok,
     message: result.ok
-      ? `Test email ${result.status === 'sent' ? 'delivered' : 'logged (dev mode)'} to ${to} via ${process.env.SMTP_HOST ?? 'console (SMTP_HOST not set)'}`
+      ? `Test email ${result.status === 'sent' ? 'delivered' : 'logged (dev mode)'} to ${to} via ${smtpEndpoint()?.provider ?? 'console'} (${smtpEndpoint()?.host ?? 'SMTP not configured'})`
       : `Delivery failed: ${result.error}`,
   };
 }

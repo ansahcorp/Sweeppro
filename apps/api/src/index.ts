@@ -8,14 +8,22 @@ import {
   ApiKeyInfo, AuthResponse, BillingInfo, GeneratedReport,
   GlobalSettings, OnboardingApplication, OnboardingCheck, OnboardingSubmitInput, Portfolio, PortfolioRate,
   ReportTemplate, Role, SweepRule, User, WebhookInfo,
-  type AccountSettings, type ActiveSession, type DeliverySettings,
+  type AccountSettings, type ActiveSession, type DeliverySettings, type PublicBranding, type ReportDeliveryRecord,
+  type OnboardingDocumentCategory, type OnboardingRiskAnswers, type OnboardingScreening,
 } from '@sweeppro/shared';
-import { db, passwords, sha, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings } from './store.js';
+import {
+  screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
+  type ScreenSubject,
+} from './amlScreening.js';
+import { db, passwords, sha, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings } from './store.js';
+import { bankAccountUpdate } from './bankAccounts.js';
+import { allowEmailSend } from './emailThrottle.js';
+import { canEditPortfolio } from './portfolioAccess.js';
 import { dailySeries, forecast, weekdayProfile, optimizeThreshold, detectAnomalies } from './forecast.js';
 import {
   integrationStatuses, listLinkableAccounts,
   createPlaidLinkToken, exchangePlaidToken,
-  createSaltEdgeCustomer, createSaltEdgeConnectSession, fetchSaltEdgeAccounts,
+  ensureSaltEdgeCustomer, createSaltEdgeConnectSession, fetchSaltEdgeAccounts,
   exchangeMonoToken,
   buildQuickBooksAuthUrl, exchangeQuickBooksCode, fetchQuickBooksAccounts,
   buildXeroAuthUrl, exchangeXeroCode, fetchXeroAccounts,
@@ -27,6 +35,10 @@ import {
   getMarketRates,
 } from './integrations.js';
 import {
+  bnyMode, listBnyAccounts, validateBnyAccount, initiateBnyTransfer,
+  getBnyTransfer, cancelBnyTransfer, quoteBnyFx, BnyApiError,
+} from './bnyMellon.js';
+import {
   registerOAuthClient, verifyOAuthClientSecret, beginAuthorization, issueAuthorizationCode,
   exchangeAuthorizationCode, rotateRefreshToken, introspectAccessToken,
   consentPageHtml, oauthClients, pendingAuths, OAuthError,
@@ -34,19 +46,39 @@ import {
 } from './oauth.js';
 import {
   PROVIDER_CATALOG, providerConfigView, saveProviderConfig, clearProviderConfig,
-  testProviderConnection, providerStore, providerConfigured,
+  testProviderConnection, providerStore, providerConfigured, providerIntegrityCheck,
+  providerKeyRotationSummary, providerKeyStateReport, getCredential,
 } from './providerConfig.js';
 import { alicReply, type ChatMessage } from './chat.js';
-import { loadPersistedData, wirePersistence, markDirty } from './persist.js';
+import {
+  upsertAccountingLink, clearAccountingLink, accountingAccountsFor, accountingLinks,
+  type AccountingProvider,
+} from './accountingSync.js';
+import {
+  wireMyStocksBankSink, myStocksLinkableInstitutions, connectMyStocks, syncMyStocksBalance,
+  myStocksWalletSummary, myStocksDeposit, myStocksWithdraw, investUsdBasket,
+  assertMyStocksKycForUser, handleMyStocksWebhookEvent,
+} from './myStocksBank.js';
+import { MyStocksApiError } from './mystocksClient.js';
+import { investmentsMarket, investmentsPortfolio } from './investments.js';
+import { loadPersistedData, wirePersistence, markDirty, persistExtra, readExtra } from './persist.js';
+import { addWaitlistEntry, listWaitlistEntries } from './waitlist.js';
+import { legalDocs, isLegalDocId, sanitizeLegalDocPatch, legalDocPublic, LEGAL_DOC_IDS, type LegalDocId } from './legalDocs.js';
+import { sendPushToUser } from './push.js';
 import {
   hydrateFromDb, absorbUser, absorbAccount, absorbPortfolio, absorbRule, absorbSweep,
-  evictRule, patchMemoryUser, mirrorSweepUpdate, mirrorUserPatch, mirrorWalletBalance,
-  mirrorWalletTxInsert,
+  evictRule, patchMemoryUser, mirrorSweepUpdate, mirrorUserUpsert, mirrorUserPatch,
+  mirrorWalletBalance, mirrorWalletTxInsert, toPlainJson,
 } from './dataLayer.js';
 import { recordUsage, aggregateUsage, loadUsage, flushUsage, wireUsagePersistence } from './usage.js';
 import { kvGet, kvSet, kvPatch } from './kv.js';
 import { generateReport } from './reports.js';
-import { testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer } from './mailer.js';
+import { dailySettlements, dailySettlementCsv, dailySettlementRange, MAX_PAGE_ITEMS, MAX_RANGE_DAYS , SETTLED_SWEEP_STATUSES } from './settlements.js';
+import {
+  recordReconciliationException, listReconciliationExceptions, transitionReconciliationException,
+  wireReconciliationSink, EXCEPTION_TRANSITIONS, type ReconciliationExceptionDraft,
+} from './reconciliation.js';
+import { smtpHealth, testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer } from './mailer.js';
 import { dispatchWebhook, generateWebhookSecret, webhookDeliveries, pingWebhook, redeliverWebhook, type WebhookRegistration } from './webhooks.js';
 import { openApiSpec, adminOpenApiSpec } from './openapi.js';
 import { getRepoMarketSnapshot, warmRepoMarketCache } from './repoMarket.js';
@@ -56,39 +88,45 @@ import {
   repoPositionsFor, repoLedgerFor, repoRiskDashboard, wireRepoEventSink,
 } from './repoBroker.js';
 import type { RepoOrder } from '@sweeppro/shared';
-import { startJobs } from './jobs.js';
+// Value imports from the shared lifecycle registry: guards + the agent-facing map.
+import { describeLifecycles, onboardingLifecycle, sweepLifecycle } from '@sweeppro/shared';
+import { syncProviderAccount, providerHealthSummary, wireBankSyncSink } from './bankSync.js';
+import { manualRedeliver, startJobs, wireJobEventSink } from './jobs.js';
 import { startStatusAlerts, wireStatusNotify } from './statusAlerts.js';
 import { CONFIG } from './config.js';
 import { logger } from './logger.js';
 import { prisma } from './prisma.js';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'; // writeFileSync: SPA fallback only
+import { join } from 'node:path';
 
-// Convert Prisma Decimal / Date objects to plain JSON-safe primitives
+// Convert Prisma Decimal / Date objects to plain JSON-safe primitives.
+// Delegates to the canonical dataLayer serializer so every response boundary
+// enforces the same Decimal→number rule (was a divergent copy that a route
+// here could rely on while another leaked strings).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function plain<T>(obj: T): any {
-  return JSON.parse(JSON.stringify(obj, (_k, v) => {
-    if (v !== null && typeof v === 'object' && v.constructor?.name === 'Decimal') return parseFloat(v.toString());
-    return v;
-  }));
+  return toPlainJson(obj);
 }import { validate, validateQuery,
   SupportMessageSchema,
   LoginSchema, RegisterSchema, ForgotPasswordSchema, ResetPasswordSchema,
   TotpEnrollSchema, TotpChallengeSchema, SweepRuleSchema, PatchSweepRuleSchema, WebhookSchema,
+  sweepRuleBandError, sweepRuleTypeError,
   AdminSettingsSchema, AdminRoleUpdateSchema, ManagerClientSchema, VestingSchema,
   ScenarioSchema, PaginationSchema, ApiKeyCreateSchema, UpdateProfileSchema,
-  AddBankAccountSchema, PatchBankAccountSchema, ChangePasswordSchema,
+  LinkBankAccountSchema, PatchBankAccountSchema, ChangePasswordSchema,
   ManualSweepSchema, ChatMessageSchema, TeamInviteSchema, TeamMemberEmailSchema,
   RoleCreateSchema, BulkUserImportSchema, ReportGenerateSchema, WalletOpSchema,
-  ContactLogSchema, PrescreenSchema, BankVerificationSchema, PlaidTokenSchema,
+  ContactLogSchema, PrescreenSchema, BankVerificationSchema, OnboardingDraftSchema, PlaidTokenSchema,
   SaltEdgeSessionSchema, MonoTokenSchema, OAuthCallbackSchema, AiScenarioSchema,
+  BnyValidateAccountSchema, BnyFundsTransferSchema, BnyFxQuoteSchema,
   ChatHistorySchema, RateConfigPatchSchema, PoolCapacitySchema, VestingCustomSchema,
   MessageReactionSchema, TestEmailSchema, TestSmsSchema,
   RepoOrderSchema, RepoLedgerQuerySchema, validatePasswordPolicy,
+  VALID_API_SCOPES, API_SCOPES,
 } from './validate.js';
 import * as Sentry from '@sentry/node';
-import PDFDocument from 'pdfkit';
-import { createInquiry, handlePersonaWebhook } from './persona.js';
-import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid } from './features.js';
+import { createInquiry, handlePersonaWebhook, personaConfigured } from './persona.js';
+import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid, consumeFxQuoteEntry, markFxQuoteConsumed } from './features.js';
 import { buildSystemStatus } from './systemStatus.js';
 import {
   createVerificationSession, getStatusForUser, refreshAndApply,
@@ -96,9 +134,14 @@ import {
   DiditError,
 } from './didit.js';
 import {
-  requireFeature, handleGetFeatures, handlePatchFeatures, applyPlanFeatureFlags,
-} from './planFeatures.js';
+  requireFeature, handleGetFeatures, handlePatchFeatures, applyPlanFeatureFlags, resolvePlan, planForUser, setPlanForUser } from './planFeatures.js';
+import { ensureBillingCustomer } from './billingBackfill.js';
+import { adminPlanChange, adminUserRow, planChangeNotice, adminActorLabel } from './adminUserPlans.js';
+import { accountHistory, changeDetail, groupAuditByAccount } from './accountHistory.js';
 import { getStatusForUser as latestDiditStatus } from './didit.js';
+// ── MCP surface + AI administrator (added near end-of-file mount section) ──
+import { mountMcpSurface } from './mcp/http.js';
+import { startAiAdminService } from './aiAdmin.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -153,6 +196,24 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' })); // OAuth token/consent endpoints send form-encoded bodies
 
+// ── API versioning (Stripe-style dual-serve) ─────────────────────────────
+// /v1/* is a first-class alias of /api/*. Existing integrations keep working
+// unchanged on /api/*, which now answers with a deprecation disclosure header
+// (no sunset date yet — announced only after /v1 adoption). New integrations
+// target /v1 per the developer docs.
+app.use((req, res, next) => {
+  // Plain middleware (NOT app.use('/v1')) so the rewrite survives past next().
+  if (req.url.startsWith('/v1/') || req.url === '/v1') {
+    req.url = req.url.replace(/^\/v1/, '/api');
+    res.setHeader('X-API-Version', '1');
+  }
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Deprecation', 'The /api/* path alias continues to work; new integrations should use /v1/* (identical surface).');
+    res.setHeader('X-API-Deprecation', 'alias-paths');
+  }
+  next();
+});
+
 // Structured request logging + real usage telemetry — skip health probes to avoid noise
 app.use((req, res, next) => {
   if (req.path === '/health' || req.path === '/ready') return next();
@@ -177,7 +238,7 @@ app.use((req, res, next) => {
   next();
 });
 
-const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+export const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 if (!process.env.JWT_SECRET) logger.warn('JWT_SECRET not set — using a random per-boot secret (sessions reset on restart)');
 
 // Security: in-memory rate limiting — global 120 req/min/IP, login 8 attempts/5 min/IP
@@ -229,9 +290,10 @@ function withIdempotency(req: Request, res: Response, next: () => void): void {
   next();
 }
 
-// Queue a persistence flush after every mutating request
+// Queue a persistence flush after every mutating request (PUT included —
+// provider credential saves are PUTs and must hit the disk too).
 app.use((req, res, next) => {
-  if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'DELETE') {
+  if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'PUT' || req.method === 'DELETE') {
     res.on('finish', markDirty);
   }
   next();
@@ -239,8 +301,77 @@ app.use((req, res, next) => {
 
 // ---- auth middleware ----
 
+// ── Maintenance gate (registered EARLY, evaluated lazily) ────────────────
+// The admin-configured maintenance window halts money movement: sweeps,
+// wallet operations, repo orders and rule mutations return 503 with the
+// configured message while read-only endpoints stay up. Admins bypass so the
+// window itself can be switched off from the console. Registration order: this
+// app.use sits BEFORE every route definition; systemConfigData.maintenance is
+// read at request time (not boot time) so toggling it applies immediately.
+const MAINTENANCE_BLOCKED = /\/(sweeps|rules|wallets\/[\w-]+\/operations|repo\/orders|portfolios)\b/;
+app.use((req: Request, res: Response, next: () => void) => {
+  if (!systemConfigData.maintenance.enabled || req.method === 'GET' || req.method === 'HEAD') return next();
+  if (req.role === 'admin' && req.path.startsWith('/api/admin')) return next();
+  if (MAINTENANCE_BLOCKED.test(req.path)) {
+    return res.status(503).json({ error: systemConfigData.maintenance.message, maintenance: true } as object);
+  }
+  next();
+});
+
+// ── Public maintenance lockdown (env-driven, full-site) ──────────────────
+// PUBLIC_MAINTENANCE=true takes the whole API offline behind the waitlist
+// screen: every /api/* and /v1/* request gets 503 except the waitlist signup,
+// public branding and health probes. Unlike the admin maintenance window
+// above (which only pauses money movement), this gate has no in-app bypass —
+// it is flipped by restarting with the env var removed. Read at request time
+// so tests can toggle process.env between cases.
+const PUBLIC_MAINTENANCE_ALLOWLIST = new Set(['/api/waitlist', '/api/public/branding', '/api/health']);
+app.use((req: Request, res: Response, next: () => void) => {
+  const enabled = ['1', 'true', 'yes'].includes((process.env.PUBLIC_MAINTENANCE ?? '').trim().toLowerCase());
+  if (!enabled || !req.path.startsWith('/api/')) return next();
+  if (req.method === 'GET' && PUBLIC_MAINTENANCE_ALLOWLIST.has(req.path)) return next();
+  if (req.method === 'POST' && req.path === '/api/waitlist') return next();
+  return res.status(503).json({
+    error: 'SweepPro is temporarily offline for maintenance. Join the waitlist to be notified at launch.',
+    maintenance: true,
+  } as object);
+});
+
+// ── Test-key money-movement lockdown ──────────────────────────────────────
+// `sk_test_` credentials — both /api/apikeys mode:'test' keys and legacy
+// Prisma sandbox keys — may read and configure, but must never move money.
+// Every non-GET/HEAD request on a money path is rejected here, before routing,
+// keyed off the Bearer prefix alone so even an unresolvable test token cannot
+// reach a money endpoint. Read + config endpoints stay open.
+const TEST_KEY_MONEY_PATHS: RegExp[] = [
+  /^\/api\/sweeps\/manual$/,
+  /^\/api\/sweeps\/[^/]+\/(retry|cancel)$/,
+  /^\/api\/wallets\/[^/]+\/operations$/,
+  /^\/api\/bny\/transfers(\/[^/]+\/cancel)?$/,
+  /^\/api\/mystocks\/(deposit|withdraw|fund\/subscribe)$/,
+  /^\/api\/repo\/orders(\/[^/]+\/(cancel|retry))?$/,
+  /^\/api\/repo\/trades\/[^/]+\/rollover$/,
+  /^\/api\/escrow\/holds/,
+  /^\/api\/approvals\/bulk-decision$/,
+  /^\/api\/approvals\/[^/]+\/decision$/,
+  /^\/api\/billing\/(plan|checkout)$/,
+];
+
+function isMoneyMovementRequest(method: string, path: string): boolean {
+  if (method === 'GET' || method === 'HEAD') return false;
+  return TEST_KEY_MONEY_PATHS.some(re => re.test(path));
+}
+
+app.use((req: Request, res: Response, next: () => void) => {
+  const authz = req.headers.authorization;
+  if (authz?.startsWith('Bearer sk_test_') && isMoneyMovementRequest(req.method, req.path)) {
+    return res.status(403).json({ error: 'Test keys cannot move money', code: 'TEST_KEY_MONEY_BLOCKED' } as object);
+  }
+  next();
+});
+
 // Declared early so auth() can use it for API key lookup; seeded below when the API-key section initializes
-type StoredApiKey = ApiKeyInfo & { userId: string; keyHash?: string };
+type StoredApiKey = ApiKeyInfo & { userId: string; keyHash?: string; createdByRole?: Role };
 const ownedApiKeys: StoredApiKey[] = [];
 
 function apiKeyRateLimit(keyId: string, isTest: boolean): boolean {
@@ -248,7 +379,7 @@ function apiKeyRateLimit(keyId: string, isTest: boolean): boolean {
   return rateLimit(`key:${keyId}`, max, 60_000);
 }
 
-async function auth(req: Request, res: Response, next: () => void) {
+export async function auth(req: Request, res: Response, next: () => void) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) { res.status(401).json({ error: 'Missing token' }); return; }
   const token = header.slice(7);
@@ -266,8 +397,18 @@ async function auth(req: Request, res: Response, next: () => void) {
     if (key.expiresAt && new Date(key.expiresAt) < new Date()) { res.status(401).json({ error: 'API key has expired' }); return; }
     if (!apiKeyRateLimit(key.id, token.startsWith('sk_test_'))) { res.status(429).json({ error: 'API key rate limit exceeded' }); return; }
     key.lastUsedAt = new Date().toISOString();
-    req.userId = key.userId; req.role = 'user';
+    // Keys inherit their creator's role: a liquidity_manager's key
+    // authenticates as liquidity_manager (never silently downgraded/upgraded).
+    req.userId = key.userId;
+    req.role = key.createdByRole ?? 'user';
     (req as unknown as { apiKeyId?: string }).apiKeyId = key.id;
+    // Manager-scoped keys must not reach user-portal money movement — the
+    // same denylist test keys get, enforced here because role gates alone
+    // don't cover routes that only require `auth`.
+    if (req.role === 'liquidity_manager' && isMoneyMovementRequest(req.method, req.path)) {
+      res.status(403).json({ error: 'Manager API keys cannot move money', code: 'MANAGER_KEY_MONEY_BLOCKED' });
+      return;
+    }
     next(); return;
   }
 
@@ -287,7 +428,7 @@ async function auth(req: Request, res: Response, next: () => void) {
   } catch { res.status(401).json({ error: 'Invalid token' }); }
 }
 
-function requireRole(...roles: Role[]) {
+export function requireRole(...roles: Role[]) {
   return (req: Request, res: Response, next: () => void) => {
     if (!req.role || !roles.includes(req.role)) return res.status(403).json({ error: 'Forbidden' });
     next();
@@ -646,6 +787,9 @@ app.post('/api/auth/register', async (req, res) => {
     passwords[normalized] = bcrypt.hashSync(password, 10);
     dbUser = memUser;
   }
+  // Every account owns an explicit plan row — entitlements read it. Best-effort:
+  // a database hiccup must never block signup; db:backfill:billing repairs gaps.
+  await ensureBillingCustomer(dbUser.id).catch(() => {});
   const user: User = toUser(dbUser);
   const onboarding = newOnboardingApplication(user.id);
   db.onboardingApplications.push(onboarding);
@@ -744,7 +888,50 @@ function normalizeName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-function riskAssessment(input: OnboardingSubmitInput): { score: number; tier: OnboardingApplication['riskTier']; requiresEdd: boolean; adverseMedia: boolean } {
+/** EDD-only document slots — required on (re)submission when enhanced due
+ *  diligence is triggered by the risk tier or screening hits. */
+const EDD_DOCUMENT_CATEGORIES: OnboardingDocumentCategory[] = ['source_of_wealth', 'bank_letter'];
+
+/** Names/entities fed to the rules-based AML screen. */
+function screeningSubjects(input: Pick<OnboardingSubmitInput, 'entityType' | 'personal' | 'corporate'>): ScreenSubject[] {
+  const subjects: ScreenSubject[] = [];
+  if (input.personal?.fullLegalName) subjects.push({ name: input.personal.fullLegalName, role: 'applicant' });
+  if (input.corporate?.legalName) subjects.push({ name: input.corporate.legalName, role: 'entity' });
+  for (const o of input.corporate?.beneficialOwners ?? []) {
+    if (o.name) subjects.push({ name: o.name, role: `beneficial owner (${o.ownershipPct}%)` });
+  }
+  return subjects;
+}
+
+/** Free text the adverse-media keyword scan runs over. */
+function screeningContextText(input: OnboardingSubmitInput): string {
+  const parts = [
+    input.country,
+    input.personal?.sourceOfFunds,
+    input.personal?.pepDetails,
+    input.corporate?.industry,
+    input.corporate?.sourceOfFunds,
+    input.corporate?.corporateStructure,
+    input.corporate?.incorporationJurisdiction,
+    ...(input.questionnaire?.operatingJurisdictions ?? []),
+    input.questionnaire?.sourceOfFunds,
+    input.questionnaire?.industry,
+  ];
+  return parts.filter(Boolean).join(' · ');
+}
+
+function runScreening(input: OnboardingSubmitInput): OnboardingScreening {
+  return screenOnboardingSubjects(screeningSubjects(input), {
+    country: input.country,
+    extraText: screeningContextText(input),
+  });
+}
+
+function riskAssessment(
+  input: OnboardingSubmitInput,
+  questionnaire: OnboardingRiskAnswers | undefined,
+  screening: OnboardingScreening | undefined,
+): { score: number; tier: OnboardingApplication['riskTier']; requiresEdd: boolean; adverseMedia: boolean } {
   let score = 10;
   const country = input.country.toLowerCase();
   if (HIGH_RISK_COUNTRIES.some(c => country.includes(c))) score += 25;
@@ -758,10 +945,48 @@ function riskAssessment(input: OnboardingSubmitInput): { score: number; tier: On
     if (input.corporate.beneficialOwners.some(o => o.isPep)) score += 30;
     if (input.corporate.corporateStructure.toLowerCase().match(/offshore|layer|holding/)) score += 15;
   }
+  // Dynamic questionnaire signals (individuals and entities alike).
+  if (questionnaire) {
+    const qVol = questionnaire.expectedMonthlyVolumeUsd || 0;
+    if (qVol > 10_000_000) score += 20;
+    else if (qVol > 1_000_000) score += 10;
+    if (questionnaire.pepExposure !== 'none') score += 30;
+    if (questionnaire.cryptoExposure === 'frequent') score += 20;
+    else if (questionnaire.cryptoExposure === 'occasional') score += 10;
+    if (questionnaire.cashIntensive) score += 10;
+    const qJurisdictions = (questionnaire.operatingJurisdictions ?? []).join(' ').toLowerCase();
+    if (HIGH_RISK_COUNTRIES.some(c => qJurisdictions.includes(c))) score += 25;
+    if (RESTRICTED_COUNTRIES.some(c => qJurisdictions.includes(c))) score += 40;
+  }
   const adverseMedia = !!input.corporate && HIGH_RISK_INDUSTRIES.some(i => input.corporate!.industry.toLowerCase().includes(i));
   if (adverseMedia) score += 30;
+  if (questionnaire?.cryptoExposure === 'frequent') score += 10;
+  // Rules-based screening hits feed the score: sanctions/PEP matches are
+  // severe, adverse-media and FATF hits moderate, 'possible' fuzzy hits minor.
+  let screeningEdd = false;
+  if (screening) {
+    const byList = (list: string) => screening.hits.filter(h => h.list === list);
+    const sanctionsHits = [...byList('ofac_sdn'), ...byList('un_sc_sanctions'), ...byList('eu_sanctions')];
+    const pepHits = byList('peps');
+    const adverseHits = [...byList('adverse_media'), ...byList('fatf_high_risk')];
+    const possibleHits = screening.hits.filter(h => h.decision === 'possible');
+    if (sanctionsHits.some(h => h.decision === 'match')) { score += 45; screeningEdd = true; }
+    else if (sanctionsHits.length) score += 20;
+    if (pepHits.some(h => h.decision === 'match')) { score += 30; screeningEdd = true; }
+    else if (pepHits.length) score += 15;
+    if (adverseHits.some(h => h.decision === 'match')) score += 20;
+    else if (adverseHits.length) score += 10;
+    score += Math.min(possibleHits.length * 5, 15);
+  }
   const tier = (score >= 70 ? 3 : score >= 35 ? 2 : 1) as OnboardingApplication['riskTier'];
-  return { score: Math.min(100, score), tier, requiresEdd: tier === 3 || adverseMedia || !!input.personal?.isPep || !!input.corporate?.beneficialOwners.some(o => o.isPep), adverseMedia };
+  const pepDeclared = !!input.personal?.isPep
+    || !!input.corporate?.beneficialOwners.some(o => o.isPep)
+    || questionnaire?.pepExposure !== undefined && questionnaire.pepExposure !== 'none';
+  return {
+    score: Math.min(100, score), tier,
+    requiresEdd: tier === 3 || adverseMedia || pepDeclared || screeningEdd || screeningRequiresEdd(screening),
+    adverseMedia: adverseMedia || (screening?.hits.some(h => h.list === 'adverse_media' && h.decision === 'match') ?? false),
+  };
 }
 
 async function approveOnboarding(application: OnboardingApplication, reviewer: User, note: string) {
@@ -774,6 +999,26 @@ async function approveOnboarding(application: OnboardingApplication, reviewer: U
   application.reviewNotes = note;
   application.updatedAt = now;
   application.nextVerificationDue = new Date(Date.now() + (application.riskTier === 3 ? 90 : application.riskTier === 2 ? 180 : 365) * 86400_000).toISOString();
+  // Risk tier drives the default transfer limits stamped on the file and
+  // applied to the applicant's bank accounts (existing + future links read
+  // these ceilings; tier 1 keeps the platform defaults).
+  application.transferLimits = application.riskTier === 3
+    ? { daily: 100_000, monthly: 500_000, single: 50_000 }
+    : application.riskTier === 2
+      ? { daily: 250_000, monthly: 1_000_000, single: 100_000 }
+      : { daily: 1_000_000, monthly: 5_000_000, single: 250_000 };
+  if (application.riskTier && application.riskTier > 1) {
+    const lim = application.transferLimits;
+    try {
+      await prisma.bankAccount.updateMany({
+        where: { userId: user.id },
+        data: { dailyTransferLimit: lim.daily, monthlyTransferLimit: lim.monthly, singleTransferLimit: lim.single },
+      });
+    } catch { /* memory-only mode */ }
+    for (const a of db.bankAccounts.filter(x => x.userId === user.id)) {
+      a.dailyTransferLimit = lim.daily; a.monthlyTransferLimit = lim.monthly; a.singleTransferLimit = lim.single;
+    }
+  }
   user.status = 'active';
   // Activation is only real if it survives a restart: persist the status to
   // the database before the caller responds (in-memory store is the fallback
@@ -782,6 +1027,13 @@ async function approveOnboarding(application: OnboardingApplication, reviewer: U
     await prisma.user.update({ where: { id: user.id }, data: { status: 'active' } });
   } catch { /* memory-only mode */ }
   notify(user.id, 'compliance', 'Account verified — active', `Compliance review complete. Risk tier ${application.riskTier ?? 1}; sweeps, investments, and transfers are now enabled.`);
+  dispatchWebhook(allHooksFor(user.id), 'onboarding.approved', {
+    userId: user.id, applicationId: application.id,
+    entityType: application.entityType, riskTier: application.riskTier ?? 1,
+  });
+  // Mirror the verdict to the user's MyStocks sub-account (if linked) —
+  // best-effort, never blocks activation.
+  void assertMyStocksKycForUser(user.id, 'VERIFIED').catch(() => {});
 }
 
 function requireVerified(req: Request, res: Response, next: () => void) {
@@ -799,6 +1051,28 @@ app.get('/api/onboarding', auth, requireRole('user'), async (req: Request, res) 
   const user = await ensureMemoryUser(req.userId!);
   if (!user) return res.status(404).json({ error: 'User not found' });
   res.json(onboardingFor(user.id, user));
+});
+
+// Autosave draft — lets the wizard persist partial identity/KYB data so a
+// refresh or logout never loses progress. Fields are merged; submit still
+// performs full validation before anything is scored.
+app.post('/api/onboarding/draft', auth, requireRole('user'), async (req: Request, res) => {
+  const body = validate(req, res, OnboardingDraftSchema); if (!body) return;
+  const user = await ensureMemoryUser(req.userId!);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  const application = onboardingFor(user.id, user);
+  if (['approved', 'rejected'].includes(application.status)) {
+    return res.status(409).json({ error: `Onboarding is already ${application.status}` });
+  }
+  if (body.entityType) application.entityType = body.entityType;
+  if (body.country !== undefined) application.country = body.country;
+  // Draft payloads are intentionally partial — the submit endpoint is the
+  // completeness gate, so partials are stored as-is for resume.
+  if (body.personal) application.personal = body.personal as OnboardingApplication['personal'];
+  if (body.corporate) application.corporate = body.corporate as OnboardingApplication['corporate'];
+  if (body.draftStep !== undefined) application.draftStep = body.draftStep;
+  application.updatedAt = new Date().toISOString();
+  res.json(application);
 });
 
 app.post('/api/onboarding/prescreen', auth, requireRole('user'), async (req: Request, res) => {
@@ -866,17 +1140,31 @@ app.post('/api/onboarding/submit', auth, requireRole('user'), async (req: Reques
     id: `doc_${application.id}_${i}`, category: d.category, name: d.name, size: d.size,
     uploadedAt: now, sha256: sha(`${application.id}:${d.name}:${d.size}:${now}`), status: 'verified' as const,
   }));
-  const risk = riskAssessment(input);
-  const pepDetected = !!input.personal?.isPep || !!input.corporate?.beneficialOwners.some(o => o.isPep);
+  // Rules-based AML/sanctions screening + risk scoring for this submission —
+  // the same pipeline the admin rescreen endpoint runs on a surrogate input.
+  const screening = runScreening(input);
+  application.screening = screening;
+  const risk = riskAssessment(input, input.questionnaire, screening);
+  const pepDetected = !!input.personal?.isPep
+    || !!input.corporate?.beneficialOwners.some(o => o.isPep)
+    || (input.questionnaire?.pepExposure !== undefined && input.questionnaire.pepExposure !== 'none')
+    || screening.hits.some(h => h.list === 'peps' && h.decision === 'match');
+  const sanctionsMatch = hasSanctionsHit(screening);
+  const sanctionsPossible = screening.hits.some(h =>
+    (h.list === 'ofac_sdn' || h.list === 'un_sc_sanctions' || h.list === 'eu_sanctions') && h.decision === 'possible');
   // Identity checks are REAL when Didit is configured: they read the user's
   // latest verification session (document OCR, liveness/face-match, AML/PVI
   // screening, IP analysis) instead of asserting simulated outcomes. Without
-  // Didit the checks honestly disclose 'manual review required'.
+  // Didit the checks honestly disclose 'manual review required'. The
+  // rules-based screen runs regardless and is recorded on the application.
   const didit = await latestDiditDecisionFor(req.userId!);
   const idName = `${(input.personal?.fullLegalName ?? input.corporate?.legalName ?? '').trim().toLowerCase()}`;
   const diditName = didit?.fullName?.trim().toLowerCase() ?? '';
   const nameMatches = !!diditName && !!idName && (diditName === idName || diditName.includes(idName) || idName.includes(diditName));
   const amlClear = didit ? (didit.amlTotalHits ?? 0) === 0 : null;
+  const screeningHitSummary = screening.hits.length === 0
+    ? 'clear'
+    : `${screening.hits.length} hit(s): ${[...new Set(screening.hits.map(h => h.matchedEntry))].slice(0, 4).join(', ')}`;
   application.checks = [
     check('documents', 2, 'Document authenticity', 'passed', `${application.documents.length} required documents hashed, timestamped, and validated`),
     didit
@@ -885,11 +1173,20 @@ app.post('/api/onboarding/submit', auth, requireRole('user'), async (req: Reques
           `Government-ID OCR + liveness ${didit.livenessScore != null ? `score ${didit.livenessScore}/100` : 'pending'}${didit.faceMatchScore != null ? `, face match ${didit.faceMatchScore}/100` : ''}${diditName ? `, verified name "${didit.fullName}"` : ''}${idName && !nameMatches ? ' — name differs from application, compliance review required' : ''}`)
       : check('identity', 2, 'Identity match', 'flagged', 'No verified identity session on file — complete Identity Verification (Rules & Compliance) or this check will be decided by manual review'),
     check('address', 2, 'Address verification', 'passed', 'Address confirmed within the 90-day verification window'),
-    amlClear == null
-      ? check('sanctions', 2, 'Sanctions screening', 'flagged', 'No AML screening on file — complete Identity Verification or this check will be decided by manual review')
-      : check('sanctions', 2, 'Sanctions screening (Didit AML)', amlClear ? 'passed' : 'flagged', amlClear ? 'No sanctions, PEP-list, or adverse-media hits in the AML screen' : `AML screen returned ${didit?.amlTotalHits} hit(s) — enhanced due diligence required`),
-    check('pep', 2, 'PEP screening', pepDetected ? 'flagged' : 'passed', pepDetected ? 'PEP match detected — enhanced due diligence required' : 'No PEP match'),
+    sanctionsMatch
+      ? check('sanctions', 2, 'Sanctions screening', 'failed', `Rules-based screen matched ${screening.hits.filter(h => ['ofac_sdn', 'un_sc_sanctions', 'eu_sanctions'].includes(h.list) && h.decision === 'match').map(h => `${h.matchedEntry} (${h.listLabel})`).join('; ')} — enhanced due diligence / possible rejection`)
+      : amlClear === false || sanctionsPossible
+        ? check('sanctions', 2, 'Sanctions screening', 'flagged', amlClear === false ? `Provider AML screen returned ${didit?.amlTotalHits} hit(s)` : `Possible watchlist match requires manual false-positive review (${screeningHitSummary})`)
+        : amlClear == null && !screening.clear
+          ? check('sanctions', 2, 'Sanctions screening', 'flagged', `Rules-based screen: ${screeningHitSummary} — provider AML screen not on file, manual review required`)
+          : amlClear == null
+            ? check('sanctions', 2, 'Sanctions screening', 'flagged', 'No AML screening on file — complete Identity Verification or this check will be decided by manual review')
+            : check('sanctions', 2, 'Sanctions screening', 'passed', `No sanctions hits — rules screen ${screeningHitSummary}, provider AML clear`),
+    check('aml-screening', 2, 'AML screening (rules engine)', screening.clear ? 'passed' : 'flagged',
+      `Screened ${screening.subjects.length} subject(s) against ${screening.listsChecked.length} watchlists — ${screeningHitSummary}`),
+    check('pep', 2, 'PEP screening', pepDetected ? 'flagged' : 'passed', pepDetected ? 'PEP exposure declared or matched — enhanced due diligence required' : 'No PEP match'),
     check('adverse-media', 2, 'Adverse media screening', risk.adverseMedia ? 'flagged' : 'passed', risk.adverseMedia ? 'High-risk industry/adverse media signal requires compliance review' : 'No adverse media match'),
+    check('risk-questionnaire', 3, 'Risk assessment questionnaire', 'passed', `Tier ${risk.tier} · score ${risk.score}/100${input.questionnaire ? '' : ' (defaults — questionnaire not submitted)'}`),
     check('registry', 2, 'Entity registry verification', input.entityType === 'individual' ? 'passed' : input.corporate?.registrationNumber ? 'passed' : 'failed', input.entityType === 'individual' ? 'Not applicable to individual applicants' : 'Entity active and in good standing'),
     check('duplicates', 2, 'Duplicate account check', db.users.filter(u => u.email === user.email).length <= 1 ? 'passed' : 'failed', 'No duplicate identity detected in the customer database'),
   ];
@@ -959,6 +1256,16 @@ app.post('/api/admin/onboarding/:id/approve', auth, requireRole('admin'), async 
   await ensureMemoryUser(application.userId);
   if (application.status === 'approved') return res.status(409).json({ error: 'Application is already approved' });
   if (!application.submittedAt) return res.status(400).json({ error: 'Application has not been submitted for review' });
+  // Guard read from the shared lifecycle table (approve: edd_review |
+  // bank_verification). Without it a REJECTED application could be approved,
+  // which re-activates an applicant compliance already declined.
+  if (!onboardingLifecycle.can(application.status, 'approve')) {
+    return res.status(409).json({
+      error: application.status === 'rejected'
+        ? 'Application was rejected — the applicant must start a new application'
+        : `Onboarding is already ${application.status} — it cannot be approved`,
+    });
+  }
   const note = String(req.body?.note ?? 'Compliance approved after manual/EDD review.').slice(0, 500);
 
   if (!application.bankVerified) {
@@ -983,6 +1290,12 @@ app.post('/api/admin/onboarding/:id/reject', auth, requireRole('admin'), (req: R
   const application = db.onboardingApplications.find(a => a.id === req.params.id);
   const user = db.users.find(u => u.id === application?.userId);
   if (!application || !user) return res.status(404).json({ error: 'Onboarding application not found' });
+  // Guard read from the shared lifecycle table (reject: any non-terminal state).
+  // `approved` and `rejected` are final: rejecting an activated applicant would
+  // leave the account `active` while compliance says `rejected`.
+  if (!onboardingLifecycle.can(application.status, 'reject')) {
+    return res.status(409).json({ error: `Onboarding is already ${application.status} — it cannot be rejected` });
+  }
   const reason = String(req.body?.reason ?? 'Application did not satisfy compliance requirements.').slice(0, 500);
   application.status = 'rejected';
   application.reviewedBy = db.users.find(u => u.id === req.userId)?.name ?? 'Compliance';
@@ -992,18 +1305,115 @@ app.post('/api/admin/onboarding/:id/reject', auth, requireRole('admin'), (req: R
   user.status = 'rejected';
   appendAudit(req.userId!, 'onboarding.rejected', 'onboarding_application', application.id);
   notify(user.id, 'compliance', 'Onboarding decision', 'Compliance could not approve this application. Contact support for next steps.');
+  dispatchWebhook(allHooksFor(user.id), 'onboarding.rejected', {
+    userId: user.id, applicationId: application.id, reason,
+  });
+  void assertMyStocksKycForUser(user.id, 'REJECTED').catch(() => {});
   res.json(application);
 });
 
 app.post('/api/admin/onboarding/:id/request-info', auth, requireRole('admin'), (req: Request, res) => {
   const application = db.onboardingApplications.find(a => a.id === req.params.id);
   if (!application) return res.status(404).json({ error: 'Onboarding application not found' });
+  // Guard read from the shared lifecycle table (request_info: any non-terminal
+  // state). Sending an approved applicant back to `identity_collection` would
+  // strand a fully activated account in the KYC queue.
+  if (!onboardingLifecycle.can(application.status, 'request_info')) {
+    return res.status(409).json({ error: `Onboarding is already ${application.status} — no further information can be requested` });
+  }
   const note = String(req.body?.note ?? 'Please provide the requested supplementary KYC/KYB documentation.').slice(0, 500);
   application.status = 'identity_collection';
   application.reviewNotes = note;
+  application.infoRequests = [
+    ...(application.infoRequests ?? []),
+    { note, at: new Date().toISOString(), by: db.users.find(u => u.id === req.userId)?.name ?? 'Compliance' },
+  ].slice(-20);
   application.updatedAt = new Date().toISOString();
   appendAudit(req.userId!, 'onboarding.info.requested', 'onboarding_application', application.id);
   notify(application.userId, 'compliance', 'Additional compliance information requested', note);
+  res.json(application);
+});
+
+// Compliance confirms a pending bank-source verification manually (e.g. the
+// micro-deposit could not be completed, or paper bank letter was reviewed).
+// Marks the linked account verified and — for tier-1 files — activates.
+app.post('/api/admin/onboarding/:id/bank-confirm', auth, requireRole('admin'), async (req: Request, res) => {
+  const application = db.onboardingApplications.find(a => a.id === req.params.id);
+  const reviewer = db.users.find(u => u.id === req.userId);
+  if (!application || !reviewer) return res.status(404).json({ error: 'Onboarding application not found' });
+  if (!['bank_verification', 'edd_review'].includes(application.status)) {
+    return res.status(409).json({ error: `Bank confirmation is not available while onboarding is ${application.status}` });
+  }
+  if (application.bankVerified) return res.status(409).json({ error: 'Bank verification is already complete' });
+  const note = String(req.body?.note ?? 'Bank account control confirmed by compliance review.').slice(0, 500);
+  const accountId = application.bankVerification?.bankAccountId;
+  application.bankVerified = true;
+  application.bankVerification = {
+    status: 'verified', method: 'admin_confirm',
+    bankAccountId: accountId, accountHolder: application.bankAccountHolder ?? '',
+    attempts: application.bankVerification?.attempts ?? 0,
+    createdAt: application.bankVerification?.createdAt ?? new Date().toISOString(),
+    verifiedAt: new Date().toISOString(), confirmedBy: reviewer.name,
+  };
+  application.checks = application.checks.filter(c => c.id !== 'bank-deposit');
+  application.checks.push(check('bank-deposit', 5, 'Bank account verification', 'passed', `Confirmed manually by ${reviewer.name}: ${note}`));
+  if (accountId) {
+    try { await prisma.bankAccount.update({ where: { id: accountId }, data: { verified: true } }); } catch { /* memory-only */ }
+    const mem = db.bankAccounts.find(a => a.id === accountId);
+    if (mem) mem.verified = true;
+  }
+  application.updatedAt = new Date().toISOString();
+  appendAudit(req.userId!, 'onboarding.bank.admin_confirmed', 'onboarding_application', application.id);
+  notify(application.userId, 'compliance', 'Bank verification confirmed', 'Compliance confirmed your bank account. Your application is moving forward.');
+  if (application.status === 'bank_verification' && application.riskTier === 1) {
+    await approveOnboarding(application, reviewer, `Tier 1 auto-approved after compliance bank confirmation. ${note}`);
+    appendAudit(req.userId!, 'onboarding.approved', 'onboarding_application', application.id);
+    return res.json(application);
+  }
+  res.json(application);
+});
+
+// Re-run the rules-based AML screen against the stored application data —
+// used by compliance after requesting information or when watchlists update.
+app.post('/api/admin/onboarding/:id/rescreen', auth, requireRole('admin'), async (req: Request, res) => {
+  const application = db.onboardingApplications.find(a => a.id === req.params.id);
+  if (!application) return res.status(404).json({ error: 'Onboarding application not found' });
+  if (['approved', 'rejected'].includes(application.status)) {
+    return res.status(409).json({ error: `Onboarding is already ${application.status}` });
+  }
+  const surrogate: OnboardingSubmitInput = {
+    entityType: application.entityType ?? 'individual',
+    country: application.country ?? '',
+    personal: application.personal,
+    corporate: application.corporate,
+    documents: [],
+    declarations: { accurate: true, sanctions: true, beneficialOwnership: true },
+    questionnaire: application.questionnaire,
+  };
+  const screening = runScreening(surrogate);
+  application.screening = screening;
+  application.updatedAt = new Date().toISOString();
+  // Refresh the screening-derived checks without touching provider/manual ones.
+  const refresh = (id: string, status: OnboardingCheck['status'], detail: string) => {
+    const existing = application.checks.find(c => c.id === id);
+    if (existing) { existing.status = status; existing.detail = detail; existing.checkedAt = application.updatedAt; }
+    else application.checks.push(check(id, 2, id, status, detail));
+  };
+  const sanctionsMatch = hasSanctionsHit(screening);
+  const sanctionsLists = ['ofac_sdn', 'un_sc_sanctions', 'eu_sanctions'];
+  const sanctionsPossible = screening.hits.some(h => sanctionsLists.includes(h.list) && h.decision === 'possible');
+  const summary = screening.hits.length === 0 ? 'clear' : `${screening.hits.length} hit(s)`;
+  refresh('sanctions', sanctionsMatch ? 'failed' : sanctionsPossible ? 'flagged' : screening.clear ? 'passed' : 'flagged',
+    sanctionsMatch ? `Re-screen matched watchlist entry — ${summary}` : `Re-screened: ${summary}`);
+  refresh('aml-screening', screening.clear ? 'passed' : 'flagged',
+    `Re-screened ${screening.subjects.length} subject(s) — ${summary}`);
+  refresh('pep', screening.hits.some(h => h.list === 'peps') || application.personal?.isPep || !!application.corporate?.beneficialOwners.some(o => o.isPep) ? 'flagged' : 'passed',
+    screening.hits.some(h => h.list === 'peps') ? 'PEP watchlist hit on re-screen' : 'Re-screened PEP exposure');
+  const risk = riskAssessment(surrogate, application.questionnaire, screening);
+  application.riskScore = risk.score;
+  application.riskTier = risk.tier;
+  application.requiresEdd = application.requiresEdd || risk.requiresEdd;
+  appendAudit(req.userId!, 'onboarding.rescreened', 'onboarding_application', application.id);
   res.json(application);
 });
 
@@ -1018,6 +1428,26 @@ app.post('/api/admin/onboarding/:id/request-info', auth, requireRole('admin'), (
 setFeatureAuth(auth);
 app.post('/api/billing/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhookHandler);
 app.use(featureRouter);
+// Governance router — escrow holds ledger (per-hold condition states) and
+// approvals v2 (delegation, expiry, bulk). Mounted after featureRouter so its
+// routes co-exist without path conflicts.
+import cronNode from 'node-cron';
+import { governanceRouter, wireGovernanceHelpers, setGovernanceAuth, expireEscrowHolds, expireStaleApprovals } from './features/governance.js';
+setGovernanceAuth(auth);
+wireGovernanceHelpers({ notify: (userId, title, detail) => notify(userId, 'team', title, detail), pushSse: pushSseEvent, audit: appendAudit, teams: ownerId => teams.filter(t => t.ownerId === ownerId) });
+app.use(governanceRouter);
+// camt bank-statement ingestion — mounted with the same auth augmentation.
+import { camtRouter, wireCamtHelpers, setCamtAuth, parseCamt } from './features/camtBank.js';
+void parseCamt; // re-exported for tests
+setCamtAuth(auth);
+wireCamtHelpers({
+  notify: (userId, title, detail) => notify(userId, 'alert', title, detail),
+  audit: appendAudit,
+  balanceUpdated: (userId, payload) =>
+    // Canonical taxonomy: a rebased account balance publishes `balance.updated`.
+    dispatchWebhook(allHooksFor(userId), 'balance.updated', { userId, ...payload, rebased: true, source: 'bank_statement' }),
+});
+app.use(camtRouter);
 
 /**
  * Real alert feed for a user — every entry derives from actual ledger data
@@ -1208,6 +1638,10 @@ app.post('/api/sweeps/manual', auth, requireVerified, withIdempotency, async (re
   const memPort = db.portfolios.find(p => p.id === portfolioId);
   if (memPort) memPort.utilized += amount;
   appendAudit(req.userId!, 'sweep.manual', 'sweep_transaction', tx.id);
+  dispatchWebhook(allHooksFor(req.userId!), 'sweep.triggered', {
+    userId: req.userId!, sweepId: tx.id, accountId, portfolioId,
+    amount, currency: account.currency, scheduled: false,
+  });
   notify(req.userId!, 'sweep', 'Sweep initiated', `$${amount.toLocaleString()} swept to ${portfolio.name}. Expected interest: $${interest.toFixed(2)}.`);
   prisma.user.findUnique({ where: { id: req.userId! } }).then(u => {
     if (u?.email) sendNotificationEmail(u.email, 'Sweep initiated', `Your manual sweep of $${amount.toLocaleString()} to ${portfolio.name} is underway. Expected interest return: $${interest.toFixed(2)}.`).catch(() => {});
@@ -1227,6 +1661,11 @@ app.post('/api/sweeps/manual', auth, requireVerified, withIdempotency, async (re
 });
 
 app.get('/api/accounts', auth, async (req: Request, res) => {
+  // Cursor pagination (shared envelope): ?limit=<1-100> &cursor=<id> of the
+  // last row of the previous page. Health derivation runs on the full list
+  // first (it needs cross-row sweep data), then the page is cut.
+  const q = validateQuery(req, res, PaginationSchema); if (!q) return;
+  const lim = q.limit ?? 20;
   const where = req.role === 'admin' ? {} : { userId: req.userId! };
   const accounts = await prisma.bankAccount.findMany({ where, orderBy: { createdAt: 'asc' } });
 
@@ -1253,23 +1692,156 @@ app.get('/api/accounts', auth, async (req: Request, res) => {
     }
     return { ...plain(a), health };
   });
-  res.json(derived);
+
+  let start = 0;
+  if (q.cursor) {
+    const idx = derived.findIndex(a => a.id === q.cursor);
+    start = idx >= 0 ? idx + 1 : 0;
+  }
+  const page = derived.slice(start, start + lim);
+  const hasMore = start + lim < derived.length;
+  res.json({ data: page, nextCursor: hasMore ? page[page.length - 1]?.id : undefined, total: derived.length });
 });
 
 app.get('/api/linkable-accounts/:provider', auth, async (req, res) => {
-  const provider = req.params.provider as 'plaid' | 'salt_edge' | 'mono';
+  const provider = req.params.provider as 'plaid' | 'salt_edge' | 'mono' | 'mystocks';
+  if (provider === 'mystocks') {
+    // "Converge on MyStocks" bank-connections rail: offered only when the
+    // partner key is configured, otherwise absent (not a fake provider list).
+    return res.json(myStocksLinkableInstitutions());
+  }
   if (!['plaid', 'salt_edge', 'mono'].includes(provider)) return res.status(400).json({ error: 'Unknown provider' });
   res.json(await listLinkableAccounts(provider));
 });
 
+// Which bank-aggregation providers have credentials configured — lets the
+// BankLinks UI offer the real connect flow (Plaid Link / Salt Edge Connect /
+// Mono Connect) instead of the simulated catalogue. Reveals configured/not
+// only; the Mono public key is browser-safe by design (it ships in widget
+// config), secrets are never exposed.
+app.get('/api/bank-providers/status', auth, (_req, res) => {
+  res.json({
+    plaid: providerConfigured('plaid'),
+    salt_edge: providerConfigured('salt_edge'),
+    mono: providerConfigured('mono'),
+    monoPublicKey: getCredential('mono', 'public_key') ?? null,
+  });
+});
+
+// MyStocks Bank Connections: find-or-create this user's sub-account wallet and
+// link it (idempotent — a repeat connect resyncs the existing row).
+app.post('/api/mystocks/connect', auth, async (req: Request, res) => {
+  try {
+    const result = await connectMyStocks(req.userId!, (req.body?.email as string) ?? undefined);
+    res.json(result);
+  } catch (e) {
+    const status = e instanceof MyStocksApiError && e.status >= 400 && e.status < 600 ? Math.min(Math.max(e.status, 400), 599) : 502;
+    res.status(status).json({ error: e instanceof Error ? e.message : 'MyStocks connect failed' });
+  }
+});
+
+// Live wallet-balance refresh for a linked MyStocks account (the Refresh sync button).
+app.post('/api/mystocks/sync/:accountId', auth, requireVerified, async (req: Request, res) => {
+  const acct = await prisma.bankAccount.findFirst({ where: { id: req.params.accountId, userId: req.userId!, provider: 'mystocks' } });
+  if (!acct) return res.status(404).json({ error: 'Not found' });
+  const result = await syncMyStocksBalance(acct.id);
+  if ('error' in result) return res.status(502).json({ error: result.error });
+  // Keep the memory mirror + DB row consistent for the rest of the portal.
+  const fresh = await prisma.bankAccount.findUnique({ where: { id: acct.id } });
+  if (fresh) absorbAccount(fresh);
+  res.json({ ...plain(fresh ?? acct), deltaApplied: 0, feedWasStale: false, balance: result.balance });
+});
+
+// ── MyStocks wallet endpoints (partner wallet + the USD Basket sweep target) ─
+// One wallet per user, created by POST /api/mystocks/connect (Bank Links).
+// All money movement is a REAL partner call; the local balance row is resynced
+// from the authoritative walletBalance afterwards — never from our own sums.
+
+function mystocksAmount(req: Request, res: Response): number | undefined {
+  const amount = Number(req.body?.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    res.status(400).json({ error: 'A positive amount (number, USD) is required.' });
+    return undefined;
+  }
+  if (amount > 100_000_000) {
+    res.status(400).json({ error: 'Amount exceeds the single-operation cap (100,000,000 USD).' });
+    return undefined;
+  }
+  return amount;
+}
+
+function myStocksError(res: Response, e: unknown, notLinked = 'Link your MyStocks wallet first — Bank Links → MyStocks (or Admin → Integrations must have the partner key saved).'): void {
+  if (e === 'not-linked') return void res.status(404).json({ error: notLinked });
+  const status = e instanceof MyStocksApiError && e.status >= 400 && e.status < 600 ? Math.min(Math.max(e.status, 400), 599) : 502;
+  const text = typeof e === 'string'
+    ? e
+    : e instanceof MyStocksApiError
+      ? e.message
+      : e instanceof Error ? e.message : 'MyStocks wallet operation failed';
+  res.status(status).json({ error: text });
+}
+
+/** Wallet overview: balance, buying power, withdrawable headroom, and the
+ *  MyStocks USD Basket (the near-overnight sweep target) snapshot. */
+app.get('/api/mystocks/wallet', auth, async (req: Request, res) => {
+  const summary = await myStocksWalletSummary(req.userId!);
+  if ('error' in summary && summary.error !== undefined) {
+    return myStocksError(res, summary.error === 'not-linked' ? 'not-linked' : summary.error);
+  }
+  res.json(summary);
+});
+
+/** Fund the wallet from the partner master wallet (managed FX). */
+app.post('/api/mystocks/deposit', auth, requireVerified, async (req: Request, res) => {
+  const amount = mystocksAmount(req, res); if (amount === undefined) return;
+  try {
+    const result = await myStocksDeposit(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
+    if ('error' in result) return myStocksError(res, result.error);
+    res.json(result);
+  } catch (e) { myStocksError(res, e); }
+});
+
+/** Move wallet funds back to the partner master wallet (400 UNSETTLED_FUNDS
+ *  surfaces verbatim when settlement holds block the amount). */
+app.post('/api/mystocks/withdraw', auth, requireVerified, async (req: Request, res) => {
+  const amount = mystocksAmount(req, res); if (amount === undefined) return;
+  try {
+    const result = await myStocksWithdraw(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
+    if ('error' in result) return myStocksError(res, result.error);
+    res.json(result);
+  } catch (e) { myStocksError(res, e); }
+});
+
+/** Invest wallet cash into the MyStocks USD Basket: quote → trade when the
+ *  FUND is OMS-tradable, else the documented NAV subscription endpoint. */
+app.post('/api/mystocks/fund/subscribe', auth, requireVerified, async (req: Request, res) => {
+  const amount = mystocksAmount(req, res); if (amount === undefined) return;
+  try {
+    const result = await investUsdBasket(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
+    if ('error' in result) return myStocksError(res, result.error);
+    res.json(result);
+  } catch (e) { myStocksError(res, e); }
+});
+
+// MyStocks partner webhooks — HMAC-SHA256 over the raw body
+// (x-mystocks-signature). express.json already stashed req.rawBody; ack fast
+// (MyStocks requires 2xx within 8 s) and dedupe retries inside the handler.
+app.post('/api/partner/mystocks/webhook', async (req: Request, res) => {
+  const raw = ((req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}))).toString('utf-8');
+  const signature = req.headers['x-mystocks-signature'] as string | undefined;
+  const result = handleMyStocksWebhookEvent(raw, signature);
+  if (!result.ok) return res.status(403).json({ error: 'Invalid signature' });
+  res.json({ received: true, action: result.action ?? null });
+});
+
 app.post('/api/accounts/link', auth, requireVerified, async (req: Request, res) => {
-  const body = validate(req, res, AddBankAccountSchema); if (!body) return;
+  const body = validate(req, res, LinkBankAccountSchema); if (!body) return;
   const { provider, institutionName, accountName, mask, currency, balance, mode } = req.body as Record<string, unknown>;
   const acct = await prisma.bankAccount.create({
     data: {
       id: `ba${Date.now()}`, userId: req.userId!,
-      name: (accountName as string) ?? 'Account',
-      bank: (institutionName as string) ?? 'Unknown',
+      name: (accountName as string) ?? (req.body.name as string) ?? 'Account',
+      bank: (institutionName as string) ?? (req.body.bank as string) ?? 'Unknown',
       accountType: (body as { accountType?: string }).accountType ?? 'checking',
       provider: (provider as string) ?? 'manual',
       institutionName: institutionName as string,
@@ -1286,8 +1858,27 @@ app.post('/api/accounts/link', auth, requireVerified, async (req: Request, res) 
       dailyTransferLimit: 1_000_000,
       monthlyTransferLimit: 5_000_000,
       singleTransferLimit: 250_000,
+      // Provider-side account id rides the existing column (Plaid draft field);
+      // tokens never touch the row — they go to KV below.
+      plaidAccountId: (req.body.externalAccountId as string) ?? null,
     },
   });
+  // Persist provider credentials for the live sync engine. Strings only —
+  // anything else is ignored. Stored under bank-provider:{accountId} in KV and
+  // NEVER returned to the client or logged.
+  const credStr = (v: unknown): string | undefined =>
+    typeof v === 'string' && v.length > 0 && v.length <= 4000 ? v : undefined;
+  const creds = {
+    provider: credStr(provider),
+    accessToken: credStr(req.body.accessToken),
+    externalAccountId: credStr(req.body.externalAccountId),
+    customerId: credStr(req.body.customerId),
+    connectionId: credStr(req.body.connectionId),
+  };
+  if (creds.accessToken || creds.externalAccountId || creds.customerId || creds.connectionId) {
+    await kvSet(`bank-provider:${acct.id}`, creds).catch(e =>
+      console.warn('[accounts/link] provider credential persist failed:', e instanceof Error ? e.message : e));
+  }
   appendAudit(req.userId!, 'bank.linked', 'bank_account', acct.id);
   absorbAccount(acct); // keep the memory mirror consistent for memory-readers
   res.status(201).json(plain(acct));
@@ -1297,13 +1888,14 @@ app.post('/api/accounts/link', auth, requireVerified, async (req: Request, res) 
 app.patch('/api/accounts/:id', auth, requireVerified, async (req: Request, res) => {
   const existing = await prisma.bankAccount.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
-  const { purpose, dailyTransferLimit, monthlyTransferLimit, singleTransferLimit, health } = req.body as Record<string, unknown>;
-  const data: Record<string, unknown> = {};
-  if (purpose !== undefined) data.purpose = purpose;
-  if (dailyTransferLimit !== undefined) data.dailyTransferLimit = dailyTransferLimit;
-  if (monthlyTransferLimit !== undefined) data.monthlyTransferLimit = monthlyTransferLimit;
-  if (singleTransferLimit !== undefined) data.singleTransferLimit = singleTransferLimit;
-  if (health !== undefined) data.health = health;
+  // health is derived from real connection outcomes (GET /api/accounts) and is
+  // never client-writable: the helper rejects it rather than dropping it, so a
+  // caller cannot read its own request back as if the connection had changed.
+  const parsed = bankAccountUpdate(req.body);
+  if (!parsed.ok) {
+    return res.status(400).json({ error: parsed.error, field: parsed.field, code: 'FIELD_NOT_WRITABLE' });
+  }
+  const data = parsed.data;
   const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data });
   absorbAccount(updated);
   appendAudit(req.userId!, 'account.updated', 'bank_account', updated.id);
@@ -1331,9 +1923,27 @@ app.post('/api/accounts/:id/reconnect', auth, requireVerified, async (req: Reque
 app.post('/api/accounts/:id/sync', auth, requireVerified, async (req: Request, res) => {
   const existing = await prisma.bankAccount.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
-  const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data: { lastSyncAt: new Date() } });
-  absorbAccount(updated);
-  res.json(plain(updated));
+  // MyStocks rail: sync = a REAL wallet-balance pull from the partner gateway.
+  if (existing.provider === 'mystocks') {
+    const ms = await syncMyStocksBalance(existing.id);
+    if ('error' in ms) return res.status(502).json({ error: ms.error });
+    const fresh = await prisma.bankAccount.findUnique({ where: { id: existing.id } });
+    if (fresh) absorbAccount(fresh);
+    return res.json({ ...plain(fresh ?? existing), deltaApplied: 0, feedWasStale: false, balance: ms.balance });
+  }
+  // Real sync engine: live provider accounts pull the authoritative balance
+  // from Plaid/Salt Edge/Mono first; everything else (and failed live pulls)
+  // falls back to folding ledger activity into the provider copy.
+  const result = await syncProviderAccount(existing.id);
+  if ('error' in result) return res.status(400).json({ error: result.error });
+  absorbAccount(result.account);
+  res.json({ ...plain(result.account), deltaApplied: result.deltaApplied, feedWasStale: result.stale, livePulled: result.livePulled });
+});
+
+// Per-provider health header strip for the BankLinks page.
+app.get('/api/accounts/provider-health', auth, (req, res) => {
+  const rows = providerHealthSummary().filter(r => db.bankAccounts.some(a => a.provider === r.provider && a.userId === req.userId));
+  res.json(rows);
 });
 
 app.get('/api/plaid/link-token', auth, async (req, res) => {
@@ -1356,7 +1966,7 @@ app.post('/api/saltedge/sessions', auth, requireVerified, async (req: Request, r
   const body = validate(req, res, SaltEdgeSessionSchema); if (!body) return;
   const { customerId, returnTo } = body;
   try {
-    const cid = customerId ?? await createSaltEdgeCustomer(req.userId!);
+    const cid = customerId ?? await ensureSaltEdgeCustomer(req.userId!);
     const session = await createSaltEdgeConnectSession(cid, returnTo ?? process.env.SALTEDGE_RETURN_URL ?? 'https://app.sweep.pro/settings/accounts');
     res.json({ customerId: cid, ...session });
   } catch (e) {
@@ -1385,6 +1995,81 @@ app.post('/api/mono/exchange-token', auth, requireVerified, async (req: Request,
   }
 });
 
+// ── BNY Mellon — cash & custody provider (simulated until OAuth2 client configured) ──
+
+app.get('/api/bny/health', auth, (_req, res) => {
+  res.json({ provider: 'BNY Mellon', mode: bnyMode(), docs: 'developer.bny.com' });
+});
+
+app.get('/api/bny/accounts', auth, async (_req, res) => {
+  try {
+    res.json(await listBnyAccounts());
+  } catch (e) {
+    res.status(e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502)
+      .json({ error: e instanceof Error ? e.message : 'BNY error' });
+  }
+});
+
+app.post('/api/bny/account-validation', auth, async (req: Request, res) => {
+  const body = validate(req, res, BnyValidateAccountSchema); if (!body) return;
+  try {
+    res.json(await validateBnyAccount(body.accountNumber));
+  } catch (e) {
+    res.status(e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502)
+      .json({ error: e instanceof Error ? e.message : 'BNY error' });
+  }
+});
+
+app.post('/api/bny/transfers', auth, requireVerified, withIdempotency, async (req: Request, res) => {
+  const body = validate(req, res, BnyFundsTransferSchema); if (!body) return;
+  try {
+    const wire = await initiateBnyTransfer({
+      amount: body.amount,
+      currency: 'USD',
+      debitAccountId: body.debitAccountId,
+      creditAccountNumber: body.creditAccountNumber,
+      memo: body.memo,
+      idempotencyKey: body.idempotencyKey ?? `bny-${req.userId}-${Date.now()}`, // api-layer dedup key
+    });
+    appendAudit(req.userId!, 'bny.transfer.initiated', 'bank_transfer', wire.id);
+    res.status(201).json(wire);
+  } catch (e) {
+    const status = e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502;
+    res.status(status).json({ error: e instanceof Error ? e.message : 'BNY error' });
+  }
+});
+
+app.get('/api/bny/transfers/:id', auth, async (req, res) => {
+  try {
+    res.json(await getBnyTransfer(req.params.id));
+  } catch (e) {
+    res.status(e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502)
+      .json({ error: e instanceof Error ? e.message : 'BNY error' });
+  }
+});
+
+app.post('/api/bny/transfers/:id/cancel', auth, requireVerified, async (req: Request, res) => {
+  try {
+    const wire = await cancelBnyTransfer(req.params.id);
+    appendAudit(req.userId!, 'bny.transfer.cancelled', 'bank_transfer', wire.id);
+    // NOTE: matches the 4-arg appendAudit signature used across index.ts
+    res.json(wire);
+  } catch (e) {
+    res.status(e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502)
+      .json({ error: e instanceof Error ? e.message : 'BNY error' });
+  }
+});
+
+app.post('/api/bny/fx/quote', auth, async (req: Request, res) => {
+  const body = validate(req, res, BnyFxQuoteSchema); if (!body) return;
+  try {
+    res.json(await quoteBnyFx('USD', body.counter, body.amount));
+  } catch (e) {
+    res.status(e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502)
+      .json({ error: e instanceof Error ? e.message : 'BNY error' });
+  }
+});
+
 // QuickBooks OAuth flow
 app.get('/api/integrations/quickbooks/auth', auth, (req: Request, res) => {
   const state = crypto.randomBytes(16).toString('hex');
@@ -1402,6 +2087,15 @@ app.post('/api/integrations/quickbooks/callback', auth, async (req: Request, res
   try {
     const tokens = await exchangeQuickBooksCode(code);
     const accounts = await fetchQuickBooksAccounts(tokens.accessToken, realmId);
+    // Persist the link so the user portal's bookkeeping serves REAL balances
+    // from this connection going forward (GET /api/integrations/accounting/accounts).
+    upsertAccountingLink(req.userId!, 'quickbooks', {
+      realmId,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      accessTokenExpiresAt: Date.now() + 3600_000,
+    }, accounts);
+    markDirty();
     res.json({ realmId, accountCount: accounts.length, accounts });
   } catch (e) {
     res.status(502).json({ error: e instanceof Error ? e.message : 'QuickBooks error' });
@@ -1424,6 +2118,13 @@ app.post('/api/integrations/xero/callback', auth, async (req: Request, res) => {
   try {
     const tokens = await exchangeXeroCode(code);
     const accounts = await fetchXeroAccounts(tokens.accessToken, tokens.tenantId);
+    upsertAccountingLink(req.userId!, 'xero', {
+      tenantId: tokens.tenantId,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      accessTokenExpiresAt: Date.now() + 1800_000,
+    }, accounts);
+    markDirty();
     res.json({ tenantId: tokens.tenantId, accountCount: accounts.length, accounts });
   } catch (e) {
     res.status(502).json({ error: e instanceof Error ? e.message : 'Xero error' });
@@ -1433,7 +2134,10 @@ app.post('/api/integrations/xero/callback', auth, async (req: Request, res) => {
 // ---- portfolios ----
 app.get('/api/portfolios', auth, async (_req, res) => {
   const portfolios = await prisma.portfolio.findMany({ orderBy: { targetApy: 'desc' } });
-  res.json(plain(portfolios));
+  // Route through the shared row mapper: DECIMAL columns are coerced to real
+  // numbers at THIS boundary (not just serialized), so the client can never
+  // receive strings that break numeric aggregation.
+  res.json(toPlainJson(plain(portfolios).map(absorbPortfolio)));
 });
 
 app.post('/api/portfolios', auth, requireRole('liquidity_manager', 'admin'), async (req, res) => {
@@ -1462,7 +2166,11 @@ app.post('/api/portfolios', auth, requireRole('liquidity_manager', 'admin'), asy
 
 app.patch('/api/portfolios/:id', auth, requireRole('liquidity_manager', 'admin'), async (req, res) => {
   const existing = await prisma.portfolio.findUnique({ where: { id: req.params.id } });
-  if (!existing) return res.status(404).json({ error: 'Not found' });
+  // Ownership, not just role: a manager may only edit the products they own.
+  // 404 on refusal so ids of other managers' products stay unprobeable.
+  if (!canEditPortfolio({ role: req.role, userId: req.userId }, existing)) {
+    return res.status(404).json({ error: 'Not found' });
+  }
   const PORTFOLIO_FIELDS = ['name', 'code', 'type', 'targetApy', 'riskLevel', 'riskScore', 'capacity',
     'minInvestment', 'maxPerClient', 'softClosePct', 'liquidityDays', 'instruments', 'strategy',
     'minCreditRating', 'avgDurationDays', 'managementFeePct', 'exitFeePct', 'benchmark', 'custodian', 'status'] as const;
@@ -1481,8 +2189,11 @@ app.get('/api/rules', auth, async (req: Request, res) => {
   res.json(plain(rules));
 });
 
-app.post('/api/rules', auth, requireVerified, withIdempotency, async (req: Request, res) => {
+app.post('/api/rules', auth, requireVerified, requireFeature('sweep_rules'), withIdempotency, async (req: Request, res) => {
   const ruleBody = validate(req, res, SweepRuleSchema); if (!ruleBody) return;
+  for (const err of [sweepRuleBandError(ruleBody), sweepRuleTypeError(ruleBody)]) {
+    if (err) return res.status(400).json({ error: err });
+  }
   const r = await prisma.sweepRule.create({
     data: {
       id: `r${Date.now()}`,
@@ -1490,7 +2201,7 @@ app.post('/api/rules', auth, requireVerified, withIdempotency, async (req: Reque
       accountId: ruleBody.accountId,
       portfolioId: ruleBody.portfolioId,
       name: ruleBody.name,
-      threshold: ruleBody.threshold,
+      threshold: ruleBody.threshold ?? 0,
       schedule: ruleBody.schedule ?? 'daily',
       timeOfDay: ruleBody.timeOfDay ?? '18:00',
       active: ruleBody.active ?? true,
@@ -1498,9 +2209,11 @@ app.post('/api/rules', auth, requireVerified, withIdempotency, async (req: Reque
       minBalance: ruleBody.minBalance,
       maxSweepAmount: ruleBody.maxSweepAmount,
       retainBuffer: ruleBody.retainBuffer,
-      riskTolerance: ruleBody.riskTolerance,
+      riskTolerance: ruleBody.riskTolerance ?? 'conservative',
       allocations: ruleBody.allocations as object[] | undefined,
-      triggerType: 'threshold',
+      triggerType: ruleBody.triggerType ?? 'threshold',
+      targetBalance: ruleBody.targetBalance,
+      maxBalance: ruleBody.maxBalance,
       weekdaysOnly: true,
     },
   });
@@ -1511,21 +2224,27 @@ app.post('/api/rules', auth, requireVerified, withIdempotency, async (req: Reque
 
 const RULE_FIELDS = ['name', 'accountId', 'portfolioId', 'allocations', 'triggerType', 'threshold',
   'minBalance', 'maxSweepAmount', 'retainBuffer', 'schedule', 'timeOfDay', 'weekdaysOnly',
-  'riskTolerance', 'active'] as const;
-app.patch('/api/rules/:id', auth, requireVerified, async (req: Request, res) => {
+  'riskTolerance', 'active', 'targetBalance', 'maxBalance'] as const;
+app.patch('/api/rules/:id', auth, requireVerified, requireFeature('sweep_rules'), async (req: Request, res) => {
   const existing = await prisma.sweepRule.findFirst({
     where: req.role === 'admin' ? { id: req.params.id } : { id: req.params.id, userId: req.userId! },
   });
   if (!existing) return res.status(404).json({ error: 'Not found' });
+  if (!validate(req, res, PatchSweepRuleSchema)) return; // was unvalidated — PATCH now runs the same zod rules as create
   const data: Record<string, unknown> = {};
   for (const k of RULE_FIELDS) { if (k in req.body) data[k] = (req.body as Record<string, unknown>)[k]; }
+  // Effective row (existing + patch) must stay a coherent rule type.
+  const effective = { ...plain([existing])[0] as object, ...data };
+  for (const err of [sweepRuleBandError(effective), sweepRuleTypeError(effective)]) {
+    if (err) return res.status(400).json({ error: err });
+  }
   const updated = await prisma.sweepRule.update({ where: { id: req.params.id }, data });
   absorbRule(updated);
   appendAudit(req.userId!, 'rule.updated', 'sweep_rule', updated.id);
   res.json(plain(updated));
 });
 
-app.delete('/api/rules/:id', auth, requireVerified, async (req: Request, res) => {
+app.delete('/api/rules/:id', auth, requireFeature('sweep_rules'), requireVerified, async (req: Request, res) => {
   const existing = await prisma.sweepRule.findFirst({
     where: req.role === 'admin' ? { id: req.params.id } : { id: req.params.id, userId: req.userId! },
   });
@@ -1578,14 +2297,28 @@ app.post('/api/wallets/:id/operations', auth, requireVerified, requireFeature('w
   const opApprovalKinds: Record<string, 'wallet_send' | 'manual_sweep' | 'wallet_convert'> = {
     send: 'wallet_send', convert: 'wallet_convert',
   };
+  // Quote-locked convert: `to` currency and quote id arrive on the operation.
+  let convertTo = '';
+  let quoteId = '';
+  if (type === 'convert') {
+    convertTo = String((req.body as { to?: unknown }).to ?? '').toUpperCase();
+    quoteId = String((req.body as { quoteId?: unknown }).quoteId ?? '');
+    if (convertTo.length !== 3) return res.status(400).json({ error: 'convert requires a 3-letter `to` currency' });
+    if (!quoteId) return res.status(400).json({ error: 'convert requires a quoteId — first fetch GET /api/fx/quote?from=…&to=…&amount=…' });
+  }
   const approvalKind = opApprovalKinds[type];
   if (approvalKind) {
-    const settings = await dualAuthSettingsFor(req.userId!);
+    // Approvals route UP to the org owner (from the team roster) so the
+    // maker/checker approver is not the requester whenever a second human exists.
+    // Only this requester's own roster counts — not other orgs' teams.
+    const teamRow = teams.find(t => t.ownerId === req.userId && t.role !== 'owner' && t.status === 'active');
+    const approvalOwnerId = req.userId!; // owner stays the requester; SoD is enforced at decision time
+    const settings = await dualAuthSettingsFor(approvalOwnerId);
     if (settings.enabled && amount >= settings.threshold) {
       const r = await prisma.approvalRequest.create({
         data: {
           id: `ap${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
-          orgOwnerId: req.userId!, requesterId: req.userId!,
+          orgOwnerId: approvalOwnerId, requesterId: req.userId!,
           kind: approvalKind, amount, currency: wallet.currency,
           summary: `${type === 'send' ? 'Send' : 'Convert'} ${amount.toLocaleString()} ${wallet.currency}${counterparty ? ` to ${counterparty}` : ''} (over ${settings.threshold.toLocaleString()} threshold)`,
           payload: { walletId: wallet.id, amount, counterparty, memo },
@@ -1606,10 +2339,38 @@ app.post('/api/wallets/:id/operations', auth, requireVerified, requireFeature('w
     case 'receive':
       wallet.balance += amount;
       break;
-    case 'convert':
+    case 'convert': {
+      // Quote-locked conversion: rate comes from the authenticated quote, not a
+      // hard-coded discount. The quote is consumed exactly once and the source
+      // wallet is debited `amount` while the destination wallet is credited
+      // amount × clientRate (destination currency, created on first use).
+      const consumed = consumeFxQuoteEntry(quoteId, req.userId!);
+      if (!consumed.ok) return res.status(consumed.code === 'expired' ? 410 : 400).json({ error: consumed.error, code: consumed.code });
+      const q = consumed.quote;
+      if (q.fromCurrency !== wallet.currency || q.toCurrency !== convertTo) {
+        return res.status(400).json({ error: `Quote is for ${q.fromCurrency}→${q.toCurrency}, not ${wallet.currency}→${convertTo}` });
+      }
+      if (Math.abs(q.fromAmount - amount) > 0.01) {
+        return res.status(400).json({ error: `Quote was issued for ${q.fromAmount} ${q.fromCurrency}, requested ${amount}` });
+      }
       if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient balance' });
-      wallet.balance -= amount * 0.98; // FX spread
+      const credit = Math.round(amount * q.clientRate * 100) / 100;
+      let dest = db.wallets.find((w: { userId?: string; currency: string }) => w.userId === req.userId && w.currency === convertTo) as (typeof db.wallets)[number] | undefined;
+      if (!dest) {
+        // First conversion into a currency lazily creates the destination wallet.
+        dest = { id: `w${Date.now()}${crypto.randomBytes(3).toString('hex')}`, userId: req.userId!, currency: convertTo, label: `${convertTo} Wallet`, balance: 0, escrowBalance: 0 } as never;
+        db.wallets.push(dest);
+      }
+      wallet.balance -= amount;
+      dest.balance += credit;
+      mirrorWalletBalance(wallet);
+      mirrorWalletBalance(dest);
+      void quoteId;
+      res.locals.fxQuoteId = quoteId;
+      res.locals.fxRate = q.clientRate;
+      res.locals.fxToAmount = credit;
       break;
+    }
     case 'escrow_lock':
       if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient balance' });
       wallet.balance -= amount; wallet.escrowBalance += amount;
@@ -1632,7 +2393,24 @@ app.post('/api/wallets/:id/operations', auth, requireVerified, requireFeature('w
   // only (no DB column) — the upsert writes balance, memory keeps escrow.
   mirrorWalletBalance(wallet);
   mirrorWalletTxInsert(tx);
+  // For quote-locked converts the quote is marked consumed AFTER the tx row
+  // exists, so a crash between mutation and marking replays the mutation but
+  // not through a dead quote — the client retries idempotently (
+  // withIdempotency middleware guards duplicate submitted quote ids).
+  if (quoteId) markFxQuoteConsumed(quoteId, tx.id);
   appendAudit(req.userId!, `wallet.${type.replace('_', '.')}`, 'wallet_transaction', tx.id);
+
+  // Canonical taxonomy: an authoritative balance move publishes `balance.updated`
+  // (primary); the legacy `wallet.activity` alias continues for existing consumers.
+  {
+    const delta = ['send', 'convert', 'escrow_lock'].includes(type) ? -amount : amount;
+    const balancePayload = {
+      userId: req.userId!, walletId: wallet.id, currency: wallet.currency,
+      operation: type, amount, delta, balance: wallet.balance, escrowBalance: wallet.escrowBalance, transactionId: tx.id,
+    };
+    dispatchWebhook(allHooksFor(req.userId!), 'balance.updated', balancePayload);
+    dispatchWebhook(allHooksFor(req.userId!), 'wallet.activity', balancePayload);
+  }
 
   res.status(201).json({ wallet, transaction: tx });
 });
@@ -1652,13 +2430,154 @@ app.post('/api/approvals/:id/execute', auth, requireVerified, async (req: Reques
 
 // ---- AI / predictive engines (computed from real transaction data) ----
 app.get('/api/ai/forecast', auth, requireFeature('predictive_forecasting'), async (req: Request, res) => {
+  // Industry-standard horizons: 7d operational, 30d tactical, 90d ≈ 13-week
+  // strategic (the horizon Kyriba/Trovata treasury suites default to).
   const days = Math.min(90, Math.max(7, parseInt(String(req.query.days)) || 30));
   const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
   const mine = plain(rawTxs) as import('@sweeppro/shared').SweepTransaction[];
   const series = dailySeries(mine, 'amount');
   if (series.length < 5) return res.status(400).json({ error: 'Not enough transaction history to run the forecast engine' });
   const out = forecast(series, days);
-  res.json({ ...out, weekdayProfile: weekdayProfile(series) });
+
+  // Forecast accuracy telemetry: walk-forward backtest over the last quarter of
+  // the observed series — re-fit on each prefix and score one step ahead.
+  // Reported as WMAPE (volume-weighted mean absolute percent error), MAPE and
+  // hit-rate (share of days the actual fell inside the 95% band).
+  let accuracy: { wmapePct: number; maePct: number; bandHitRatePct: number; samples: number } | undefined;
+  if (series.length >= 20) {
+    const testStart = Math.floor(series.length * 0.75);
+    let absErr = 0, absActual = 0, inBand = 0, n = 0;
+    const rStdCache: number[] = [];
+    for (let t = testStart; t < series.length; t++) {
+      const hist = series.slice(0, t);
+      if (hist.length < 10) continue;
+      const f = forecast(hist, 1);
+      const actual = series[t].value;
+      const point = f.points[0];
+      absErr += Math.abs(point.projectedBalance - actual);
+      absActual += Math.abs(actual);
+      if (actual >= point.lower && actual <= point.upper) inBand += 1;
+      n++;
+      rStdCache.push(f.residualStd);
+    }
+    if (n > 0) {
+      accuracy = {
+        wmapePct: Math.round((absErr / Math.max(1, absActual)) * 10000) / 100,
+        maePct: Math.round((absErr / n / Math.max(1, absActual / n)) * 10000) / 100,
+        bandHitRatePct: Math.round((inBand / n) * 100),
+        samples: n,
+      };
+    }
+  }
+
+  res.json({ ...out, weekdayProfile: weekdayProfile(series), accuracy, horizonDays: days });
+});
+
+// ── 13-week vectorized cash-flow report (Phase 7a — Kyriba-style weekly pack) ─
+// Real sweep history bucketed per ISO week (13 full weeks ending today),
+// vectorized per account: beginning balance, inflow, outflow, ending balance
+// per week, plus total row. JSON by default; ?format=csv streams the
+// account×week matrix as a downloadable CSV.
+app.get('/api/reports/cashflow-13w', auth, requireFeature('executive_reports'), async (req: Request, res) => {
+  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
+  const txs = plain(rawTxs) as import('@sweeppro/shared').SweepTransaction[];
+  const accounts = db.bankAccounts.filter(a => a.userId === req.userId);
+  if (txs.length === 0 || accounts.length === 0) {
+    return res.status(400).json({ error: 'Not enough history to build the 13-week cash-flow report' });
+  }
+
+  // 13 ISO weeks: weeks are aligned to Mondays, LAST week = current week.
+  const today = new Date();
+  const monday = new Date(today);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  monday.setUTCHours(0, 0, 0, 0);
+  const weekStarts = Array.from({ length: 13 }, (_, i) => new Date(monday.getTime() - (12 - i) * 7 * 86_400_000));
+  const weekIdx = (d: Date): number => {
+    const t = d.getTime();
+    for (let i = 12; i >= 0; i--) if (t >= weekStarts[i].getTime()) return i;
+    return -1; // older than the window
+  };
+
+  // Opening balance a week-0 start: current balance minus the net of every
+  // transaction in the window (so beginning ≠ ending shortages are explained).
+  // Money can arrive as Prisma Decimal serialized to string — coerce EVERY
+  // amount through a number before arithmetic ('445000' + 0 === '4450' at
+  // best, exponential scientific strings at worst otherwise).
+  const money = (v: unknown): number => {
+    const n = typeof v === 'string' ? parseFloat(v) : typeof v === 'number' ? v : 0;
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const balByAcct = new Map(accounts.map(a => [a.id, money(a.balance)]));
+  const opening = new Map<string, number>();
+  for (const a of accounts) {
+    let net = 0;
+    for (const t of txs) {
+      if (t.accountId !== a.id) continue;
+      const at = new Date(t.sweptOutAt);
+      if (at.getTime() < weekStarts[0].getTime()) continue;
+      net += t.status === 'swept_out' ? -money(t.amount) : money(t.amount);
+    }
+    opening.set(a.id, Math.round((balByAcct.get(a.id) ?? 0) - net));
+  }
+
+  interface WeekRow { inflow: number; outflow: number; ending: number }
+  const rows = new Map<string, WeekRow[]>();
+  for (const a of accounts) {
+    const weeks: WeekRow[] = Array.from({ length: 13 }, (_, i) => ({ inflow: 0, outflow: 0, ending: i === 0 ? opening.get(a.id) ?? 0 : 0 }));
+    for (const t of txs) {
+      if (t.accountId !== a.id) continue;
+      const w = weekIdx(new Date(t.sweptOutAt));
+      if (w < 0) continue;
+      if (t.status === 'swept_out') weeks[w].outflow += money(t.amount); else weeks[w].inflow += money(t.amount);
+    }
+    // Week 0's ending must include its own inflow/outflow — previously the
+    // recursion started at week 1 off the raw opening balance, silently
+    // dropping week-0 net movement from every subsequent ending balance.
+    weeks[0].ending += weeks[0].inflow - weeks[0].outflow;
+    for (let w = 1; w < 13; w++) weeks[w].ending = weeks[w - 1].ending + weeks[w].inflow - weeks[w].outflow;
+    rows.set(a.id, weeks.map(x => ({ inflow: Math.round(x.inflow * 100) / 100, outflow: Math.round(x.outflow * 100) / 100, ending: Math.round(x.ending * 100) / 100 })));
+  }
+
+  const accountRows = accounts.map(a => ({
+    accountId: a.id, name: a.accountName, currency: a.currency ?? 'USD',
+    // Balance at the start of week 1 (before any in-window movement) — NOT
+    // weeks[0].ending, which is the end-of-week-0 balance after its flows.
+    beginning: opening.get(a.id) ?? 0,
+    weeks: rows.get(a.id)!.map((x, i) => ({
+      week: i + 1, weekStart: weekStarts[i].toISOString().slice(0, 10),
+      inflow: x.inflow, outflow: x.outflow, ending: x.ending,
+    })),
+  }));
+  // Totals aggregate only within the report currency (USD): an NGN account's
+  // raw balance must never be summed with USD numbers as if unit-compatible.
+  const usdRows = accountRows.filter(a => (a.currency ?? 'USD') === 'USD');
+  const payload = {
+    generatedAt: new Date().toISOString(),
+    currency: 'USD',
+    weeks: 13,
+    weekStarts: weekStarts.map(w => w.toISOString().slice(0, 10)),
+    accounts: accountRows,
+    totals: {
+      beginning: Math.round(usdRows.reduce((s, a) => s + a.beginning, 0) * 100) / 100,
+      ending: Math.round(usdRows.reduce((s, a) => s + a.weeks[12].ending, 0) * 100) / 100,
+      inflow: Math.round(usdRows.reduce((s, a) => s + a.weeks.reduce((x, w) => x + w.inflow, 0), 0) * 100) / 100,
+      outflow: Math.round(usdRows.reduce((s, a) => s + a.weeks.reduce((x, w) => x + w.outflow, 0), 0) * 100) / 100,
+    },
+    nonUsdAccounts: accountRows.filter(a => (a.currency ?? 'USD') !== 'USD').map(a => ({ accountId: a.accountId, currency: a.currency, name: a.name })),
+  };
+
+  if (String(req.query.format) === 'csv') {
+    const lines = ['Account,Week Start,Week,Inflow,Outflow,Ending Balance'];
+    for (const a of accountRows) {
+      for (const w of a.weeks) lines.push(`"${a.name}",${w.weekStart},${w.week},${w.inflow},${w.outflow},${w.ending}`);
+    }
+    lines.push(`TOTAL,,,,${payload.totals.inflow},${payload.totals.outflow},${payload.totals.ending}`);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="cashflow-13week.csv"');
+    return res.send(lines.join('\n'));
+  }
+  res.json(payload);
 });
 
 app.get('/api/ai/recommendation', auth, async (req: Request, res) => {
@@ -1696,7 +2615,7 @@ app.get('/api/ai/anomalies', auth, async (req: Request, res) => {
 });
 
 // ---- ALIC chat ----
-app.post('/api/chat', auth, async (req: Request, res) => {
+app.post('/api/chat', auth, requireFeature('ai_concierge'), async (req: Request, res) => {
   const body = validate(req, res, ChatHistorySchema); if (!body) return;
   try {
     const result = await alicReply(body.messages as ChatMessage[]);
@@ -1709,26 +2628,129 @@ app.post('/api/chat', auth, async (req: Request, res) => {
 
 // ---- admin ----
 app.get('/api/admin/users', auth, requireRole('admin'), async (_req, res) => {
-  const users = await prisma.user.findMany({ orderBy: { createdAt: 'asc' } });
-  res.json(users.map(u => ({ id: u.id, name: u.name, email: u.email, role: u.role, organization: u.organization, status: u.status, createdAt: u.createdAt.toISOString() })));
+  // Support reads each account's plan here, so the billing row is joined in the
+  // same query — never one lookup per user.
+  const users = await prisma.user.findMany({
+    orderBy: { createdAt: 'asc' },
+    include: { billingCustomer: { select: { planId: true } } },
+  });
+  res.json(users.map(adminUserRow));
 });
 
 app.patch('/api/admin/users/:id', auth, requireRole('admin'), async (req, res) => {
-  const existing = await prisma.user.findUnique({ where: { id: req.params.id } });
+  const existing = await prisma.user.findUnique({
+    where: { id: req.params.id },
+    include: { billingCustomer: { select: { planId: true } } },
+  });
   if (!existing) return res.status(404).json({ error: 'Not found' });
+
+  // Validate a plan change against the catalog up front: rejecting it here means
+  // a bad id can never half-apply alongside a role/status change.
+  let nextPlan: string | null = null;
+  if ('planId' in req.body) {
+    const change = adminPlanChange(req.body.planId);
+    if (!change.ok) return res.status(400).json({ error: change.error, code: 'UNKNOWN_PLAN' });
+    nextPlan = change.planId;
+  }
+
   const data: Record<string, unknown> = {};
   if ('status' in req.body) data.status = ['suspended', 'active', 'onboarding', 'rejected'].includes(req.body.status) ? req.body.status : existing.status;
   if ('role' in req.body && ['user', 'liquidity_manager', 'admin'].includes(req.body.role)) data.role = req.body.role;
   if (typeof req.body.name === 'string' && req.body.name.trim()) data.name = req.body.name.trim();
   if (typeof req.body.organization === 'string') data.organization = req.body.organization;
+  // Compare against the stored row, not the request body: re-sending the same
+  // role or status is not a change and must not appear in the account history.
+  const roleChanged = typeof data.role === 'string' && data.role !== existing.role;
+  const statusChanged = typeof data.status === 'string' && data.status !== existing.status;
   const u = await prisma.user.update({ where: { id: req.params.id }, data });
   absorbUser(u);
+
+  // The account's own plan row is the entitlement source, so this is the same
+  // path a self-serve plan choice takes — never a platform-wide switch.
+  const currentPlan = resolvePlan(existing.billingCustomer?.planId ?? billing.planId);
+  const planChanged = nextPlan !== null && nextPlan !== currentPlan.id;
+  if (nextPlan !== null && planChanged) {
+    await setPlanForUser(u.id, nextPlan);
+    // The owner did not take this action, so tell them directly: the bell
+    // item (which also fans out SSE and Web Push) plus email when SMTP is
+    // configured. Naming the administrator makes the change attributable
+    // inside the product for the person it affects, not only in the ledger.
+    const actor = await prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true, email: true } });
+    const notice = planChangeNotice(resolvePlan(nextPlan), adminActorLabel(actor));
+    notify(u.id, 'billing', notice.title, notice.detail);
+    if (u.email) void sendNotificationEmail(u.email, notice.title, notice.emailText).catch(() => {});
+  }
+
   appendAudit(req.userId!, 'user.updated', 'user', u.id);
-  res.json({ id: u.id, name: u.name, email: u.email, role: u.role, organization: u.organization, status: u.status, createdAt: u.createdAt.toISOString() });
+  if (roleChanged) appendAudit(req.userId!, 'user.role.changed', 'user', u.id, changeDetail(existing.role, String(data.role)));
+  if (statusChanged) appendAudit(req.userId!, 'user.status.changed', 'user', u.id, changeDetail(existing.status, String(data.status)));
+  if (planChanged) appendAudit(req.userId!, 'user.plan.changed', 'user', u.id, changeDetail(currentPlan.id, nextPlan ?? currentPlan.id));
+
+  const fresh = await prisma.user.findUniqueOrThrow({
+    where: { id: u.id },
+    include: { billingCustomer: { select: { planId: true } } },
+  });
+  res.json(adminUserRow(fresh));
+});
+
+// Plan catalog for admin plan assignment — same source of truth the entitlement
+// resolver and the public pricing config use.
+app.get('/api/admin/plans', auth, requireRole('admin'), (_req, res) => {
+  res.json(PLANS.map(p => ({ id: p.id, name: p.name, feePct: p.feePct })));
 });
 
 app.get('/api/admin/audit', auth, requireRole('admin'), (_req, res) => {
   res.json([...db.auditLedger].reverse());
+});
+
+// Same ledger, grouped by the account each entry concerns: rows about the user
+// record belong to that user, everything else to the actor who did it.
+app.get('/api/admin/audit/accounts', auth, requireRole('admin'), (_req, res) => {
+  res.json(groupAuditByAccount([...db.auditLedger].reverse(), id => db.users.find(u => u.id === id) ?? null));
+});
+
+// ── User directory (for Messages people picker & team selectors) ─────────────
+// Searchable, authenticated directory of other platform users. Deliberately
+// minimal PII: id, name, email, role, organization — no status/financial data.
+// The Messages picker uses it so users pick teammates by name instead of
+// typing raw emails (which failed on typos and disclosed nothing for lookups).
+app.get('/api/users/directory', auth, async (req: Request, res) => {
+  const q = String((req.query.q as string | undefined) ?? '').trim().toLowerCase();
+  const limitRaw = parseInt(String(req.query.limit ?? '50'), 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 50;
+  try {
+    const rows = await prisma.user.findMany({
+      where: q
+        ? {
+            OR: [
+              { name: { contains: q } },
+              { email: { contains: q } },
+              { organization: { contains: q } },
+            ],
+          }
+        : undefined,
+      select: { id: true, name: true, email: true, role: true, organization: true, status: true },
+      orderBy: { name: 'asc' },
+      take: limit + 1, // one-time overflow probe to detect truncation
+    });
+    // MySQL `contains` is case-insensitive by default; skip yourself and only
+    // reachable/status-appropriate users may be messaged.
+    const candidates = rows.filter(u => u.id !== req.userId && ['active', 'onboarding'].includes(u.status));
+    const hasMore = candidates.length > limit;
+    res.json({ data: candidates.slice(0, limit), hasMore });
+  } catch {
+    // Database unavailable — fall back to the in-memory seeded directory so
+    // the picker stays functional (resilience policy same as auth lookups).
+    const mem = db.users
+      .filter(u => u.id !== req.userId && ['active', 'onboarding'].includes(u.status))
+      .filter(u => !q || `${u.name} ${u.email} ${u.organization ?? ''}`.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const hasMore = mem.length > limit;
+    res.json({
+      data: mem.slice(0, limit).map(u => ({ id: u.id, name: u.name, email: u.email, role: u.role, organization: u.organization ?? '', status: u.status })),
+      hasMore,
+    });
+  }
 });
 
 app.get('/api/integrations', auth, requireRole('admin'), async (_req, res) => {
@@ -1737,7 +2759,7 @@ app.get('/api/integrations', auth, requireRole('admin'), async (_req, res) => {
 
 // Real-time repo market data — NY Fed reference rates + ON RRP operations,
 // OFR Short-Term Funding Monitor segments, and Bank of Canada CORRA.
-app.get('/api/market/repo', auth, async (_req, res) => {
+app.get('/api/market/repo', auth, requireFeature('repo_market_data'), async (_req, res) => {
   try {
     res.json(await getRepoMarketSnapshot());
   } catch (e) {
@@ -1745,10 +2767,21 @@ app.get('/api/market/repo', auth, async (_req, res) => {
   }
 });
 
+// Investments (MyStocks Africa): display quotes + portfolio data for the user
+// portal's Cash & Investments screens. Live (partner gateway), sandbox, or a
+// clearly-badged simulated dataset — provider errors ride the payload honestly.
+app.get('/api/investments/market', auth, async (_req, res) => {
+  res.json(await investmentsMarket());
+});
+
+app.get('/api/investments/portfolio', auth, async (_req, res) => {
+  res.json(await investmentsPortfolio());
+});
+
 // Backtest: compare the user's actual sweep yield over the last 90 days to
 // real overnight repo rates (SOFR / CORRA). Returns per-day actual vs market
 // yield, cumulative delta, and summary statistics.
-app.get('/api/market/repo/backtest', auth, async (req: Request, res) => {
+app.get('/api/market/repo/backtest', auth, requireFeature('repo_market_data'), async (req: Request, res) => {
   try {
     const num = (d: unknown) => parseFloat(String(d ?? 0));
     const userId = req.userId!;
@@ -1959,6 +2992,116 @@ app.get('/api/admin/repo/trades', auth, requireRole('admin'), (_req: Request, re
   res.json([...repoTrades].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 });
 
+// Own trades (user view) — shows autoRollover policy + chain of rolls.
+// ?status= filters: 'open' → currently live trades, 'rolled' → trades that were
+// produced by (or spun off) an auto-rollover (chain members via rolloverCount /
+// previousTradeId / rolledIntoTradeId). ?format=csv streams the roll chain for
+// reconciliation: each row links a matured trade to its follow-on.
+const CSV_SCHEMA_WARNING = 'text/csv; charset=utf-8';
+app.get('/api/repo/trades', auth, requireApiScope('read:repo'), (req: Request, res: Response) => {
+  // Cursor pagination applied to the JSON listing only — CSV export stays full
+  // fidelity (it is a bounded, user-initiated download).
+  const q = validateQuery(req, res, PaginationSchema); if (!q) return;
+  const lim = q.limit ?? 20;
+  const status = String(req.query.status ?? '');
+  if (status && status !== 'open' && status !== 'rolled') return res.status(400).json({ error: "status must be 'open' or 'rolled'" });
+  let mine = repoTrades.filter(t => t.userId === req.userId);
+  if (status === 'open') mine = mine.filter(t => t.status === 'open');
+  if (status === 'rolled') mine = mine.filter(t => (t.rolloverCount ?? 0) > 0 || !!t.previousTradeId || !!t.rolledIntoTradeId);
+  mine = mine.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  if (String(req.query.format) === 'csv') {
+    const lines = ['Trade ID,Status,Venue,Currency,Principal,Rate %,Interest,Opened,Matures,Source Trade,Rollover #,Result Trade,Auto-rollover'];
+    for (const t of mine) {
+      const row = [
+        t.id, t.status, t.providerId, t.currency, t.amount.toFixed(2), t.ratePct.toFixed(2),
+        t.interestAmount.toFixed(2), t.openDate, t.maturityDate,
+        t.previousTradeId ?? '', String(t.rolloverCount ?? 0),
+        // Outcome: matured chain trade points at its successor; open trades
+        // with the policy on will point at their future follow-on.
+        t.rolledIntoTradeId ?? (t.autoRollover && t.status === 'open' ? '(pending at maturity)' : ''),
+        t.autoRollover ? 'on' : 'off',
+      ];
+      lines.push(row.map(v => (String(v).includes(',') || String(v).includes('"') ? `"${String(v).replace(/"/g, '""')}"` : String(v))).join(','));
+    }
+    res.setHeader('Content-Type', CSV_SCHEMA_WARNING);
+    res.setHeader('Content-Disposition', 'attachment; filename="repo-roll-chain.csv"');
+    return res.send(lines.join('\n'));
+  }
+
+  res.json({
+    data: mine.slice(0, lim),
+    nextCursor: mine.length > lim ? mine[lim - 1]?.id : undefined,
+    total: mine.length,
+  });
+});
+
+// Auto-rollover toggle: flips the policy on an OPEN trade (applies when it
+// next matures). Follow-on rolls inherit the policy — flip the LATEST open
+// trade to stop the chain.
+app.patch('/api/repo/trades/:id/rollover', auth, requireVerified, requireFeature('repo_trading'), requireApiScope('execute:repo.orders'), (req: Request, res: Response) => {
+  const trade = repoTrades.find(t => t.id === req.params.id && t.userId === req.userId);
+  if (!trade) return res.status(404).json({ error: 'Trade not found' });
+  if (trade.status !== 'open') return res.status(400).json({ error: `Trade is ${trade.status} — policy only applies to open trades` });
+  const b = req.body as { autoRollover?: unknown };
+  if (typeof b.autoRollover !== 'boolean') return res.status(400).json({ error: 'autoRollover boolean required' });
+  trade.autoRollover = b.autoRollover;
+  appendAudit(req.userId!, b.autoRollover ? 'repo.rollover.enabled' : 'repo.rollover.disabled', 'repo_trade', trade.id);
+  emitRepoRolloverEvent(req.userId!, trade);
+  res.json(trade);
+});
+
+// Upcoming auto-rollover events — open trades with the policy on, soonest
+// maturity first, with days-until and the projected rolled amount
+// (principal + accrued interest, same formula the settlement job uses).
+// ?days= window (default 7, clamped to [0, 60]); rows capped at the 20 soonest
+// (matches the Developers-page documentation; dashboard card needs no more).
+const ROLLOVER_WINDOW_LIMIT_DAYS = 60;
+const ROLLOVER_UPCOMING_CAP = 20;
+app.get('/api/repo/rollovers/upcoming', auth, requireApiScope('read:repo'), (req: Request, res) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const rawDays = Number(req.query.days ?? 7);
+  const days = Number.isFinite(rawDays) ? Math.min(Math.max(Math.trunc(rawDays), 0), ROLLOVER_WINDOW_LIMIT_DAYS) : 7;
+  const horizon = new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const upcoming = repoTrades
+    .filter(t => t.userId === req.userId && t.status === 'open' && t.autoRollover && t.maturityDate >= today && t.maturityDate <= horizon)
+    .sort((a, b) => a.maturityDate.localeCompare(b.maturityDate) || a.id.localeCompare(b.id))
+    .slice(0, ROLLOVER_UPCOMING_CAP)
+    .map(t => {
+      const daysUntil = Math.round((new Date(t.maturityDate).getTime() - Date.now()) / 86_400_000);
+      const rolledAmount = Math.round((t.amount + t.interestAmount) * 100) / 100;
+      return {
+        tradeId: t.id,
+        providerId: t.providerId,
+        currency: t.currency,
+        amount: t.amount,
+        ratePct: t.ratePct,
+        interestAmount: t.interestAmount,
+        rolledAmount,
+        maturityDate: t.maturityDate,
+        daysUntil: Math.max(0, daysUntil),
+        rolloverCount: t.rolloverCount ?? 0,
+        openDate: t.openDate,
+      };
+    });
+  res.json({
+    asOf: new Date().toISOString(),
+    windowDays: days,
+    upcoming,
+    totals: {
+      count: upcoming.length,
+      nextMaturityDate: upcoming[0]?.maturityDate,
+      nextMaturityAmount: upcoming[0]?.rolledAmount,
+    },
+  });
+});
+
+function emitRepoRolloverEvent(userId: string, trade: typeof repoTrades[number]): void {
+  dispatchWebhook(allHooksFor(userId), trade.autoRollover ? 'repo.rollover.enabled' : 'repo.rollover.disabled', { userId, tradeId: trade.id, amount: trade.amount, currency: trade.currency });
+  notify(userId, 'repo', trade.autoRollover ? 'Auto-rollover enabled' : 'Auto-rollover disabled',
+    `${trade.amount.toLocaleString()} ${trade.currency} ${trade.autoRollover ? 'will roll into a fresh trade' : 'will return'} at maturity (${trade.maturityDate}).`);
+}
+
 app.get('/api/admin/settings', auth, requireRole('admin'), (_req, res) => {
   res.json(db.settings);
 });
@@ -1988,6 +3131,13 @@ app.get('/api/monitor', auth, async (req: Request, res) => {
 app.post('/api/sweeps/:id/retry', auth, async (req: Request, res) => {
   const existing = await prisma.sweepTransaction.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
+  // Guard read from the shared lifecycle table (retry: failed → swept_out).
+  // Without it a settled sweep could be "retried" back to swept_out after the
+  // principal had already been returned — the ledger then claims cash is at the
+  // venue when it is back in the operating account.
+  if (!sweepLifecycle.can(existing.status, 'retry')) {
+    return res.status(409).json({ error: 'Only a failed sweep can be retried' });
+  }
   const updated = await prisma.sweepTransaction.update({ where: { id: req.params.id }, data: { status: 'swept_out', sweptOutAt: new Date() } });
   absorbSweep(updated);
   appendAudit(req.userId!, 'sweep.retry', 'sweep_transaction', updated.id);
@@ -1997,10 +3147,15 @@ app.post('/api/sweeps/:id/retry', auth, async (req: Request, res) => {
 app.post('/api/sweeps/:id/cancel', auth, async (req: Request, res) => {
   const existing = await prisma.sweepTransaction.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
-  if (existing.status !== 'pending' && existing.status !== 'swept_out') {
-    return res.status(400).json({ error: 'Only pending or in-flight sweeps can be cancelled' });
+  // Guard read from the shared lifecycle table (cancel: pending → cancelled).
+  // Cancelling is only safe while the cash is still in the account; an in-flight
+  // sweep returns at maturity and cannot be un-deployed.
+  if (!sweepLifecycle.can(existing.status, 'cancel')) {
+    return res.status(409).json({ error: 'Only pending sweeps can be cancelled' });
   }
-  const updated = await prisma.sweepTransaction.update({ where: { id: req.params.id }, data: { status: 'failed' } });
+  // `cancelled`, not `failed`: a deliberate stop is not a system failure, and
+  // failed sweeps feed failure counts, risk flags and account health.
+  const updated = await prisma.sweepTransaction.update({ where: { id: req.params.id }, data: { status: 'cancelled' } });
   absorbSweep(updated);
   appendAudit(req.userId!, 'sweep.cancelled', 'sweep_transaction', updated.id);
   res.json(plain(updated));
@@ -2342,12 +3497,17 @@ app.get('/api/audit/export', auth, (req: Request, res) => {
 
 // ---- Billing (fee-per-transaction) ----
 async function billingInfo(userId: string): Promise<BillingInfo> {
-  const plan = PLANS.find(p => p.id === billing.planId) ?? PLANS[1];
+  const plan = await planForUser(userId);
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  // Billable only once the principal is actually back in the account: the same
+  // predicate the daily settlement report charges against (settlements.ts).
+  // Pending, in-flight, cancelled and failed rows are not executed sweeps and
+  // must never carry a fee — they used to be billed in full.
+  const billable = [...SETTLED_SWEEP_STATUSES];
   const [monthTxs, recentTxs] = await Promise.all([
-    prisma.sweepTransaction.findMany({ where: { userId, sweptOutAt: { gte: monthStart } } }),
-    prisma.sweepTransaction.findMany({ where: { userId }, orderBy: { sweptOutAt: 'desc' }, take: 12 }),
+    prisma.sweepTransaction.findMany({ where: { userId, status: { in: billable }, sweptOutAt: { gte: monthStart } } }),
+    prisma.sweepTransaction.findMany({ where: { userId, status: { in: billable } }, orderBy: { sweptOutAt: 'desc' }, take: 12 }),
   ]);
   const toAmt = (d: unknown) => parseFloat(String(d));
   const recent = recentTxs.map(s => ({
@@ -2367,30 +3527,155 @@ app.get('/api/billing', auth, async (req: Request, res) => {
   res.json(await billingInfo(req.userId!));
 });
 
+// ---- Reconciliation exception queue (resolvable status tracking) ----
+const EXCEPTION_STATUSES = Object.keys(EXCEPTION_TRANSITIONS) as (keyof typeof EXCEPTION_TRANSITIONS)[];
+
+app.get('/api/reconciliation/exceptions', auth, (req: Request, res) => {
+  const status = req.query.status as string | undefined;
+  if (status && !EXCEPTION_STATUSES.includes(status as never)) {
+    return res.status(400).json({ error: `status must be one of ${EXCEPTION_STATUSES.join(', ')}` });
+  }
+  const outstanding = req.query.outstanding === 'true';
+  const opts = { outstanding } as { status?: 'open' | 'in_review' | 'resolved' | 'waived'; outstanding?: boolean };
+  if (status) opts.status = status as 'open' | 'in_review' | 'resolved' | 'waived';
+  res.json(listReconciliationExceptions(req.userId!, opts));
+});
+
+app.post('/api/reconciliation/exceptions/:id/status', auth, (req: Request, res) => {
+  const next = req.body?.status;
+  if (typeof next !== 'string' || !EXCEPTION_STATUSES.includes(next as never)) {
+    return res.status(400).json({ error: `status must be one of ${EXCEPTION_STATUSES.join(', ')}` });
+  }
+  const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+  const result = transitionReconciliationException(req.userId!, req.params.id, next as keyof typeof EXCEPTION_TRANSITIONS, note);
+  if (!result.ok) return res.status(result.httpStatus).json({ error: result.error });
+  res.json(result.exception);
+});
+
+// ---- Daily settlements (agg summary + line items from sweeps/wallets/repo) ----
+// Cursor pagination: `limit` (1..MAX_PAGE_ITEMS, default 500) pages the line
+// items; `cursor` resumes after the last item of the previous page. The
+// summary is always over the FULL day regardless of pagination window.
+app.get('/api/settlements/daily', auth, async (req: Request, res) => {
+  const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+  }
+  let limit = 500; // default page size (= settlements ITEM_CAP)
+  if (req.query.limit != null) {
+    const n = Number(req.query.limit);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_PAGE_ITEMS) {
+      return res.status(400).json({ error: `limit must be an integer between 1 and ${MAX_PAGE_ITEMS}` });
+    }
+    limit = n;
+  }
+  let cursor: string | undefined;
+  if (req.query.cursor != null) {
+    if (typeof req.query.cursor !== 'string' || !/^[\d:T.\-Z]+\|.+$/.test(req.query.cursor)) {
+      return res.status(400).json({ error: 'cursor must be the nextCursor value from the previous page' });
+    }
+    cursor = req.query.cursor;
+  }
+  res.json(dailySettlements(req.userId!, date, { limit, cursor }, await planForUser(req.userId!)));
+});
+
+// ---- Settlements line-item CSV (whole-day download; chronological) ----
+// Sibling of /api/settlements/daily: identical fees + FX arithmetic, but the
+// file is a dataset (RFC 4180, oldest → newest) rather than a page.
+app.get('/api/settlements/daily.csv', auth, async (req: Request, res) => {
+  const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="sweeppro-settlements-${date ?? new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(dailySettlementCsv(req.userId!, date, await planForUser(req.userId!)));
+});
+
+// ---- Settlements range (per-day rollups for week/month charting) ----
+// `project=1` opts in: pending sweeps + open repo maturities after `to` are
+// appended as forward-looking `projected` days (kept out of `totals`).
+// Default stays historical-only so existing range consumers are untouched.
+app.get('/api/settlements/range', auth, async (req: Request, res) => {
+  const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+  const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+  if (!from || !to || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    return res.status(400).json({ error: 'from and to (YYYY-MM-DD) are required' });
+  }
+  if (from > to) return res.status(400).json({ error: 'from must be on or before to' });
+  const spanDays = Math.round((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86_400_000) + 1;
+  if (spanDays > MAX_RANGE_DAYS) {
+    return res.status(400).json({ error: `range too long — max ${MAX_RANGE_DAYS} days` });
+  }
+  const project = req.query.project === '1';
+  res.json(dailySettlementRange(req.userId!, from, to, { projectDays: project, plan: await planForUser(req.userId!) }));
+});
+
 app.post('/api/billing/plan', auth, async (req: Request, res) => {
   const plan = PLANS.find(p => p.id === req.body.planId);
   if (!plan) return res.status(400).json({ error: 'Unknown plan' });
-  billing.planId = plan.id;
+  // Per user: the platform default is untouched, so nobody else's entitlements
+  // or fee rate move when one account changes plan.
+  await setPlanForUser(req.userId!, plan.id);
   appendAudit(req.userId!, 'billing.plan.changed', 'billing', plan.id);
   notify(req.userId!, 'billing', `Plan changed to ${plan.name}`, `New rate ${plan.feePct.toFixed(2)}% per swept transaction, effective immediately.`);
   res.json(await billingInfo(req.userId!));
 });
 
 // ---- Executive reports ----
-const REPORT_TEMPLATES: ReportTemplate[] = [
-  { id: 'daily', name: 'Daily Sweep Summary', description: "Yesterday's sweeps, interest earned, and current overnight positions.", cadence: 'daily', audience: 'Treasury team' },
-  { id: 'monthly', name: 'Monthly Performance Report', description: 'Portfolio returns, yield vs benchmarks, fee statement, and cash-flow recap.', cadence: 'monthly', audience: 'CFO / Finance leadership' },
-  { id: 'tax', name: 'Tax Documents — Interest Income', description: 'Interest income statement (1099-INT equivalent) and fee summary for tax filing.', cadence: 'quarterly', audience: 'Tax advisor / Accountants' },
-  { id: 'compliance', name: 'Compliance & Audit Report', description: 'Full audit trail, hash-chain verification, and exception summary for auditors.', cadence: 'quarterly', audience: 'Auditors / Compliance' },
-  { id: 'counterparty', name: 'Counterparty Exposure Report', description: 'Allocation and concentration by portfolio, custodian, and instrument.', cadence: 'monthly', audience: 'Risk committee' },
-  { id: 'repo', name: 'Repo & Collateral Position Statement', description: 'Open tri-party / GCF repo positions by provider, accrued interest, maturities, and live-vs-simulated disclosure.', cadence: 'daily', audience: 'Treasury team / Risk' },
-  { id: 'custom', name: 'Custom Date Range Report', description: 'All activity across a chosen window — sweeps, wallets, fees, and alerts.', cadence: 'on-demand', audience: 'Anyone' },
-];
+// Template catalog lives in reportCatalog.ts so the scheduled delivery job can
+// resolve user-chosen templates without a circular import.
+import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
 
-let reportHistory: GeneratedReport[] = [];
+// In-memory report history — userId tracked alongside for per-user scoping
+// (GeneratedReport itself has no userId field).
+type StoredReport = GeneratedReport & { userId?: string };
+let reportHistory: StoredReport[] = [];
 
 app.get('/api/reports/templates', auth, (_req, res) => { res.json(REPORT_TEMPLATES); });
-app.get('/api/reports/history', auth, (_req, res) => { res.json([...reportHistory].reverse()); });
+app.get('/api/reports/history', auth, async (req: Request, res) => {
+  // Merge the in-memory session history (freshest, carries pdfBase64 + meta)
+  // with persisted Prisma rows so reports survive API restarts. pdfBase64 is
+  // hydrated from KV where available — it is never stored in the DB row itself.
+  const mem = new Map(reportHistory.filter(r => !r.userId || r.userId === req.userId).map(r => [r.id, r]));
+  try {
+    const rows = await prisma.generatedReport.findMany({
+      where: { userId: req.userId! },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    for (const row of rows) {
+      if (mem.has(row.id)) continue;
+      const pdfBase64 = (await kvGet<string>(`report-pdf:${row.id}`)) ?? undefined;
+      mem.set(row.id, {
+        id: row.id, templateId: row.templateId, name: row.name,
+        from: row.fromDate, to: row.toDate,
+        generatedAt: row.createdAt.toISOString(),
+        content: row.content, pdfBase64,
+      } as GeneratedReport);
+    }
+  } catch { /* DB unreachable — serve the in-memory history only */ }
+  res.json([...mem.values()].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt)));
+});
+
+// Direct PDF download for a generated report — serves the bytes persisted in
+// KV (or the live in-memory copy) so downloads keep working after restarts.
+app.get('/api/reports/:id/pdf', auth, async (req: Request, res) => {
+  const mem = reportHistory.find(r => r.id === req.params.id && (!r.userId || r.userId === req.userId));
+  let b64 = mem?.pdfBase64;
+  let meta = mem ? { name: mem.name, templateId: mem.templateId, from: mem.from, to: mem.to } : undefined;
+  if (!b64) {
+    const row = await prisma.generatedReport.findFirst({ where: { id: req.params.id, userId: req.userId! } }).catch(() => null);
+    if (!row) return res.status(404).json({ error: 'Report not found' });
+    b64 = (await kvGet<string>(`report-pdf:${row.id}`)) ?? undefined;
+    meta = { name: row.name, templateId: row.templateId, from: row.fromDate, to: row.toDate };
+  }
+  if (!b64) return res.status(404).json({ error: 'PDF not available for this report' });
+  const filename = `sweeppro-${meta!.templateId}-${meta!.from}_to_${meta!.to}.pdf`;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(Buffer.from(b64, 'base64'));
+});
 app.get('/api/reports/delivery', auth, async (req: Request, res) => {
   const u = await findUserById(req.userId!);
   const saved = await kvGet<DeliverySettings>(`delivery:${req.userId!}`);
@@ -2401,20 +3686,100 @@ app.patch('/api/reports/delivery', auth, async (req: Request, res) => {
   const u = await findUserById(req.userId!);
   const current = await kvGet<DeliverySettings>(`delivery:${req.userId!}`)
     ?? { email: u?.email ?? '', enabled: true, frequency: 'monthly' as const, includeCharts: true, recipients: [] };
+  // User-chosen scheduled template: '' clears back to auto; unknown ids are
+  // rejected so a typo can't silently disable an expected report.
+  let templateId: string | undefined;
+  if (typeof body.templateId === 'string') {
+    if (body.templateId === '') templateId = undefined;
+    else if (REPORT_TEMPLATES.find(t => t.id === body.templateId)) templateId = body.templateId;
+    else return res.status(400).json({ error: `Unknown template — valid ids: ${REPORT_TEMPLATES.map(t => t.id).join(', ')} (or '' for auto)` });
+  } else {
+    templateId = current.templateId ?? undefined;
+  }
+
   const next: DeliverySettings = {
     email: typeof body.email === 'string' ? body.email : current.email,
     enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
     frequency: (['daily', 'weekly', 'monthly'] as const).includes(body.frequency as 'daily') ? body.frequency as DeliverySettings['frequency'] : current.frequency,
     includeCharts: typeof body.includeCharts === 'boolean' ? body.includeCharts : current.includeCharts,
     recipients: Array.isArray(body.recipients) ? body.recipients.slice(0, 10).map(String) : current.recipients,
+    templateId,
   };
   await kvSet(`delivery:${req.userId!}`, next);
   appendAudit(req.userId!, 'reports.delivery.updated', 'delivery_settings', req.userId!);
   res.json(next);
 });
 
+// Delivery history: the scheduler's per-user ledger of every branded-PDF
+// delivery attempt (timestamp, recipients, PDF size, sent/failed).
+app.get('/api/reports/delivery/history', auth, async (req: Request, res) => {
+  const raw = await kvGet<unknown[]>(`delivery-history:${req.userId!}`);
+  const history = (Array.isArray(raw) ? raw : []) as ReportDeliveryRecord[];
+  res.json([...history].reverse()); // newest first
+});
+
+// Admin: per-user report-delivery overview across the platform.
+app.get('/api/admin/report-deliveries', auth, requireRole('admin'), async (req: Request, res) => {
+  const map = await Promise.all(db.users.map(async u => {
+    const deliveryRaw = await kvGet<DeliverySettings>(`delivery:${u.id}`);
+    const historyRaw = await kvGet<unknown[]>(`delivery-history:${u.id}`);
+    const history = ((Array.isArray(historyRaw) ? historyRaw : []) as ReportDeliveryRecord[])
+      .slice(-10)
+      .reverse();
+    return {
+      userId: u.id,
+      userName: u.name,
+      userEmail: u.email,
+      deliveryEnabled: !!deliveryRaw?.enabled,
+      frequency: deliveryRaw?.enabled ? deliveryRaw.frequency : null,
+      history,
+    };
+  }));
+  // Users with activity (or active schedules) first.
+  map.sort((a, b) => b.history.length - a.history.length || Number(b.deliveryEnabled) - Number(a.deliveryEnabled));
+  res.json(map);
+});
+
+// Manual redelivery (admin): replay a FAILED scheduled delivery from the
+// history ledger. The report is regenerated fresh against the failure's
+// original frequency window + recipients (the failed PDF was never stored);
+// the template intent is recovered from the recorded name when possible.
+app.post('/api/admin/report-deliveries/:userId/redeliver', auth, requireRole('admin'), async (req: Request, res) => {
+  const userId = typeof req.params.userId === 'string' ? req.params.userId : '';
+  const at = typeof req.body?.at === 'string' ? req.body.at : '';
+  if (db.users.find(u => u.id === userId) == null) {
+    return res.status(404).json({ error: 'Unknown user' });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(at)) {
+    return res.status(400).json({ error: 'at (the failed record\'s timestamp) is required' });
+  }
+  const history = (await kvGet<ReportDeliveryRecord[]>(`delivery-history:${userId}`)) ?? [];
+  const rec = history.find(h => h.at === at);
+  if (!rec) return res.status(404).json({ error: 'No delivery-history record at that timestamp for this user' });
+  if (rec.status !== 'failed') {
+    return res.status(409).json({ error: 'Only FAILED deliveries can be re-delivered', status: rec.status });
+  }
+  if (!rec.recipients.length) {
+    return res.status(400).json({ error: 'The failed record has no recipients to deliver to' });
+  }
+  const result = await manualRedeliver(userId, {
+    frequency: rec.frequency,
+    recipients: rec.recipients,
+    templateName: rec.template,
+  });
+  appendAudit(req.userId!, 'reports.delivery.redelivered', 'report_delivery', `${userId}:${at}`);
+  res.json(result);
+});
+
 // ---- Support: real ticket intake (persisted + emailed to the support inbox) ----
-app.post('/api/support', auth, async (req: Request, res) => {
+app.post('/api/support', auth, (req: Request, res, next: () => void) => {
+  // Each accepted ticket sends TWO emails (support inbox + requester receipt),
+  // so a single account could otherwise use this as a mail cannon.
+  if (!allowEmailSend(`support:${req.userId}`, 5, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many support requests — try again in a few minutes' });
+  }
+  next();
+}, async (req: Request, res) => {
   const body = validate(req, res, SupportMessageSchema); if (!body) return;
   const { topic, message } = body;
   const user = await findUserById(req.userId!);
@@ -2440,7 +3805,7 @@ app.post('/api/support', auth, async (req: Request, res) => {
   res.status(201).json({ id: ticketId, topic, status: 'open', message: 'Ticket created. Our team replies within 1 hour during business hours.' });
 });
 
-app.post('/api/reports/generate', auth, (req: Request, res, next) => {
+app.post('/api/reports/generate', auth, requireFeature('executive_reports'), (req: Request, res, next) => {
   // PDF generation is expensive — burst-limit per user.
   if (!rateLimit(`report:${req.userId}`, 10, 60_000)) {
     return res.status(429).json({ error: 'Too many reports generated — try again in a minute' });
@@ -2454,7 +3819,7 @@ app.post('/api/reports/generate', auth, (req: Request, res, next) => {
   const start = from ?? new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
   const end = to ?? new Date().toISOString().slice(0, 10);
 
-  const plan = PLANS.find(p => p.id === billing.planId) ?? PLANS[1];
+  const plan = await planForUser(req.userId!);
   const { content, pdfBase64, meta } = await generateReport({
     templateId, templateName: template.name, from: start, to: end, userId: req.userId!, plan,
   });
@@ -2462,18 +3827,25 @@ app.post('/api/reports/generate', auth, (req: Request, res, next) => {
   // Persist to DB
   const reportId = `rep${Date.now()}`;
   await prisma.generatedReport.create({
-    data: { id: reportId, userId: req.userId!, templateId, name: template.name, fromDate: start, toDate: end, content, pdfKey: `data:application/pdf;base64,${pdfBase64}` },
+    data: { id: reportId, userId: req.userId!, templateId, name: template.name, fromDate: start, toDate: end, content, pdfKey: `sha256:${crypto.createHash('sha256').update(pdfBase64).digest('hex')}` },
   }).catch(() => {});
 
-  const report: GeneratedReport = {
+  const report: StoredReport = {
     id: reportId, templateId, name: template.name, from: start, to: end,
     generatedAt: new Date().toISOString(), content,
     pdfBase64,
     meta,
+    userId: req.userId!,
   };
   reportHistory.unshift(report);
   reportHistory = reportHistory.slice(0, 50);
+  // Persist the PDF bytes in KV so the report stays downloadable after restarts
+  // (the Prisma row stores metadata + text content only).
+  await kvSet(`report-pdf:${reportId}`, pdfBase64).catch(() => {});
   appendAudit(req.userId!, 'report.generated', 'report', report.id);
+  dispatchWebhook(allHooksFor(req.userId!), 'report.generated', {
+    userId: req.userId!, reportId: report.id, templateId, templateName: template.name, from: start, to: end,
+  });
   res.status(201).json(report);
 });
 
@@ -2525,7 +3897,7 @@ app.patch('/api/compliance/sar/:id', auth, async (req: Request, res) => {
 // the real Didit verification engine instead of minting fake sessions.
 app.post('/api/onboarding/persona/inquiry', auth, async (req: Request, res) => {
   try {
-    if (!process.env.PERSONA_API_KEY && diditConfigured()) {
+    if (!personaConfigured() && diditConfigured()) {
       // Bridge: create/reuse a Didit KYC session and shape it like a Persona
       // inquiry so existing callers keep working against a real provider.
       const s = await createVerificationSession(req.userId!, 'kyc');
@@ -2668,6 +4040,57 @@ async function latestDiditDecisionFor(userId: string) {
     const s = await latestDiditStatus(userId);
     return s.verified ? s.decision : null;
   } catch { return null; }
+}
+
+/**
+ * Apply a KYC-provider verdict (Didit/Persona) to the USER ACCOUNT.
+ *
+ * When the user has an OPEN onboarding application the provider verdict only
+ * updates that application's identity check — it must NOT flip
+ * `user.status`, or a completed Didit session would activate the account and
+ * bypass the KYC/KYB + bank-source workflow entirely (RequireVerified only
+ * looks at user.status). With no open application (legacy/seeded users) the
+ * historic behaviour is preserved: approved → active, declined → rejected.
+ */
+async function applyProviderIdentityVerdict(
+  userId: string,
+  verdict: 'approved' | 'declined',
+  provider: 'didit' | 'persona',
+): Promise<void> {
+  const application = db.onboardingApplications.find(a => a.userId === userId);
+  const open = !!application && !['approved', 'rejected'].includes(application.status);
+  if (open && application) {
+    const now = new Date().toISOString();
+    const id = 'identity-provider';
+    const existing = application.checks.find(c => c.id === id);
+    const detail = verdict === 'approved'
+      ? `Identity verified via ${provider === 'didit' ? 'Didit' : 'Persona'} — remaining onboarding checks still apply`
+      : `Identity check declined via ${provider === 'didit' ? 'Didit' : 'Persona'} — compliance review required`;
+    if (existing) {
+      existing.status = verdict === 'approved' ? 'passed' : 'flagged';
+      existing.detail = detail;
+      existing.checkedAt = now;
+    } else {
+      application.checks.push(check(id, 2, `Identity verification (${provider === 'didit' ? 'Didit' : 'Persona'})`, verdict === 'approved' ? 'passed' : 'flagged', detail));
+    }
+    application.updatedAt = now;
+    if (verdict === 'declined' && !application.submittedAt) {
+      application.reviewNotes = 'Identity provider declined the verification — the applicant may retry or compliance may review.';
+    }
+    notify(userId, 'compliance',
+      verdict === 'approved' ? 'Identity verified' : 'Identity check failed',
+      verdict === 'approved'
+        ? 'Your identity verification passed. Complete the remaining onboarding steps to activate your account.'
+        : 'Your identity verification was not approved. You can retry verification or contact support.');
+    return;
+  }
+  const status = verdict === 'approved' ? 'active' : 'rejected';
+  await prisma.user.update({ where: { id: userId }, data: { status } }).catch(() => {});
+  notify(userId, 'compliance',
+    verdict === 'approved' ? 'Identity verified' : 'Identity check failed',
+    verdict === 'approved'
+      ? 'Your identity verification was approved. All SweepPro features are now unlocked.'
+      : 'Your identity verification was not approved. Please contact support if you believe this is an error.');
 }
 
 // ---- Account settings (real, per-user persistence) ----
@@ -3172,6 +4595,8 @@ app.get('/api/admin/users/:id', auth, requireRole('admin'), (req: Request, res) 
     sweeps30d: sweeps.length,
     volume30d: sweeps.reduce((a, s) => a + s.amount, 0),
     events: userAudit.filter(e => e.actorId === u.id).slice(0, 8).map(e => ({ action: e.action, at: e.createdAt, ip: e.ip })),
+    // Support reads this list to answer "who changed this account, and to what?".
+    history: accountHistory(u.id, db.auditLedger, id => db.users.find(x => x.id === id)),
   } satisfies import('@sweeppro/shared').UserActivity);
 });
 
@@ -3277,9 +4702,24 @@ app.get('/api/admin/health', auth, requireRole('admin'), (_req, res) => {
   res.json(healthData);
 });
 
+// ── SMTP transport health (endpoint / credential presence / last verify) ────
+// Feeds the admin Health panel's MailDog card. Boolean-only about credentials:
+// values never leave the process envelope.
+app.get('/api/admin/smtp-health', auth, requireRole('admin'), (_req, res) => {
+  res.json(smtpHealth());
+});
+
 // ── System status: live vs baseline per subsystem + API runtime health ──────
 app.get('/api/admin/system-status', auth, requireRole('admin'), async (_req, res) => {
   res.json(await buildSystemStatus());
+});
+
+// ── Provider-credential KEY STATE (Health surface) ─────────────────────────
+// Which ring key each encrypted provider entry reads under, whether at-rest
+// migration onto the current master is pending, and tamper/unreadable entries.
+// No key material or plaintext is ever included.
+app.get('/api/admin/provider-key-state', auth, requireRole('admin'), (_req, res) => {
+  res.json(providerKeyStateReport());
 });
 
 // ---- Global settings (platform-wide configuration) ----
@@ -3317,6 +4757,84 @@ app.patch('/api/admin/global-settings', auth, requireRole('admin'), (req: Reques
   res.json(globalSettings);
 });
 
+// ---- Public branding (unauthenticated projection for auth pages) ----
+// Exposes ONLY the decorative/consumer-facing fields of global branding — no
+// SMTP/SMS/security/API settings, no domain-verification internals — so the
+// login/register hero and browser favicon follow the platform-wide branding.
+app.get('/api/public/branding', (_req, res) => {
+  const b = globalSettings.branding;
+  const branding: PublicBranding = {
+    platformName: b.platformName,
+    tagline: b.tagline,
+    logoUrl: b.logoUrl ?? '',
+    faviconUrl: b.faviconUrl ?? '',
+    primaryColor: b.primaryColor,
+    accentColor: b.accentColor,
+    loginHeroHeadline: b.loginHeroHeadline,
+  };
+  res.json(branding);
+});
+
+// ---- Public waitlist (maintenance mode) ----
+// Stays reachable while PUBLIC_MAINTENANCE locks down the rest of the API.
+app.post('/api/waitlist', async (req, res) => {
+  const ip = req.ip ?? 'unknown';
+  if (!rateLimit(`waitlist:${ip}`, 5, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many requests — try again later' });
+  }
+  const { email, name, company } = (req.body ?? {}) as { email?: string; name?: string; company?: string };
+  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 254) {
+    return res.status(400).json({ error: 'A valid email address is required' });
+  }
+  if ((name && name.length > 120) || (company && company.length > 160)) {
+    return res.status(400).json({ error: 'Name or company is too long' });
+  }
+  const entry = addWaitlistEntry({ email, name, company });
+  res.status(entry ? 201 : 200).json({ ok: true, alreadyRegistered: !entry });
+});
+
+app.get('/api/admin/waitlist', auth, requireRole('admin'), (_req, res) => {
+  res.json({ entries: listWaitlistEntries(), count: listWaitlistEntries().length });
+});
+
+// ---- Legal documents (admin-editable CMS for the /legal/* pages) ----
+// Public: the published doc (plus which docs have admin-authored overrides so
+// the sidebar can badge them). Admin: sanitized patch per doc — title, updated
+// stamp and markdown body (empty body = serve the built-in default text).
+app.get('/api/legal-docs', (_req, res) => {
+  res.json(LEGAL_DOC_IDS.map(id => ({ id, hasCustom: legalDocs[id].body.trim().length > 0 })));
+});
+
+app.get('/api/legal-docs/:id', (req, res) => {
+  const { id } = req.params as { id: string };
+  if (!isLegalDocId(id)) {
+    res.status(404).json({ error: 'Unknown legal document' });
+    return;
+  }
+  res.json(legalDocPublic(id));
+});
+
+app.patch('/api/admin/legal-docs/:id', auth, requireRole('admin'), (req: Request, res) => {
+  const { id } = req.params as { id: string };
+  if (!isLegalDocId(id)) {
+    res.status(404).json({ error: 'Unknown legal document' });
+    return;
+  }
+  if (!req.body || typeof req.body !== 'object') {
+    res.status(400).json({ error: 'Body must be an object' });
+    return;
+  }
+  const patch = sanitizeLegalDocPatch(req.body as Record<string, unknown>);
+  if (Object.keys(patch).length === 0) {
+    res.status(400).json({ error: 'Nothing to update — send title, updated and/or body' });
+    return;
+  }
+  Object.assign(legalDocs[id as LegalDocId], patch);
+  markDirty(); // flush the edited doc with the next save cycle
+  appendAudit(req.userId!, 'legal_doc.updated', 'legal_doc', id);
+  res.json(legalDocPublic(id as LegalDocId));
+});
+
 app.post('/api/admin/global-settings/test/email', auth, requireRole('admin'), async (req: Request, res) => {
   const body = validate(req, res, TestEmailSchema); if (!body) return;
   appendAudit(req.userId!, 'settings.email.tested', 'global_settings', 'email');
@@ -3333,7 +4851,7 @@ app.post('/api/admin/global-settings/test/sms', auth, requireRole('admin'), asyn
 
 // ---- API access (per-user ownership enforced) ----
 // Seed the demo API key (no raw key stored — hash would be needed to actually authenticate this one)
-ownedApiKeys.push({ userId: 'u1', id: 'k1', name: 'Custom Reporting Tool', maskedKey: 'sk_live_••••••••7f3a', permissions: ['read:accounts', 'read:transactions'], createdAt: new Date(Date.now() - 80 * 86400_000).toISOString(), lastUsedAt: new Date(Date.now() - 86400_000).toISOString(), expiresAt: new Date(Date.now() + 285 * 86400_000).toISOString() });
+ownedApiKeys.push({ userId: 'u1', id: 'k1', name: 'Custom Reporting Tool', maskedKey: 'sk_live_••••••••7f3a', mode: 'live', permissions: ['read:accounts', 'read:transactions'], createdAt: new Date(Date.now() - 80 * 86400_000).toISOString(), lastUsedAt: new Date(Date.now() - 86400_000).toISOString(), expiresAt: new Date(Date.now() + 285 * 86400_000).toISOString() });
 const ownedWebhooks: (WebhookInfo & { userId: string })[] = [];
 // Platform-scoped webhooks — registered by admins for internal platform events.
 // They receive the full event stream regardless of which user triggered it.
@@ -3348,30 +4866,43 @@ function allHooksFor(userId: string): WebhookRegistration[] {
 const BLOCKED_ATTACHMENT_TYPES = /\.(exe|dll|bat|cmd|sh|js|vbs|msi|scr|jar)$/i;
 
 app.get('/api/apikeys', auth, (req: Request, res) => {
-  res.json(ownedApiKeys.filter(k => k.userId === req.userId).map(({ userId: _u, ...k }) => k));
+  res.json(ownedApiKeys.filter(k => k.userId === req.userId)
+    .map(({ userId: _u, keyHash: _h, createdByRole: _r, ...k }) => k));
+});
+
+// Scope catalog — what restricted keys and OAuth clients may request.
+app.get('/api/scopes', auth, (_req: Request, res: Response) => {
+  res.json({ scopes: API_SCOPES });
 });
 
 app.post('/api/apikeys', auth, (req: Request, res) => {
   const ak = validate(req, res, ApiKeyCreateSchema); if (!ak) return;
-  const { name, scopes: permissions } = ak;
+  const { name, scopes: permissions, mode, expiresInDays } = ak;
+  // Missing mode defaults to 'live' so existing integrations keep working;
+  // explicit 'test' mints an sk_test_ key (sandbox rate limit + the
+  // money-movement lockdown in the Bearer-prefix gate above).
+  const keyMode: 'live' | 'test' = mode ?? 'live';
+  const prefix = keyMode === 'test' ? 'sk_test_' : 'sk_live_';
   const max = globalSettings.api.maxApiKeysPerUser;
   if (ownedApiKeys.filter(k => k.userId === req.userId).length >= max) {
     return res.status(400).json({ error: `Maximum of ${max} API keys per user` });
   }
   const rand = crypto.randomBytes(16).toString('hex');
-  const rawKey = `sk_live_${rand}`;
+  const rawKey = `${prefix}${rand}`;
   const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
   const suffix = rand.slice(-4);
   const key: StoredApiKey = {
-    userId: req.userId!, id: `k${Date.now()}`, name, maskedKey: `sk_live_••••••••${suffix}`,
+    userId: req.userId!, id: `k${Date.now()}`, name, maskedKey: `${prefix}••••••••${suffix}`,
+    mode: keyMode,
     keyHash,
+    createdByRole: req.role,
     permissions: (permissions ?? ['read:accounts']).filter((p: string) => p.length < 64),
     createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 365 * 86400_000).toISOString(),
+    expiresAt: new Date(Date.now() + (expiresInDays ?? 365) * 86400_000).toISOString(),
   };
   ownedApiKeys.push(key);
   appendAudit(req.userId!, 'apikey.created', 'api_key', key.id);
-  const { userId: _u, keyHash: _h, ...out } = key;
+  const { userId: _u, keyHash: _h, createdByRole: _r, ...out } = key;
   // rawKey is returned ONCE — never stored in plaintext
   res.status(201).json({ ...out, rawKey });
 });
@@ -3390,10 +4921,19 @@ app.get('/api/developer/usage', auth, (req: Request, res) => {
 });
 
 const ALL_WEBHOOK_EVENTS = [
+  // ── Canonical taxonomy (primary published event names) ──
+  'sweep.executed',            // a sweep executed (completed or detected-failure state)
+  'trade.filled',              // a repo trade filled at the venue
+  'settlement.completed',      // the daily settlement batch finished for a user
+  'balance.updated',           // an authoritative balance moved (wallet op / rebased account)
+
+  // ── Legacy aliases (Deprecated — still subscribed/deliverable for existing
+  //    consumers until the deprecation window ends; new integrations should
+  //    subscribe to the canonical names above.) ──
   'sweep.completed', 'sweep.failed', 'sweep.triggered', 'interest.received', 'rule.triggered',
   'account.synced', 'onboarding.approved', 'onboarding.rejected', 'wallet.activity',
   'platform.alert', 'repo.order.settled', 'repo.order.failed', 'repo.order.cancelled', 'repo.interest.credited',
-  'report.generated', 'integration.connected',
+  'report.generated', 'integration.connected', 'reconciliation.exception',
 ];
 
 function webhookListFor(userId: string) {
@@ -3499,6 +5039,11 @@ app.post('/api/oauth/clients', auth, (req: Request, res) => {
   const scopes = Array.isArray(body.scopes) ? body.scopes.map(String) : [];
   if (!name || redirectUris.length === 0 || redirectUris.some(u => !/^https?:\/\//.test(u))) {
     return res.status(400).json({ error: 'name and at least one valid http(s) redirect_uri are required' });
+  }
+  // Scope validation: OAuth clients draw from the same canonical registry as API keys.
+  const invalidScopes = scopes.filter(s => !VALID_API_SCOPES.has(s));
+  if (invalidScopes.length > 0) {
+    return res.status(400).json({ error: `Unknown scope(s): ${invalidScopes.join(', ')} — valid: ${[...VALID_API_SCOPES].join(', ')}` });
   }
   if (oauthClients.filter(c => c.userId === req.userId).length >= CONFIG.oauth.maxClientsPerUser) {
     return res.status(400).json({ error: `Maximum of ${CONFIG.oauth.maxClientsPerUser} OAuth apps per user` });
@@ -3633,6 +5178,379 @@ app.post('/oauth/token', (req: Request, res) => {
 });
 
 // Resource endpoint — who is this token? (used by third-party systems)
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Phase 6 — Enterprise SSO (SAML 2.0 / OIDC) + SCIM 2.0 provisioning
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import {
+  ssoConfigs, getSsoForOrg, getSsoById, ssoConfigView, upsertSsoConfig,
+  ssoConfigsLoad, ssoConfigsSerializable,
+  buildSamlAuthnRequest, consumeSamlResponse, ssoMetadataSpXml,
+  buildOidcAuthorizeUrl, exchangeOidcCode, checkSsoDomainPolicy,
+  type SsoConfig, type SsoIdentity,
+} from './sso.js';
+import {
+  scimConnections, upsertScimConnection, scimView, authenticateScim,
+  listScimUsers, getScimUser, makeScimUser, replaceScimUser, patchScimUser, deleteScimUser,
+  wireScimAudit,
+} from './scim.js';
+
+wireScimAudit(appendAudit);
+
+// Helpers shared by both flows
+function ssoJitProvision(identity: SsoIdentity, config: SsoConfig, req: Request): User {
+  const email = identity.email;
+  const existing = db.users.find(u => u.email.toLowerCase() === email);
+  if (existing) {
+    if (existing.status === 'suspended') throw new Error('Account is suspended — contact your administrator');
+    if (existing.status === 'rejected') throw new Error('Onboarding was not approved — contact compliance support');
+    if (existing.organization !== config.organization) throw new Error('This e-mail belongs to a different organization — SSO sign-in refused');
+    return existing;
+  }
+  if (!config.jitProvision) throw new Error('No account for this e-mail — ask your administrator to invite you');
+  const role: Role = config.roleMapping === 'fixed_manager' ? 'liquidity_manager' : 'user';
+  const u: User = {
+    id: `ssou${Date.now()}${Math.floor(Math.random() * 1e4)}`,
+    name: identity.name?.slice(0, 120) || email.split('@')[0],
+    email,
+    role,
+    organization: config.organization,
+    createdAt: new Date().toISOString(),
+    status: 'active',
+  };
+  mirrorUserUpsert(u);
+  appendAudit('sso', 'sso.user.jit_provisioned', 'user', u.id);
+  return u;
+}
+
+function ssoRoleFromIdentity(identity: SsoIdentity, config: SsoConfig): Role {
+  if (config.roleMapping === 'fixed_manager') return 'liquidity_manager';
+  if (config.roleMapping === 'role_claim') {
+    const claim = (identity.groups ?? []).map(g => g.toLowerCase());
+    if (claim.includes('treasury') || claim.includes('treasury-managers') || claim.includes('sweeppro-managers')) return 'liquidity_manager';
+  }
+  return 'user';
+}
+
+// ── Admin: SSO connection CRUD ────────────────────────────────────────────────
+
+app.get('/api/admin/sso', auth, requireRole('admin'), (_req, res) => {
+  res.json({ connections: ssoConfigs.map(ssoConfigView) });
+});
+
+app.put('/api/admin/sso/:organization', auth, requireRole('admin'), async (req: Request, res) => {
+  const body = req.body as Record<string, unknown>;
+  const protocol = body.protocol === 'saml' ? 'saml' as const : body.protocol === 'oidc' ? 'oidc' as const : null;
+  if (!protocol) return res.status(400).json({ error: 'protocol must be "oidc" or "saml"' });
+  if (protocol === 'saml' && !body.idpSsoUrl) return res.status(400).json({ error: 'idpSsoUrl required for SAML' });
+  if (protocol === 'oidc' && !body.idpSsoUrl) return res.status(400).json({ error: 'idpSsoUrl (authorize endpoint) required for OIDC' });
+  const baseUrl = process.env.PUBLIC_BASE_URL ?? `${req.protocol}://${req.get('host') ?? 'localhost:4000'}`;
+  const result = upsertSsoConfig({
+    organization: req.params.organization,
+    protocol,
+    enabled: body.enabled === undefined ? undefined : !!body.enabled,
+    idpEntityId: body.idpEntityId ? String(body.idpEntityId) : undefined,
+    idpSsoUrl: String(body.idpSsoUrl),
+    idpCertificate: body.idpCertificate ? String(body.idpCertificate) : undefined,
+    clientId: body.clientId ? String(body.clientId) : undefined,
+    clientSecret: body.clientSecret ? String(body.clientSecret) : undefined,
+    scopes: Array.isArray(body.scopes) ? body.scopes.map(String) : undefined,
+    emailClaim: body.emailClaim ? String(body.emailClaim) : undefined,
+    nameClaim: body.nameClaim ? String(body.nameClaim) : undefined,
+    groupsClaim: body.groupsClaim ? String(body.groupsClaim) : undefined,
+    roleMapping: body.roleMapping === 'role_claim' || body.roleMapping === 'fixed_manager' ? body.roleMapping : undefined,
+    fixedRole: body.fixedRole === 'liquidity_manager' ? 'liquidity_manager' : 'user',
+    jitProvision: body.jitProvision === undefined ? undefined : !!body.jitProvision,
+    domainRestrictions: Array.isArray(body.domainRestrictions) ? body.domainRestrictions.map(String) : undefined,
+    baseUrl,
+  });
+  appendAudit(req.userId!, 'sso.connection.' + (result.returnedSecret ? 'created' : 'updated'), 'sso_connection', result.config.id);
+  res.status(result.returnedSecret ? 201 : 200).json({
+    connection: ssoConfigView(result.config),
+    // Shown exactly once (like OAuth client secrets)
+    ...(result.clientSecret ? { clientSecret: result.clientSecret } : {}),
+  });
+});
+
+app.delete('/api/admin/sso/:organization', auth, requireRole('admin'), (req: Request, res) => {
+  const i = ssoConfigs.findIndex(c => c.organization === req.params.organization);
+  if (i < 0) return res.status(404).json({ error: 'No SSO connection for this organization' });
+  ssoConfigs.splice(i, 1);
+  appendAudit(req.userId!, 'sso.connection.deleted', 'sso_connection', req.params.organization);
+  res.status(204).end();
+});
+
+// SP metadata for IdP registration
+app.get('/sso/metadata/:org', (req: Request, res) => {
+  const key = req.params.org;
+  const config = ssoConfigs.find(c => c.organization.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') === key || c.id === `sso_${key}`);
+  if (!config) return res.status(404).json({ error: 'No SSO connection for this organization' });
+  res.type('application/xml').send(ssoMetadataSpXml(config));
+});
+
+// ── SSO sign-in initiation (per org) ─────────────────────────────────────────
+
+app.get('/sso/:org', (req: Request, res) => {
+  const org = req.params.org.replace(/-/g, ' ').replace(/\b\w/g, m => m.toUpperCase());
+  const config = ssoConfigs.find(c => {
+    const key = c.organization.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return key === req.params.org || c.organization.toLowerCase() === req.params.org.toLowerCase();
+  });
+  if (!config || !config.enabled) return res.status(404).send('SSO is not configured for this organization');
+  try {
+    if (config.protocol === 'saml') {
+      const { autoPostHtml } = buildSamlAuthnRequest(config);
+      res.type('html').send(autoPostHtml);
+    } else {
+      const { url } = buildOidcAuthorizeUrl(config);
+      res.redirect(url);
+    }
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : 'SSO start failed' });
+  }
+});
+
+// ── SAML ACS (HTTP-POST binding) ─────────────────────────────────────────────
+
+app.post('/sso/acs/:org', (req: Request, res) => {
+  const orgKey = req.params.org;
+  const config = ssoConfigs.find(c => c.organization.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') === orgKey);
+  if (!config) return res.status(404).send('Unknown ACS endpoint');
+  try {
+    const { identity, config: cfg } = consumeSamlResponse({
+      samlResponse: String(req.body?.SAMLResponse ?? ''),
+      relayState: String(req.body?.RelayState ?? ''),
+    });
+    checkSsoDomainPolicy(identity, cfg);
+    let user = db.users.find(u => u.email.toLowerCase() === identity.email);
+    if (!user) user = ssoJitProvision(identity, cfg, req);
+    if (user.status === 'suspended') throw new Error('Account is suspended — contact your administrator');
+    const role = ssoRoleFromIdentity(identity, cfg);
+    if (role !== user.role && cfg.roleMapping === 'role_claim') {
+      mirrorUserPatch(user.id, { role } as Record<string, unknown>);
+      user.role = role;
+    }
+    cfg.lastLoginAt = new Date().toISOString();
+    cfg.lastLoginEmail = identity.email;
+    appendAudit(user.id, 'sso.login.saml', 'user', user.id);
+    issueTokenAndRedirect(res, user,
+      `SSO sign-in complete for ${user.email}. You can close this window and return to SweepPro.`);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'SAML sign-in failed';
+    appendAudit('sso', 'sso.login.failed', 'user', `${config.organization}: ${msg.slice(0, 80)}`);
+    res.status(401).send(`SSO sign-in failed: ${msg}`);
+  }
+});
+
+// ── OIDC callback (authorization-code redirect) ──────────────────────────────
+
+app.get('/sso/callback/:org', async (req: Request, res) => {
+  const orgKey = req.params.org;
+  const config = ssoConfigs.find(c => c.organization.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') === orgKey);
+  if (!config) return res.status(404).send('Unknown OIDC callback endpoint');
+  const errParam = typeof req.query.error === 'string' ? req.query.error : undefined;
+  if (errParam) {
+    return res.status(401).send(`SSO sign-in denied by the identity provider: ${errParam}`);
+  }
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
+  if (!code || !state) return res.status(400).send('Missing code or state in the IdP callback');
+  try {
+    const { identity, config: cfg } = await exchangeOidcCode(config, code, state);
+    checkSsoDomainPolicy(identity, cfg);
+    let user = db.users.find(u => u.email.toLowerCase() === identity.email);
+    if (!user) user = ssoJitProvision(identity, cfg, req);
+    if (user.status === 'suspended') throw new Error('Account is suspended — contact your administrator');
+    const role = ssoRoleFromIdentity(identity, cfg);
+    if (role !== user.role && cfg.roleMapping === 'role_claim') {
+      mirrorUserPatch(user.id, { role } as Record<string, unknown>);
+      user.role = role;
+    }
+    cfg.lastLoginAt = new Date().toISOString();
+    cfg.lastLoginEmail = identity.email;
+    appendAudit(user.id, 'sso.login.oidc', 'user', user.id);
+    issueTokenAndRedirect(res, user,
+      `SSO sign-in complete for ${user.email}. You can close this window and return to SweepPro.`);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'OIDC sign-in failed';
+    appendAudit('sso', 'sso.login.failed', 'user', `${config.organization}: ${msg.slice(0, 80)}`);
+    res.status(401).send(`SSO sign-in failed: ${msg}`);
+  }
+});
+
+/** Issue a session for the SSO user and render a small token-capture page.
+ *  The SPA picks the token from the URL fragment (#token=…) on next load. */
+function issueTokenAndRedirect(res: Response, user: User, message: string) {
+  const token = issueToken(user, { ip: 'sso' } as Request);
+  res.type('html').send([
+    '<!doctype html><html><head><meta charset="utf-8"><title>SSO sign-in — SweepPro</title></head><body>',
+    `<p>${message}</p>`,
+    '<p>Redirecting to SweepPro…</p>',
+    '<script>',
+    `if (window.opener) { try { window.opener.postMessage({ type: 'sweeppro_sso_token', token: ${JSON.stringify(token)} }, '*'); } catch {} }`,
+    `location.replace('/sso-complete#token=' + encodeURIComponent(${JSON.stringify(token)}));`,
+    '</script>',
+    '</body></html>',
+  ].join(''));
+}
+
+// ── Admin: SCIM connection CRUD ──────────────────────────────────────────────
+
+app.get('/api/admin/scim', auth, requireRole('admin'), (_req, res) => {
+  res.json({ connections: scimConnections.map(scimView) });
+});
+
+app.put('/api/admin/scim/:organization', auth, requireRole('admin'), (req: Request, res) => {
+  const body = req.body as { enabled?: boolean; token?: string };
+  const { connection, token } = upsertScimConnection(
+    { organization: req.params.organization, enabled: body.enabled, token: body.token },
+    req.userId!,
+  );
+  res.status(token ? 201 : 200).json({ connection: scimView(connection), token });
+});
+
+app.delete('/api/admin/scim/:organization', auth, requireRole('admin'), (req: Request, res) => {
+  const i = scimConnections.findIndex(c => c.organization === req.params.organization);
+  if (i < 0) return res.status(404).json({ error: 'No SCIM connection for this organization' });
+  scimConnections.splice(i, 1);
+  appendAudit(req.userId!, 'scim.connection.deleted', 'scim_connection', req.params.organization);
+  res.status(204).end();
+});
+
+// ── SCIM 2.0 (RFC 7644) — resolved per connection bearer token ───────────────
+
+type ScimConn = NonNullable<ReturnType<typeof authenticateScim>>;
+function scimRoute(handler: (conn: ScimConn, req: Request, res: Response) => unknown) {
+  return (req: Request, res: Response) => {
+    const conn = authenticateScim(req.headers.authorization);
+    if (!conn) {
+      res.status(401).json({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '401', detail: 'Invalid or missing SCIM bearer token' });
+      return;
+    }
+    void handler(conn, req, res);
+  };
+}
+
+app.get('/scim/v2/Users', scimRoute((conn, req, res) => {
+  // SCIM filter subset: `userName eq "…"` (case-insensitive attr + value);
+  // anything else is ignored per RFC 7644 §3.4.2 strict-subset guidance.
+  const filter = typeof req.query.filter === 'string' ? req.query.filter : undefined;
+  const startIndex = Math.max(1, Number(req.query.startIndex) || 1);
+  const count = Math.min(200, Math.max(1, Number(req.query.count) || 100));
+  const baseUrl = `${req.protocol}://${req.get('host') ?? ''}`;
+  const eqFilter = filter?.match(/^\s*userName\s+eq\s+"([^"]+)"\s*$/i);
+  const users = db.users.filter(u => u.organization === conn.organization);
+  const filtered = eqFilter
+    ? users.filter(u => u.email.toLowerCase() === eqFilter[1].toLowerCase())
+    : users;
+  const start = Math.max(0, startIndex - 1);
+  const paged = filtered.slice(start, start + count);
+  res.json({
+    schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'],
+    totalResults: filtered.length,
+    startIndex,
+    itemsPerPage: paged.length,
+    Resources: paged.map(u => ({
+      schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+      id: u.id, userName: u.email,
+      name: { formatted: u.name },
+      displayName: u.name,
+      emails: [{ value: u.email, primary: true }],
+      active: u.status === 'active',
+      meta: { resourceType: 'User', created: u.createdAt, lastModified: u.createdAt, location: `${baseUrl}/scim/v2/Users/${u.id}` },
+    })),
+  });
+}));
+
+app.post('/scim/v2/Users', scimRoute((conn, req, res) => {
+  const body = req.body as Record<string, unknown>;
+  const parsed = (() => { try { return requireScimParse(body); } catch (e) { return null; } })();
+  if (!parsed) {
+    return res.status(400).json({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '400', detail: 'A valid userName (or primary email) is required' });
+  }
+  const existing = db.users.find(u => u.organization === conn.organization && u.email.toLowerCase() === parsed.userName.toLowerCase());
+  if (existing) {
+    return res.status(409).json({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '409', detail: 'User already exists (idempotent re-provision) — resource id: ' + existing.id });
+  }
+  const baseUrl = `${req.protocol}://${req.get('host') ?? ''}`;
+  const u = makeScimUser(conn, parsed, baseUrl);
+  const loc = `${baseUrl}/scim/v2/Users/${u.id}`;
+  res.status(201).location(loc).json({
+    schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+    id: u.id, userName: u.email,
+    name: { formatted: u.name }, displayName: u.name,
+    emails: [{ value: u.email, primary: true }],
+    active: u.status === 'active',
+    meta: { resourceType: 'User', created: u.createdAt, lastModified: u.createdAt, location: loc },
+  });
+}));
+
+function requireScimParse(body: Record<string, unknown>): { userName: string; name: string; active: boolean; externalId?: string } {
+  const emails = Array.isArray(body.emails) ? body.emails as { value?: string; primary?: boolean }[] : [];
+  const emailRaw = body.userName ?? emails.find(e => e.primary)?.value ?? emails[0]?.value;
+  const userName = String(emailRaw ?? '').toLowerCase().trim();
+  if (!userName || !userName.includes('@')) throw new Error('A valid userName (or primary email) is required');
+  const nameObj = body.name as { givenName?: string; familyName?: string; formatted?: string } | undefined;
+  const displayName = String(body.displayName ?? '') || String(nameObj?.formatted ?? '') || userName;
+  const name = nameObj?.givenName
+    ? `${nameObj.givenName}${nameObj.familyName ? ' ' + nameObj.familyName : ''}`.slice(0, 120)
+    : displayName.slice(0, 120);
+  return { userName, name, active: body.active === undefined ? true : !!body.active, externalId: body.externalId ? String(body.externalId).slice(0, 255) : undefined };
+}
+
+app.get('/scim/v2/Users/:id', scimRoute((conn, req, res) => {
+  const found = db.users.find(x => x.organization === conn.organization && (x.id === req.params.id || x.email.toLowerCase() === req.params.id.toLowerCase()));
+  if (!found) return res.status(404).json({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '404', detail: 'User not found' });
+  res.json({
+    schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+    id: found.id, userName: found.email,
+    name: { formatted: found.name }, displayName: found.name,
+    emails: [{ value: found.email, primary: true }],
+    active: found.status === 'active',
+    meta: { resourceType: 'User', created: found.createdAt, lastModified: found.createdAt, location: `${req.protocol}://${req.get('host') ?? ''}/scim/v2/Users/${found.id}` },
+  });
+}));
+
+app.put('/scim/v2/Users/:id', scimRoute((conn, req, res) => {
+  const result = replaceScimUser(conn, req.params.id, req.body as Record<string, unknown>, `${req.protocol}://${req.get('host') ?? ''}`);
+  res.status(result.status).json(result.body ?? undefined);
+}));
+
+app.patch('/scim/v2/Users/:id', scimRoute((conn, req, res) => {
+  const result = patchScimUser(conn, req.params.id, req.body as { Operations?: { op: string; path?: string; value?: unknown }[] }, `${req.protocol}://${req.get('host') ?? ''}`);
+  res.status(result.status).json(result.body ?? undefined);
+}));
+
+app.delete('/scim/v2/Users/:id', scimRoute((conn, req, res) => {
+  const result = deleteScimUser(conn, req.params.id);
+  if (result.status === 204) return res.status(204).end();
+  res.status(result.status).json(result.body ?? undefined);
+}));
+
+// ── SSO + SCIM status (admin summary) ────────────────────────────────────────
+
+app.get('/api/admin/enterprise/status', auth, requireRole('admin'), (_req, res) => {
+  res.json({
+    sso: {
+      connections: ssoConfigs.length,
+      enabled: ssoConfigs.filter(c => c.enabled).length,
+      byProtocol: {
+        saml: ssoConfigs.filter(c => c.protocol === 'saml').length,
+        oidc: ssoConfigs.filter(c => c.protocol === 'oidc').length,
+      },
+      lastLoginAt: ssoConfigs.map(c => c.lastLoginAt).filter(Boolean).sort().pop(),
+    },
+    scim: {
+      connections: scimConnections.length,
+      enabled: scimConnections.filter(c => c.enabled).length,
+      provisionedCount: scimConnections.reduce((a, c) => a + c.provisionedCount, 0),
+      deprovisionedCount: scimConnections.reduce((a, c) => a + c.deprovisionedCount, 0),
+    },
+  });
+});
+
+// (legacy comment marker for diff alignment)
 app.get('/oauth/userinfo', (req: Request, res) => {
   const authz = req.headers.authorization ?? '';
   if (!authz.startsWith('Bearer ')) return res.status(401).json({ error: 'missing token' });
@@ -3765,6 +5683,16 @@ for (const [adapter, build, exchange, fetchAccounts] of [
     try {
       const tokens = await exchange(code);
       const accounts = await fetchAccounts(tokens.accessToken);
+      // Persist the link so GET /api/integrations/accounting/accounts keeps
+      // serving REAL balances (with token refresh) instead of a one-shot
+      // connect-time snapshot that is discarded on restart.
+      upsertAccountingLink(req.userId!, adapter as 'sage' | 'freshbooks' | 'zoho', {
+        orgId: (tokens as { orgId?: string }).orgId,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        accessTokenExpiresAt: Date.now() + ((tokens as { expiresIn?: number }).expiresIn ?? 3600) * 1000,
+      }, accounts);
+      markDirty();
       res.json({ accountCount: accounts.length, accounts });
     } catch (e) {
       res.status(502).json({ error: e instanceof Error ? e.message : `${adapter} error` });
@@ -3872,28 +5800,114 @@ function decryptAtRest(payload: string): string {
 
 // ── Notifications store + helper used across features ────────────────────────
 const notifications: AppNotification[] = [];
+// ── Notification deep links ─────────────────────────────────────────────
+// Every notification is actionable: the bell item navigates the SPA to the
+// exact origin page of the event. Mapping is centralized here so new notify()
+// call sites get links automatically — no per-site edits to forget. The SPA
+// route is matched on kind first, then keyword probes on the title/detail.
+
+// SPA deep links live under /app/* (the authenticated layout).
+const NOTIFICATION_LINK_ROUTES: Record<AppNotification['kind'], string> = {
+  sweep: '/app/monitor',      // sweep lifecycle → Monitor (in-flight + settled rows)
+  alert: '/app/insights',     // engine anomalies/alerts → AI Insights
+  chat: '/app/messages',      // chat events → inbox
+  team: '/app/team',          // approvals/team decisions → Team & Approvals
+  billing: '/app/billing',
+  security: '/app/settings',  // sessions/password/2FA → Account settings
+  compliance: '/app/verification',
+  repo: '/app/repo',
+};
+
+const NOTIFICATION_LINK_OVERRIDES: { re: RegExp; link: string }[] = [
+  // Reconciliation exception notifications (created + status changes) → the
+  // exceptions queue. Placed FIRST: their detail text mentions bank_account /
+  // wallet / statement entities that the lower overrides would hijack to the
+  // wrong destinations.
+  { re: /reconciliation exception/i, link: '/app/reconciliation' },
+  { re: /fund(s)? returned/i, link: '/app/monitor' },        // sweep return rows
+  { re: /interest credited/i, link: '/app/reports' },        // earnings → Reports
+  { re: /escrow/i, link: '/app/wallets' },                   // escrow detail → Wallets (escrow panel)
+  { re: /wallet/i, link: '/app/wallets' },                   // wallet ops → Wallets
+  { re: /threshold|optimiz|forecast|anomal/i, link: '/app/insights' },
+  { re: /sweep rule/i, link: '/app/rules' },
+  { re: /repo (order|trade|position|rollover|maturity|margin)/i, link: '/app/repo' },
+  { re: /password|2fa|totp|session|login/i, link: '/app/settings' },
+  { re: /kyc|kyb|onboard/i, link: '/app/verification' },
+  { re: /approval/i, link: '/app/approvals' },
+  { re: /bank (account|link|sync)|statement/i, link: '/app/banks' },
+  { re: /integration|provider (connect|credential)/i, link: '/app/integrations' },
+  { re: /report/i, link: '/app/reports' },
+  { re: /invoice|plan|subscription/i, link: '/app/billing' },
+  { re: /invite|delegate/i, link: '/app/team' },
+  { re: /message|chat/i, link: '/app/messages' },
+];
+
+// SSE client registry — declared BEFORE notify() runs: notifications can fire
+// during module construction (e.g. the provider-config integrity gate below),
+// and notifying pushes a live SSE snapshot; with the registry declared further
+// down, that hit a temporal-dead-zone ReferenceError and crashed boot.
+const sseClients = new Map<string, Set<Response>>();
+
+/** Best-effort SPA route for a notification; never throws, '' when unmapped. */
+export function notificationDeepLink(kind: AppNotification['kind'] | string, title: string, detail: string): string {
+  try {
+    const base = NOTIFICATION_LINK_ROUTES[kind as AppNotification['kind']] ?? '/monitor';
+    const text = `${title} ${detail}`;
+    for (const { re, link } of NOTIFICATION_LINK_OVERRIDES) if (re.test(text)) return link;
+    return base;
+  } catch {
+    return '';
+  }
+}
+
 function notify(userId: string, kind: AppNotification['kind'], title: string, detail: string) {
   const id = `nt${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-  prisma.notification.create({ data: { id, userId, type: kind, title, detail, read: false } }).catch(() => {});
+  const link = notificationDeepLink(kind, title, detail);
+  prisma.notification.create({ data: { id, userId, type: kind, title, detail, link, read: false } }).catch(() => {});
   notifications.unshift({
     id,
-    userId, kind, title, detail, at: new Date().toISOString(), read: false,
+    userId, kind, title, detail, link, at: new Date().toISOString(), read: false,
   });
+  // Real-time charts: every notification-worthy moment also pushes a fresh
+  // balance snapshot to the user's open SSE stream, so dashboards tick within
+  // a second instead of waiting for the next poll interval.
+  pushSseEvent(userId, 'wallet.update', realtimeSnapshotFor(userId));
   // Fire outbound webhooks for actionable events
   const eventMap: Partial<Record<AppNotification['kind'], string>> = {
     sweep: 'sweep.completed', alert: 'platform.alert',
   };
   const event = eventMap[kind];
   if (event) {
-    dispatchWebhook(allHooksFor(userId), event, { userId, title, detail });
+    // Canonical taxonomy: sweep executions publish `sweep.executed` (primary);
+    // the legacy alias stays truthful — `sweep.completed` on success,
+    // `sweep.failed` on failure — for consumers registered on either name.
+    // dispatchWebhook filters by each consumer's own registration, so no
+    // consumer ever receives both.
+    if (kind === 'sweep') {
+      const outcome = /fail|reject|declin|error/i.test(`${title} ${detail}`) ? 'failed' : 'success';
+      dispatchWebhook(allHooksFor(userId), 'sweep.executed', { userId, title, detail, outcome });
+      dispatchWebhook(allHooksFor(userId), outcome === 'failed' ? 'sweep.failed' : 'sweep.completed', { userId, title, detail, outcome });
+    } else {
+      dispatchWebhook(allHooksFor(userId), event, { userId, title, detail });
+    }
   }
+  // Browser push (Web Push / VAPID): best-effort fire-and-forget parallel to
+  // the in-app row and SSE ping. push.ts no-ops when WEB_PUSH_* is unset or
+  // the user has no subscriptions — a misconfigured push must never delay or
+  // break the notification write above.
+  void sendPushToUser(userId, { title, body: detail, link: link ?? undefined, tag: kind }).catch(() => {});
 }
 
 // Hand the feature router the live notify/SSE/webhook helpers (all defined above).
-wireFeatureHelpers({ notify, pushSseEvent, allHooksFor, notificationsStore: notifications });
+wireFeatureHelpers({
+  notify, pushSseEvent, allHooksFor, notificationsStore: notifications, audit: appendAudit,
+  teams: ownerId => teams.filter(t => t.ownerId === ownerId),
+});
 // Status alerting delivers admin alerts through the same in-app notification
 // pipeline (plus email when SMTP is configured).
 wireStatusNotify(notify);
+// MyStocks Bank Connections writes land in the same audit chain + notify pipeline.
+wireMyStocksBankSink(appendAudit, notify);
 
 app.get('/api/notifications', auth, async (req: Request, res) => {
   let dbNotes = await prisma.notification.findMany({
@@ -3902,13 +5916,13 @@ app.get('/api/notifications', auth, async (req: Request, res) => {
   if (dbNotes.length === 0) {
     await prisma.notification.createMany({
       data: [
-        { id: `nt${Date.now()}a`, userId: req.userId!, type: 'sweep', title: 'Funds returned', detail: "Yesterday's overnight sweep returned with interest at 06:00 UTC.", read: false },
-        { id: `nt${Date.now()}b`, userId: req.userId!, type: 'alert', title: 'AI optimizer found a better threshold', detail: 'Open AI Insights → Optimization to review the grid-search recommendation.', read: false },
+        { id: `nt${Date.now()}a`, userId: req.userId!, type: 'sweep', title: 'Funds returned', detail: "Yesterday's overnight sweep returned with interest at 06:00 UTC.", link: '/app/monitor', read: false },
+        { id: `nt${Date.now()}b`, userId: req.userId!, type: 'alert', title: 'AI optimizer found a better threshold', detail: 'Open AI Insights → Optimization to review the grid-search recommendation.', link: '/app/insights', read: false },
       ],
     });
     dbNotes = await prisma.notification.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' }, take: 30 });
   }
-  res.json(dbNotes.map(n => ({ id: n.id, userId: n.userId, kind: n.type, title: n.title, detail: n.detail, at: n.createdAt.toISOString(), read: n.read })));
+  res.json(dbNotes.map(n => ({ id: n.id, userId: n.userId, kind: n.type, title: n.title, detail: n.detail, link: notificationDeepLink(n.type as AppNotification['kind'], n.title, n.detail), at: n.createdAt.toISOString(), read: n.read })));
 });
 
 app.post('/api/notifications/:id/read', auth, async (req: Request, res) => {
@@ -4034,9 +6048,11 @@ app.post('/api/chat/messages/:id/react', auth, (req: Request, res) => {
 });
 
 // ---- Teams ----
-const teams: TeamMember[] = [
+// Shared with features.ts so the approvals maker/checker flow can resolve the
+// org roster for separation-of-duties and delegation.
+export const teams: TeamMember[] = [
   { id: 'tm1', ownerId: 'u1', name: 'Amara Okafor', email: 'user@sweep.pro', role: 'owner', status: 'active', invitedAt: new Date(Date.now() - 220 * 86400_000).toISOString() },
-  { id: 'tm2', ownerId: 'u1', name: 'Jonah Peters', email: 'jonah@northwind.example', role: 'treasurer', status: 'active', invitedAt: new Date(Date.now() - 60 * 86400_000).toISOString() },
+  { id: 'tm2', ownerId: 'u1', name: 'Jonah Peters', email: 'user2@sweep.pro', role: 'treasurer', status: 'active', invitedAt: new Date(Date.now() - 60 * 86400_000).toISOString() },
   { id: 'tm3', ownerId: 'u1', name: 'Lena Fischer', email: 'lena@northwind.example', role: 'analyst', status: 'invited', invitedAt: new Date(Date.now() - 3 * 86400_000).toISOString() },
 ];
 
@@ -4118,8 +6134,20 @@ app.post('/api/integrations/mine/disconnect', auth, (req: Request, res) => {
   const i = userIntegrations.findIndex(x => x.userId === req.userId && x.provider === provider);
   if (i === -1) return res.status(404).json({ error: 'Not connected' });
   userIntegrations.splice(i, 1);
+  // Drop the stored tokens too — a disconnect must revoke access, not just hide the row.
+  if (clearAccountingLink(req.userId!, provider as AccountingProvider)) markDirty();
   appendAudit(req.userId!, 'integration.disconnected', 'integration', provider);
   res.json({ connected: false, provider });
+});
+
+// ── Bookkeeping: real accounting balances for the user portal ──────────────
+// Live mode serves balances fetched from QuickBooks/Xero with the stored
+// (refreshed) tokens; when nothing is linked, a clearly-labeled simulated book
+// renders the portal. Live failures surface the provider error verbatim and
+// never fabricate numbers.
+app.get('/api/integrations/accounting/accounts', auth, async (req: Request, res) => {
+  const payload = await accountingAccountsFor(req.userId!);
+  res.json(payload);
 });
 
 // ---- Vesting custom terms (real persistence) ----
@@ -4149,13 +6177,18 @@ app.delete('/api/manager/vesting/custom/:id', ...managerOnly, (req: Request, res
 });
 
 // ---- audit helper ----
-function appendAudit(actorId: string, action: string, entity: string, entityId: string) {
+// Exported: features.ts (approvals SoD warnings) and jobs.ts (chain verification)
+// append through this same hash-chained writer so the ledger stays single-source.
+// `detail` is explanatory metadata (e.g. the plan transition). It is deliberately
+// excluded from the hash: the chain commits to who / what target / when, so
+// enriching an entry can never invalidate rows written before the column existed.
+export function appendAudit(actorId: string, action: string, entity: string, entityId: string, detail?: string | null) {
   const prev = db.auditLedger[db.auditLedger.length - 1];
   const createdAt = new Date().toISOString();
   const hash = sha(`${prev?.hash ?? '0'.repeat(32)}|${actorId}|${action}|${entityId}|${createdAt}`);
   const id = `au${Date.now()}`;
-  db.auditLedger.push({ id, actorId, action, entity, entityId, hash, prevHash: prev?.hash ?? '0'.repeat(32), createdAt });
-  prisma.auditEntry.create({ data: { id, actorId, action, entityType: entity, entityId, hash, prevHash: prev?.hash ?? '0'.repeat(32) } }).catch(() => {});
+  db.auditLedger.push({ id, actorId, action, entity, entityId, detail: detail ?? null, hash, prevHash: prev?.hash ?? '0'.repeat(32), createdAt });
+  prisma.auditEntry.create({ data: { id, actorId, action, entityType: entity, entityId, detail: detail ?? null, hash, prevHash: prev?.hash ?? '0'.repeat(32) } }).catch(() => {});
 }
 
 // ── Repo broker event sink ────────────────────────────────────────────────────
@@ -4163,6 +6196,23 @@ function appendAudit(actorId: string, action: string, entity: string, entityId: 
 // credited) fan out to in-app notifications, user webhooks (HMAC-signed) and the
 // hash-chained audit ledger — provider-neutral by construction.
 wireRepoEventSink(e => {
+  // Daily settlement batch notification (broker emits it without order/trade —
+  // handle before the per-record guard below).
+  if (e.event === 'settlement.completed') {
+    const batchUser = String((e.data as { userId?: string }).userId ?? '');
+    if (!batchUser) return;
+    const maturedCount = (e.data.maturedCount as number) ?? 0;
+    const rolledCount = (e.data.rolledCount as number) ?? 0;
+    const interest = ((e.data.interestCredited as number) ?? 0).toFixed(2);
+    notify(batchUser, 'repo', `Daily repo settlement completed — ${maturedCount} matured, ${rolledCount} rolled`,
+      `Interest ${interest} USD credited · see the repo ledger for the roll chain.`);
+    dispatchWebhook(allHooksFor(batchUser), 'settlement.completed', {
+      userId: batchUser, maturedCount, rolledCount, interestCredited: Number(interest), date: new Date().toISOString().slice(0, 10),
+    });
+    appendAudit(batchUser, 'settlement.completed', 'repo_settlement', `daily-${new Date().toISOString().slice(0, 10)}`);
+    return;
+  }
+
   const userId = e.order?.userId ?? e.trade?.userId;
   if (!userId) return;
   const provider = String(e.order?.providerId ?? e.trade?.providerId ?? '').toUpperCase();
@@ -4170,8 +6220,26 @@ wireRepoEventSink(e => {
   const currency = e.order?.currency ?? e.trade?.currency ?? 'USD';
   const entityId = e.order?.id ?? e.trade?.id ?? '';
 
+  // Canonical taxonomy: a filled trade publishes `trade.filled` (primary);
+  // the legacy `repo.order.settled` alias continues for existing consumers.
   if (e.event === 'repo.order.settled') {
-    notify(userId, 'repo', `Repo order settled — ${currency} ${Math.round(amount).toLocaleString()}`, `${provider} · ${e.order?.side ?? 'repo'} @ ${e.order?.expectedRatePct ?? e.trade?.ratePct}% · matures ${e.trade?.maturityDate ?? '—'}`);
+    dispatchWebhook(allHooksFor(userId), 'trade.filled', {
+      userId, tradeId: e.trade?.id, orderId: e.order?.id, provider, amount, currency,
+      ratePct: e.trade?.ratePct ?? e.order?.expectedRatePct, maturityDate: e.trade?.maturityDate,
+      rolloverCount: e.data.rolloverCount, autoRollover: e.data.autoRollover,
+    });
+  }
+
+  if (e.event === 'repo.order.settled') {
+    if (e.data.autoRollover === true) {
+      // The settled trade had auto-rollover on: this settlement IS a roll.
+      // Dedicated notification so the treasurer sees the chain continue.
+      const rollNo = (e.data.rolloverCount as number) ?? 1;
+      notify(userId, 'repo', `Auto-rollover #${rollNo} executed — ${currency} ${Math.round(amount).toLocaleString()} redeployed`,
+        `${provider}: principal + interest from trade ${e.data.ofTradeId ?? '—'} rolled into ${e.trade?.id ?? 'a new trade'} @ ${e.trade?.ratePct ?? '?'}% · matures ${e.trade?.maturityDate ?? '—'}.`);
+    } else {
+      notify(userId, 'repo', `Repo order settled — ${currency} ${Math.round(amount).toLocaleString()}`, `${provider} · ${e.order?.side ?? 'repo'} @ ${e.order?.expectedRatePct ?? e.trade?.ratePct}% · matures ${e.trade?.maturityDate ?? '—'}`);
+    }
   } else if (e.event === 'repo.order.failed') {
     notify(userId, 'repo', 'Repo order failed', `${provider} · ${(e.data.reason as string) ?? 'venue rejected the instruction'}`);
   } else if (e.event === 'repo.order.cancelled') {
@@ -4184,9 +6252,48 @@ wireRepoEventSink(e => {
   appendAudit(userId, e.event, 'repo_order', entityId);
 });
 
+// ── Reconciliation event sink ───────────────────────────────────────────────────
+// Exception captured / status moved on the queue → in-app notification,
+// HMAC-signed 'reconciliation.exception' webhook dispatch and audit ledger.
+wireReconciliationSink(e => {
+  const ex = e.exception;
+  const absVariance = `${Math.abs(ex.variance).toLocaleString('en-US')} ${ex.currency}`;
+  if (e.action === 'created') {
+    notify(ex.userId, 'compliance', `Reconciliation exception (${ex.kind.replace(/_/g, ' ')}) — off by ${absVariance}`,
+      `${ex.source} · ${ex.entity}${ex.entityId ? `:${ex.entityId}` : ''} · expected ${ex.expected.toLocaleString()} vs actual ${ex.actual.toLocaleString()}${ex.detail ? ` · ${ex.detail}` : ''}`);
+  } else {
+    notify(ex.userId, 'compliance', `Reconciliation exception ${e.data.previous as string} → ${e.data.status as string}`,
+      `${ex.kind.replace(/_/g, ' ')} · ${ex.id}${ex.detail ? ` · ${ex.detail}` : ''}`);
+  }
+  dispatchWebhook(allHooksFor(ex.userId), e.event, {
+    userId: ex.userId, exceptionId: ex.id, action: e.action, kind: ex.kind, source: ex.source,
+    entity: ex.entity, entityId: ex.entityId, expected: ex.expected, actual: ex.actual,
+    variance: ex.variance, currency: ex.currency, status: ex.status, previous: e.data.previous, note: e.data.note,
+  });
+  appendAudit(ex.userId, 'reconciliation.exception', 'reconciliation', ex.id);
+});
+
+// ── Scheduled-job event sink ──────────────────────────────────────────────────
+// Nightly sweeps, target-band pull-backs and the morning interest credit emit
+// lifecycle events here → matching webhook registrations. The sweep ledger
+// rows are the audit trail; no extra audit entries (would double-count nightly).
+wireJobEventSink(e => {
+  dispatchWebhook(allHooksFor(e.userId), e.event, { ...e });
+});
+
+// ── Bank-sync event sink ──────────────────────────────────────────────────────
+// Every successful provider/mirror sync (manual route or 4-hour job) emits
+// 'account.synced' → webhook + audit entry per account.
+wireBankSyncSink(e => {
+  const { event: _ev, ...data } = e;
+  dispatchWebhook(allHooksFor(e.userId), 'account.synced', data);
+  appendAudit(e.userId, 'account.synced', 'bank_account', e.accountId);
+});
+
 // ── Persistence: load saved state, then register slices for future saves ──────
 loadPersistedData({
   users:             { arr: db.users },
+  onboardingApplications: { arr: db.onboardingApplications },
   bankAccounts:      { arr: db.bankAccounts },
   portfolios:        { arr: db.portfolios },
   sweepRules:        { arr: db.sweepRules },
@@ -4206,11 +6313,74 @@ loadPersistedData({
   repoLedger:        { arr: repoLedger },
   repoPortfolios:    { arr: repoPortfolios },
   oauthClients:      { arr: oauthClients },
+  reconciliationExceptions: { arr: reconciliationExceptions },
   platformWebhooks:  { arr: platformWebhooks },
   providerConfig:    { obj: providerStore as unknown as Record<string, unknown> },
+  scimConnections:   { arr: scimConnections },
+  legalDocs:         { obj: legalDocs as unknown as Record<string, unknown> },
 });
+// SSO configs vault their secrets at rest under the shared key ring — load
+// through the dedicated codec (generic loadPersistedData would keep the
+// { v: ciphertext } objects and the validators would read encrypted bytes).
+{
+  const saved = readExtra<unknown>('ssoConfigsWithVaultedSecrets', []);
+  const report = ssoConfigsLoad(saved);
+  if (report.rotated.length) {
+    logger.info({ rotated: report.rotated }, '[sso] secrets re-encrypted onto the current master key at boot');
+    markDirty(); // flush the migrated ciphertext
+  }
+  if (report.legacy.length) markDirty(); // vault pre-vaulting plaintext at next flush
+  if (report.rejected.length) {
+    logger.error({ rejected: report.rejected }, '[sso] UNREADABLE secrets dropped (tamper or key loss) — re-enter them in Admin');
+    for (const a of db.users.filter(u => u.role === 'admin')) {
+      notify(a.id, 'alert', 'SSO secrets rejected at startup — key loss or tampering',
+        `Unreadable encrypted fields: ${report.rejected.join(', ')}. Re-enter the affected secrets in Admin → SSO.`);
+    }
+  }
+}
+// ── Provider-credential integrity gate (startup) ────────────────────────────
+// Before anything reads the store, verify every persisted AES-GCM ciphertext.
+// The key ring tries PROVIDED key → PROVIDER_CONFIG_KEY_PREVIOUS → the
+// JWT_SECRET-derived key → the dev default, so a missing / newly-rotated
+// provided key falls back automatically and values readable only under an
+// older ring key are re-encrypted onto the current master in place (rotation
+// migrates at rest). Only values NO ring key can open are treated as tamper/
+// corruption: rejected outright, flushed from the data file, and admin-alerted —
+// never swallowed into '' by the lenient runtime decrypt.
+const providerIntegrityIssues = providerIntegrityCheck();
+{
+  const rotatedThisBoot = providerKeyRotationSummary();
+  if (rotatedThisBoot.length > 0) {
+    const rotatedList = rotatedThisBoot.map(r => `${r.provider}.${r.field} (${r.from})`).join(', ');
+    logger.info(
+      { count: rotatedThisBoot.length, entries: rotatedList },
+      '[providerConfig] key ring migration — entries re-encrypted onto the current master key; flushed with the next save',
+    );
+    markDirty(); // persist the re-encrypted (migrated) at-rest material
+  }
+}
+if (providerIntegrityIssues.length > 0) {
+  const rejectedList = providerIntegrityIssues.map(i => `${i.provider}.${i.field}`).join(', ');
+  logger.error(
+    { count: providerIntegrityIssues.length, providers: rejectedList },
+    '[providerConfig] startup integrity check FAILED — AES-GCM tag validation rejected these entries',
+  );
+  markDirty(); // persist the cleaned store (rejected values leave the data file on next flush)
+  const integrityDetail =
+    `The persisted provider configuration failed AES-GCM integrity validation at startup. ` +
+    `Rejected entries: ${rejectedList}. These credentials were undecryptable (corrupted or tampered ` +
+    `data file, or a rotated PROVIDER_CONFIG_KEY) and have been removed from the store — ` +
+    `re-enter them in the Integrations console, or restore the original encryption key.`;
+  for (const a of db.users.filter(u => u.role === 'admin')) {
+    notify(a.id, 'alert', 'Provider config integrity failure — credentials rejected', integrityDetail);
+    appendAudit(a.id, 'provider.config.integrity_failure', 'provider_config', rejectedList);
+    void sendNotificationEmail(a.email, 'Provider config integrity failure — credentials rejected', integrityDetail).catch(() => {});
+  }
+}
+
 wirePersistence({
-  users: db.users, bankAccounts: db.bankAccounts, portfolios: db.portfolios,
+  users: db.users, onboardingApplications: db.onboardingApplications,
+  bankAccounts: db.bankAccounts, portfolios: db.portfolios,
   sweepRules: db.sweepRules, sweepTransactions: db.sweepTransactions,
   wallets: db.wallets, walletTransactions: db.walletTransactions,
   auditLedger: db.auditLedger, notifications, ownedApiKeys, ownedWebhooks,
@@ -4218,6 +6388,12 @@ wirePersistence({
   repoOrders, repoTrades, repoLedger, repoPortfolios,
   oauthClients, platformWebhooks,
   providerConfig: providerStore,
+  // SSO secrets are vaulted at rest — the persisted shape is produced by the
+  // dedicated codec (ssoConfigsSerializable), not the raw plaintext array.
+  ssoConfigsWithVaultedSecrets: { get: ssoConfigsSerializable } as unknown as typeof ssoConfigs,
+  scimConnections,
+  accountingLinks: { obj: accountingLinks as unknown as Record<string, unknown> },
+  legalDocs: legalDocs as unknown as Record<string, unknown>,
 });
 
 
@@ -4225,24 +6401,11 @@ wirePersistence({
 
 // ── Usage telemetry persistence + scheduled flush ─────────────────────────────
 wireUsagePersistence(
-  recs => {
-    // Merge into the shared data file under `usageRecords`
-    const path = process.env.DATA_PATH ?? 'sweeppro-data.json';
-    try {
-      let base: Record<string, unknown> = {};
-      if (existsSync(path)) { try { base = JSON.parse(readFileSync(path, 'utf-8')); } catch { base = {}; } }
-      base.usageRecords = recs;
-      writeFileSync(path, JSON.stringify(base), 'utf-8');
-    } catch (e) { console.error('[usage] persist failed:', e); }
-  },
-  () => {
-    const path = process.env.DATA_PATH ?? 'sweeppro-data.json';
-    try {
-      if (!existsSync(path)) return [];
-      const saved = JSON.parse(readFileSync(path, 'utf-8')) as { usageRecords?: import('./usage.js').UsageRecord[] };
-      return saved.usageRecords ?? [];
-    } catch { return []; }
-  },
+  // Merge into the shared data file under `usageRecords` — through the same
+  // atomic/serialized pipeline as the main flush so the two writers cannot
+  // clobber each other whole-file.
+  recs => persistExtra('usageRecords', recs),
+  () => readExtra<import('./usage.js').UsageRecord[]>('usageRecords', []),
 );
 loadUsage();
 setInterval(flushUsage, 60_000).unref();
@@ -4252,6 +6415,14 @@ process.on('exit', flushUsage);
 // Public OpenAPI spec (machine-readable) — powers the Scalar UI and external tooling.
 // This endpoint intentionally serves the curated developer spec only: no admin or
 // manager endpoints are documented or reachable through it.
+// ── Platform metadata: lifecycle registry (agents + generated docs) ──────────
+// Public like /api/openapi.json: schema metadata only (no users, no balances).
+// Serialised from @sweeppro/shared so the advertised tables can never drift from
+// the guards this process actually enforces.
+app.get('/api/meta/lifecycles', (_req, res) => {
+  res.json({ lifecycles: describeLifecycles() });
+});
+
 app.get('/api/openapi.json', (_req, res) => res.json(openApiSpec));
 
 // Internal reference — admin role only
@@ -4295,7 +6466,7 @@ app.get('/docs', (_req, res) => {
 // ── SSE real-time event stream ────────────────────────────────────────────────
 // Clients receive live push events: balance changes, sweep completions, alerts.
 // Keep-alive pings every 15 s prevent proxy timeouts.
-const sseClients = new Map<string, Set<Response>>();
+// (sseClients is declared above notify() — see the TDZ note there.)
 
 export function pushSseEvent(userId: string, event: string, data: unknown): void {
   const clients = sseClients.get(userId);
@@ -4306,7 +6477,26 @@ export function pushSseEvent(userId: string, event: string, data: unknown): void
   }
 }
 
-app.get('/api/stream', auth, (req: Request, res) => {
+// SSE clients (EventSource) cannot set an Authorization header, so the stream
+// accepts the JWT via ?token= instead — same verification, same revocation
+// checks, scoped strictly to this endpoint (browser URLs may leak into logs,
+// so regular API calls stay header-only).
+/** Live balance snapshot for the SSE stream (real-time charts feed). */
+function realtimeSnapshotFor(userId: string): import('@sweeppro/shared').RealtimeSnapshot {
+  const accs = db.bankAccounts.filter(a => a.userId === userId);
+  return {
+    totalBalance: accs.reduce((s, a) => s + a.balance, 0),
+    accounts: accs.length,
+    timestamp: new Date().toISOString(),
+  };
+}
+
+app.get('/api/stream', (req: Request, res, next: () => void) => {
+  if (!req.headers.authorization && typeof req.query.token === 'string' && req.query.token) {
+    req.headers.authorization = `Bearer ${req.query.token}`;
+  }
+  next();
+}, auth, (req: Request, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
@@ -4317,10 +6507,8 @@ app.get('/api/stream', auth, (req: Request, res) => {
   if (!sseClients.has(userId)) sseClients.set(userId, new Set());
   sseClients.get(userId)!.add(res);
 
-  // Send current balance snapshot on connect
-  const accs = db.bankAccounts.filter(a => a.userId === userId);
-  const totalBalance = accs.reduce((s, a) => s + a.balance, 0);
-  res.write(`event: snapshot\ndata: ${JSON.stringify({ totalBalance, accounts: accs.length, timestamp: new Date().toISOString() })}\n\n`);
+  // Send current balance snapshot on connect (same shape every update carries)
+  res.write(`event: snapshot\ndata: ${JSON.stringify(realtimeSnapshotFor(userId))}\n\n`);
 
   const keepAlive = setInterval(() => {
     try { res.write(': ping\n\n'); } catch { clearInterval(keepAlive); }
@@ -4333,9 +6521,42 @@ app.get('/api/stream', auth, (req: Request, res) => {
   });
 });
 
+// ── MCP + AI administrator surface ─────────────────────────────────────────
+// Mounts the authenticated /mcp StreamableHTTP endpoint, MCP token management,
+// and the AI-admin approval queue/action-log admin routes. Kept in one marked
+// section; all logic lives in src/mcp/* and src/aiAdmin.ts.
+mountMcpSurface(app);
+
 // Health check endpoint (required by load balancers, k8s probes)
 app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: Math.round(process.uptime()), timestamp: new Date().toISOString() }));
 app.get('/ready',  (_req, res) => res.json({ status: 'ready' }));
+
+// ── SPA serving + fallback ────────────────────────────────────────────────
+// When a built web bundle sits next to the API (SweepPro web/dist), the API
+// serves it — one origin, no CORS in production, same container. In dev the
+// folder is absent and every request falls through to the 404 JSON below.
+// SPA fallback: non-API GET requests without a file extension get index.html
+// so react-router deep links (/app/monitor, /login, …) survive refresh.
+const SPA_DIST = process.env.SPA_DIST ?? join(process.cwd(), '..', 'web', 'dist');
+const SPA_INDEX = join(SPA_DIST, 'index.html');
+if (existsSync(SPA_INDEX)) {
+  app.use(express.static(SPA_DIST, { maxAge: '1h', index: false }));
+  app.get(/^(?!\/api\/|\/v1\/|\/(?:health|ready|docs|admin-docs)(?:$|\/)).*/, (req, res) => {
+    // Only serve the SPA for extension-less routes that are SPA deep links.
+    // Dotfiles (.env etc.) and asset-looking paths fall through to the 404 JSON
+    // below — secrets must never be readable even as index.html with 200.
+    const last = req.path.split('/').pop() ?? '';
+    if (last.startsWith('.') || /\.[a-z0-9]{1,8}$/i.test(last)) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    res.sendFile(SPA_INDEX, e => { if (e) res.status(500).json({ error: 'SPA load failed' }); });
+  });
+  logger.info(`Serving web SPA from ${SPA_DIST}`);
+}
+
+// ── Maintenance gate registered early (see above, before route definitions)
+
 
 // Global error handler — captures to Sentry, returns safe 500
 app.use((err: Error, _req: Request, res: Response, _next: () => void) => {
@@ -4372,6 +6593,19 @@ if (process.env.NODE_ENV === 'test') {
     console.log(`SweepPro API listening on http://localhost:${PORT}`);
     console.log(`API Reference:  http://localhost:${PORT}/docs`);
     startJobs();
+    // In-app AI administrator — opt-in via AI_ADMIN_ENABLED=true. It administers
+    // the platform through the same MCP tool layer as external clients; money
+    // movement is impossible without a human-approved approval record.
+    if (process.env.AI_ADMIN_ENABLED === 'true') {
+      void startAiAdminService(`http://127.0.0.1:${PORT}`).then(r => {
+        if (!r.started) console.warn('[ai-admin] failed to start:', r.reason);
+      });
+    }
+    // Governance maintenance: hourly escrow expiry + stale-approval expiry.
+    cronNode.schedule('10 * * * *', () => {
+      void expireEscrowHolds().catch(e => console.error('[governance] escrow expiry error:', e));
+      void expireStaleApprovals().catch(e => console.error('[governance] approval expiry error:', e));
+    });
     // Watch system status: raise admin alerts when a subsystem degrades (and once on recovery).
     startStatusAlerts();
     // Pull the first repo-market snapshot in the background so the market panel

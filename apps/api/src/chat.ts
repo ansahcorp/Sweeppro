@@ -17,6 +17,31 @@ export const SERVICE_TAGS: Record<string, string> = {
   '@wallets': 'Wallets — send, receive, convert, and escrow in multiple currencies',
   '@aiinsights': 'AI Insights — cash-flow forecasting and strategy optimization',
   '@bankconnections': 'Bank Connections — link accounts via Plaid, Salt Edge, or Mono',
+  '@repo': 'Repo Trading — institutional overnight & term repo across BNY/Clearstream/DTCC venues',
+  '@monitor': 'Monitor — real-time sweep lifecycle, in-flight transactions, market snapshot',
+  '@escrow': 'Escrow — lock funds against milestones or vendor contracts',
+  '@reports': 'Reports — 13-week cash-flow, tax exports, compliance packs',
+  '@approvals': 'Approvals — maker/checker dual authorization for large transfers',
+  '@integrations': 'Integrations — accounting sync (QuickBooks/Xero/Sage), messaging, KYC',
+};
+
+// Deep reach: every @tag resolves to the SPA route the live widget opens when
+// clicked — ALIC advice is one tap from action, not a dead reference.
+export const SERVICE_TAG_ROUTES: Record<string, string> = {
+  '@moneymarket': '/app/portfolios',
+  '@USBonds': '/app/portfolios',
+  '@shorttermcredit': '/app/portfolios',
+  '@treasurysweep': '/app/portfolios',
+  '@sweeprules': '/app/rules',
+  '@wallets': '/app/wallets',
+  '@aiinsights': '/app/insights',
+  '@bankconnections': '/app/banks',
+  '@repo': '/app/repo',
+  '@monitor': '/app/monitor',
+  '@escrow': '/app/wallets',
+  '@reports': '/app/reports',
+  '@approvals': '/app/approvals',
+  '@integrations': '/app/integrations',
 };
 
 export const ALIC_SYSTEM_PROMPT = `You are ALIC (AI Liquidity Concierge) for SweepPro, an engine-powered overnight bank sweep platform.
@@ -94,6 +119,21 @@ function localReply(history: ChatMessage[]): string {
   }
   if (has('weekend', 'holiday', 'friday')) {
     return `Weekend sweeps are controlled by platform settings — when disabled, Friday's excess sweeps Monday morning. If large deposits land on Fridays, @moneymarket is ideal since it returns next business day. Check eligibility in @sweeprules.`;
+  }
+  if (has('repo', 'overnight repo', 'institutional', 'counterparty', 'bnv', 'clearstream', 'dtcc')) {
+    return `For institutional-size balances, @repo gets you tri-party and GCF overnight plus term repo across BNY, Clearstream, TMX and DTCC-FICC venues — SOFR/CORRA-anchored pricing, hash-chained ledgers, auto-rollover at maturity. Open the live market snapshot in @monitor to compare against your sweep APY.`;
+  }
+  if (has('escrow', 'hold', 'milestone', 'vendor')) {
+    return `Escrow lives in @escrow — lock funds against milestones (released one at a time), dispute a hold without losing the funds, or set an expiry that auto-refunds. Works for vendor contracts and marketplace payouts alike.`;
+  }
+  if (has('approve', 'approval', 'dual', 'maker', 'checker', 'large payment')) {
+    return `Large transfers above your threshold route through @approvals — two sets of eyes (maker/checker) on anything big. You queue the request, an approver signs off, then it executes with the same balance math as a direct send. No bypass path.`;
+  }
+  if (has('report', 'accountant', 'audit', 'tax', 'csv')) {
+    return `Everything your accountant needs is in @reports — 13-week cash-flow by account (JSON or CSV), tax exports per year, compliance packs. Data comes straight from the ledger, not snapshots.`;
+  }
+  if (has('maintenance', 'down', 'pause')) {
+    return `If the platform is in a maintenance window, money movement pauses but your balances keep earning and returns land on schedule — the window is announced ahead of time. You can always view balances and reports meanwhile.`;
   }
   return `Happy to help with that. For earning on idle cash, start with @moneymarket for safety or @shorttermcredit for maximum yield — and once you're set, @sweeprules automates the whole cycle overnight. What would you like to explore?`;
 }

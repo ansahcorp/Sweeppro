@@ -13,6 +13,13 @@ import { prisma } from './prisma.js';
 import { db } from './store.js';
 import { fxStatus } from './fx.js';
 import { getRepoMarketSnapshot } from './repoMarket.js';
+import { providerConfigured, getCredential } from './providerConfig.js';
+import { diditConfigured } from './didit.js';
+import { personaConfigured } from './persona.js';
+import { stripeConfigured } from './features.js';
+import { bnyMode } from './bnyMellon.js';
+import { myStocksConfigured } from './mystocksClient.js';
+import { webPushConfigured } from './push.js';
 
 function nodeEnv(): string {
   return process.env.NODE_ENV ?? 'development';
@@ -82,20 +89,47 @@ export async function buildSystemStatus(): Promise<SystemStatusReport> {
     : { key: 'repo_market', label: 'Repo Market Data', mode: 'baseline', detail: 'All market sources failed and no prior snapshot - repo pricing falls back to documented anchor rates' };
 
   // ── Integrations (credential-gated) ───────────────────────────────────────
+  // Readiness resolves through the provider store first (Admin → Integrations)
+  // then env fallbacks — the same contract the live paths use, so this panel
+  // can't claim 'live' for a provider whose credentials only half-exist.
+  const kycLive = diditConfigured() || personaConfigured();
+  const bankingLive = providerConfigured('plaid') || providerConfigured('salt_edge') || providerConfigured('mono');
+  const accountingLive = ['quickbooks', 'xero', 'sage', 'freshbooks', 'zoho'].some(p => providerConfigured(p));
   const integrations: SystemSubsystemStatus[] = [
     {
-      key: 'kyc', label: 'Identity Verification (Didit)',
-      mode: process.env.DIDIT_API_KEY ? 'live' : 'unconfigured',
-      detail: process.env.DIDIT_API_KEY
-        ? 'Live KYC/AML engine - sessions, hosted verification, and webhook decisions active'
-        : 'API key not set - verification page is disabled and onboarding identity checks route to manual review',
+      key: 'kyc', label: 'Identity Verification (Didit / Persona)',
+      mode: kycLive ? 'live' : 'unconfigured',
+      detail: kycLive
+        ? `Live KYC/AML engine${diditConfigured() ? ' (Didit)' : ''}${personaConfigured() ? ' (Persona)' : ''} - sessions, hosted verification, and webhook decisions active`
+        : 'No KYC provider credentials - verification page is disabled and onboarding identity checks route to manual review',
     },
     {
       key: 'payments', label: 'Payments (Stripe)',
-      mode: process.env.STRIPE_SECRET_KEY ? 'live' : 'unconfigured',
-      detail: process.env.STRIPE_SECRET_KEY
+      mode: stripeConfigured() ? 'live' : 'unconfigured',
+      detail: stripeConfigured()
         ? 'Live Checkout + webhook subscription billing'
         : 'Keys not set - billing runs in demo mode (plan changes apply without charge)',
+    },
+    {
+      key: 'custody', label: 'Custody & Transfers (BNY Mellon)',
+      mode: bnyMode() === 'live' ? 'live' : 'unconfigured',
+      detail: bnyMode() === 'live'
+        ? 'BNY OAuth2 credentials configured - account validation, transfers and FX run against the BNY API'
+        : 'BNY credentials not set - custody balances/transfers run on the simulated desk',
+    },
+    {
+      key: 'brokerage', label: 'Brokerage (MyStocks Africa)',
+      mode: myStocksConfigured() ? 'live' : 'unconfigured',
+      detail: myStocksConfigured()
+        ? `MyStocks partner API active (${getCredential('mystocks', 'env') === 'production' ? 'production' : 'sandbox'} base)`
+        : 'MyStocks partner key not set - wallet/trading rail is unavailable',
+    },
+    {
+      key: 'accounting', label: 'Accounting Sync (QB / Xero / Sage / FreshBooks / Zoho)',
+      mode: accountingLive ? 'live' : 'unconfigured',
+      detail: accountingLive
+        ? 'At least one accounting OAuth connection is configured - books sync serves live balances'
+        : 'No accounting provider credentials - bookkeeping serves the simulated books',
     },
     {
       key: 'email', label: 'Email (SMTP)',
@@ -113,10 +147,17 @@ export async function buildSystemStatus(): Promise<SystemStatusReport> {
     },
     {
       key: 'banking', label: 'Bank Aggregation',
-      mode: process.env.SALTEDGE_CLIENT_ID ? 'live' : 'unconfigured',
-      detail: process.env.SALTEDGE_CLIENT_ID
-        ? 'Salt Edge open-banking sessions available'
+      mode: bankingLive ? 'live' : 'unconfigured',
+      detail: bankingLive
+        ? 'Open-banking sessions available (Plaid / Salt Edge / Mono configured)'
         : 'Aggregator credentials not set - accounts link manually or via the demo connector',
+    },
+    {
+      key: 'push', label: 'Web Push',
+      mode: webPushConfigured() ? 'live' : 'unconfigured',
+      detail: webPushConfigured()
+        ? 'VAPID keys configured - browser push notifications active'
+        : 'VAPID keys not set - push subscriptions cannot be delivered',
     },
   ];
 

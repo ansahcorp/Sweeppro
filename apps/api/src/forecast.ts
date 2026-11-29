@@ -44,7 +44,7 @@ export function dailySeries(
 
 // ── Sample statistics ─────────────────────────────────────────────────────────
 
-export function std(xs: number[]): number {
+function std(xs: number[]): number {
   if (xs.length < 2) return 0;
   const mean = xs.reduce((a, x) => a + x, 0) / xs.length;
   return Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (xs.length - 1));
@@ -74,14 +74,14 @@ function ols(ys: number[]): { intercept: number; slope: number } {
 //   ŷ_{t+h} = l_t + b_t · Σ_{j=1}^{h} φ^j
 //            = l_t + b_t · φ(1−φ^h)/(1−φ)   [when φ ≠ 1]
 
-export interface HoltFit {
+interface HoltFit {
   level: number;
   trend: number;
   phi: number;
   residuals: number[];
 }
 
-export function holtFit(
+function holtFit(
   series: number[],
   alpha = CONFIG.forecast.holt.alpha,
   beta  = CONFIG.forecast.holt.beta,
@@ -154,7 +154,18 @@ export interface ForecastOutput {
  *   baseOutflow = historical mean of negative day-over-day Δ values (absolute)
  *   The h-step trend increment is then split between the two to keep net = trend.
  */
-export function forecast(series: DailyPoint[], horizon: number): ForecastOutput {
+export function forecast(input: DailyPoint[], horizon: number): ForecastOutput {
+  // NaN firewall: one non-finite observation (corrupt Decimal, hand-fed bad
+  // row) poisons level/trend and turns EVERY chart field into NaN ('$NaN'
+  // under the Engine: Holt EWMA badge). Days with unusable values are dropped,
+  // and a fully unusable series degrades to an honest flat $0 forecast.
+  const series = input.filter(p => Number.isFinite(p.value));
+  if (series.length === 0) {
+    const day = (i: number) => new Date(Date.now() + (i + 1) * 86_400_000).toISOString().slice(0, 10);
+    const points = Array.from({ length: Math.max(1, horizon) }, (_, i) =>
+      ({ date: day(i), projectedBalance: 0, lower: 0, upper: 0, inflow: 0, outflow: 0 }));
+    return { points, method: 'Damped Holt EWMA (no usable daily observations)', mae: 0, residualStd: 0, trendPerDay: 0 };
+  }
   const values = series.map(p => p.value);
   const fit    = holtFit(values);
 
@@ -182,13 +193,19 @@ export function forecast(series: DailyPoint[], horizon: number): ForecastOutput 
     const inflow  = Math.round(Math.max(0, flow.meanInflow  + Math.max(0,  trendIncrement)));
     const outflow = Math.round(Math.max(0, flow.meanOutflow + Math.max(0, -trendIncrement)));
 
+    // Belt & braces: any field that still computes non-finite (should be
+    // impossible after the series filter) collapses to the last observation
+    // instead of letting'$NaN' reach the chart.
+    const fallback   = Math.max(0, Math.round(values[values.length - 1] || 0));
+    const fin = (n: number) => (Number.isFinite(n) ? Math.round(n) : fallback);
+
     points.push({
       date: d.toISOString().slice(0, 10),
-      projectedBalance: Math.round(projected),
-      lower:  Math.round(Math.max(0, projected - band)),
-      upper:  Math.round(projected + band),
-      inflow,
-      outflow,
+      projectedBalance: fin(projected),
+      lower:  Math.max(0, fin(projected - band)),
+      upper:  fin(projected + band),
+      inflow: Number.isFinite(inflow) ? inflow : 0,
+      outflow: Number.isFinite(outflow) ? outflow : 0,
     });
   }
 

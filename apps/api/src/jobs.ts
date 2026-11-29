@@ -4,26 +4,57 @@
 
 import cron from 'node-cron';
 import { db, sha } from './store.js';
-import { sendNotificationEmail } from './mailer.js';
+import { sendEmail, sendNotificationEmail } from './mailer.js';
 import { generateReport } from './reports.js';
-import { kvGet } from './kv.js';
+import { kvGet, kvSet } from './kv.js';
 import { settleMaturedRepo, repoOrders } from './repoBroker.js';
+import { syncAllAccounts, recordAccountActivity } from './bankSync.js';
+import { recordReconciliationException } from './reconciliation.js';
 import { CONFIG } from './config.js';
+import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
 import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorAccountPatch, mirrorRulePatch } from './dataLayer.js';
-import type { DeliverySettings, Plan } from '@sweeppro/shared';
+import type { DeliverySettings, Plan, ReportDeliveryRecord } from '@sweeppro/shared';
+
+// ── Job event sink ────────────────────────────────────────────────────────────
+// The scheduler can't import index.ts's webhook dispatcher (circular — index
+// imports startJobs from here). The API layer wires a sink at startup; it fans
+// each event out to matching webhook registrations. Same idiom as
+// wireReconciliationSink / wireBankSyncSink.
+
+export interface JobEvent {
+  event: 'rule.triggered' | 'sweep.triggered' | 'sweep.executed' | 'interest.received' | 'balance.updated';
+  userId: string;
+  [key: string]: unknown;
+}
+
+type JobEventSink = (e: JobEvent) => void;
+let jobEventSink: JobEventSink | null = null;
+export function wireJobEventSink(fn: JobEventSink): void { jobEventSink = fn; }
+function emitJobEvent(e: JobEvent): void { jobEventSink?.(e); }
+
 
 // ── Nightly sweep execution (18:00 UTC daily) ─────────────────────────────────
 // Processes every active rule whose schedule and time-of-day match now.
 // Respects per-account transfer limits, buffers, weekends setting, and
 // allocation splits across multiple portfolios.
-function runNightlySweeps(): void {
-  const now = new Date();
-  const dow = now.getUTCDay();                       // 0=Sun .. 6=Sat
+//
+// Target-band rules (triggerType 'target') keep the account inside a real
+// balance band between `targetBalance` (floor) and `maxBalance` (ceiling):
+//   • balance above the ceiling → classic sweep-out of the excess (reusing the
+//     allocation / capacity / self-healing passes below, maxBalance as ceiling)
+//   • balance below the floor   → automatic pull-back: matured sweeps for the
+//     account are returned (principal + interest, FIFO oldest first) until the
+//     floor is restored. Whole transactions are returned, so returning may
+//     overshoot the floor — bounded by the ceiling, never past maxBalance.
+// `now` is injectable so tests can run the pass deterministically.
+export function runNightlySweeps(now: Date = new Date()): void {
+  const isNow = now;
+  const dow = isNow.getUTCDay();                       // 0=Sun .. 6=Sat
   const isWeekend = dow === 0 || dow === 6;
   if (isWeekend && !db.settings.allowWeekendSweeps) return;
 
-  const todayDay = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }).toLowerCase();
-  const hhMM = now.toISOString().slice(11, 16);      // 'HH:MM' UTC
+  const todayDay = isNow.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }).toLowerCase();
+  const hhMM = isNow.toISOString().slice(11, 16);      // 'HH:MM' UTC
   const minSweep = db.settings.minSweepAmount ?? CONFIG.platform.manualSweepMinAmount;
 
   let swept = 0, totalAmount = 0;
@@ -34,13 +65,66 @@ function runNightlySweeps(): void {
 
     // Schedule gates: weekly = Mondays, biweekly = every other Monday, monthly = 1st
     if (rule.schedule === 'weekly' && todayDay !== 'monday') continue;
-    if (rule.schedule === 'monthly' && now.getUTCDate() !== 1) continue;
+    if (rule.schedule === 'monthly' && isNow.getUTCDate() !== 1) continue;
 
     const account = db.bankAccounts.find(a => a.id === rule.accountId);
     if (!account) continue;
 
-    // Available excess after threshold and retained buffer
-    const excess = account.balance - Math.max(rule.threshold, rule.retainBuffer ?? 0);
+    // ── Target-band pull-back leg (below the floor) ─────────────────────────
+    // Returns matured, still-deployed sweeps for this account (principal +
+    // interest — the same money the morning credit job would eventually return)
+    // until the band floor is restored. Whole-transaction returns may overshoot
+    // the floor, tracked against the ceiling; per-pass total is capped by the
+    // rule's max per sweep and the account's single-transfer limit.
+    if (rule.triggerType === 'target') {
+      const target = (rule as unknown as { targetBalance?: number | null }).targetBalance ?? rule.threshold; // fallback for rows written before the band fields
+      const ceiling = (rule as unknown as { maxBalance?: number | null }).maxBalance ?? target;
+      const shortfall = Math.round((target - account.balance) * 100) / 100;
+      if (shortfall >= minSweep) {
+        const overshootRoom = Math.max(0, Math.round((ceiling - target) * 100) / 100);
+        const capTotal = Math.min(rule.maxSweepAmount ?? Infinity, account.singleTransferLimit ?? Infinity);
+        const isMatured = (t: typeof db.sweepTransactions[0]) => {
+          const liquidityDays = db.portfolios.find(p => p.id === t.portfolioId)?.liquidityDays ?? 1;
+          return isNow.getTime() >= new Date(t.sweptOutAt).getTime() + liquidityDays * 86_400_000;
+        };
+        const candidates = db.sweepTransactions
+          .filter(t => t.userId === rule.userId && t.accountId === account.id && t.status === 'swept_out' && isMatured(t))
+          .sort((a, b) => String(a.sweptOutAt).localeCompare(String(b.sweptOutAt))); // FIFO — oldest deployments come home first
+        let returned = 0;
+        const returnedAt = isNow.toISOString();
+        for (const tx of candidates) {
+          if (returned >= shortfall) break;
+          const total = Math.round((tx.amount + (tx.interestAmount ?? 0)) * 100) / 100;
+          if (shortfall - returned + overshootRoom < total) continue;  // whole-tx return would overshoot the ceiling
+          if (returned + total > capTotal) continue;                   // per-sweep / single-transfer caps
+          returned = Math.round((returned + total) * 100) / 100;
+          const portfolio = db.portfolios.find(p => p.id === tx.portfolioId);
+          if (portfolio) mirrorPortfolioPatch(portfolio.id, { utilized: Math.max(0, portfolio.utilized - tx.amount) });
+          // Flip through the unified layer (MySQL + memory in one call) so the
+          // morning credit job can never double-return this transaction.
+          mirrorSweepUpdate(tx.id, { status: 'returned', returnedAt });
+          recordAccountActivity(account.id, Math.round(total * 100));  // provider-feed mirror: real money arrived
+          console.log(`[jobs] Target-band pull-back: ${rule.id} returned ${total.toFixed(2)} to ${account.id}`);
+        }
+        if (returned > 0) {
+          mirrorAccountPatch(account.id, { balance: Math.round((account.balance + returned) * 100) / 100 });
+          rule.lastRunAt = returnedAt;
+          fireRuleLastRun(rule.id, rule.lastRunAt);
+          emitJobEvent({
+            event: 'balance.updated', userId: rule.userId,
+            accountId: account.id, amount: returned, currency: account.currency,
+            source: 'target_band_return', ruleId: rule.id,
+          });
+        }
+      }
+    }
+
+    // Available excess after threshold and retained buffer. For target-band
+    // rules the sweep-out ceiling is maxBalance instead of threshold.
+    const bandCeiling = rule.triggerType === 'target'
+      ? Math.max((rule as unknown as { maxBalance?: number | null }).maxBalance ?? rule.threshold, rule.retainBuffer ?? 0)
+      : Math.max(rule.threshold, rule.retainBuffer ?? 0);
+    const excess = account.balance - bandCeiling;
     if (excess <= 0) continue;
 
     // Respect the single-transfer limit on the account
@@ -49,54 +133,104 @@ function runNightlySweeps(): void {
     if (amount < minSweep) continue;
     amount = Math.round(amount);
 
-    // Allocation split across portfolios (falls back to the single portfolio)
+    // Allocation split across portfolios (falls back to the single portfolio).
+    // The primary portfolio is the HIGHEST-percent allocation; anything it
+    // can't take (capacity/per-client caps) self-heals into the rule's
+    // fallbackPortfolioId, then proportionally into the remaining allocations.
     const allocs = (rule.allocations as { portfolioId: string; percent: number }[] | null)?.filter(a => a.percent > 0)
       ?? [{ portfolioId: rule.portfolioId, percent: 100 }];
+    const fallbackId = (rule as unknown as { fallbackPortfolioId?: string | null }).fallbackPortfolioId || null;
 
-    for (const alloc of allocs) {
-      const portfolio = db.portfolios.find(p => p.id === alloc.portfolioId);
-      if (!portfolio || portfolio.status !== 'open') continue;
+    const deployed: { portfolioId: string; amount: number }[] = [];
+    let placed = 0;
 
-      // Portfolio capacity and max-per-client caps
+    const tryPlace = (portfolioId: string, amt: number): number => {
+      const portfolio = db.portfolios.find(p => p.id === portfolioId);
+      if (!portfolio || portfolio.status !== 'open') return 0;
       const headroom = Math.max(0, portfolio.capacity - portfolio.utilized);
       const clientUsed = db.sweepTransactions
         .filter(t => t.userId === rule.userId && t.portfolioId === portfolio.id && t.status !== 'failed')
         .reduce((a, t) => a + t.amount, 0);
       const perClientHeadroom = portfolio.maxPerClient ? Math.max(0, portfolio.maxPerClient - clientUsed) : Infinity;
+      return Math.max(0, Math.min(amt, headroom, perClientHeadroom));
+    };
 
-      const share = Math.round(amount * (alloc.percent / 100));
-      const part = Math.min(share, headroom, perClientHeadroom);
-      if (part < minSweep) continue;
-
+    const place = (portfolioId: string, amt: number): void => {
+      if (amt < minSweep) return;
       const txId = `tx${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+      const portfolio = db.portfolios.find(p => p.id === portfolioId);
+      if (!portfolio) return;
       const dailyRate = portfolio.targetApy / CONFIG.jobs.daysPerYear;
-      const interestAmount = Math.round(part * dailyRate * 100) / 100;
-
+      const interestAmount = Math.round(amt * dailyRate * 100) / 100;
       const tx = {
         id: txId,
         userId: rule.userId,
         ruleId: rule.id,
-        amount: part,
+        amount: amt,
         interestAmount,
         status: 'swept_out' as const,
-        portfolioId: portfolio.id,
+        portfolioId,
         accountId: account.id,
-        sweptOutAt: now.toISOString(),
+        sweptOutAt: isNow.toISOString(),
         returnedAt: undefined,
-        hash: sha(`${txId}:${part}:${rule.id}`),
+        hash: sha(`${txId}:${amt}:${rule.id}`),
       } as typeof db.sweepTransactions[0];
-      // Persist through the unified data layer: MySQL row + memory mirror.
       mirrorSweepInsert(tx);
-      mirrorPortfolioPatch(portfolio.id, { utilized: Math.min(portfolio.capacity, portfolio.utilized + part) });
-
-      totalAmount += part;
+      mirrorPortfolioPatch(portfolio.id, { utilized: Math.min(portfolio.capacity, portfolio.utilized + amt) });
+      // Provider-feed accounting: the sweep is real money moving out of the
+      // bank account, so the simulated provider copy must move too (the sync
+      // engine applies it on the next pull — same behavior a live Aggregator
+      // feed exhibits when transactions settle against the displayed balance).
+      recordAccountActivity(account.id, -Math.round(amt * 100));
+      deployed.push({ portfolioId, amount: amt });
+      placed += amt;
+      totalAmount += amt;
       swept++;
+    };
+
+    // Pass 1: allocation-tree shares (primary first), clipping to capacity.
+    for (const alloc of allocs.slice().sort((a, b) => b.percent - a.percent)) {
+      const share = Math.round(amount * (alloc.percent / 100));
+      const take = tryPlace(alloc.portfolioId, Math.min(share, amount - placed));
+      if (take >= minSweep) place(alloc.portfolioId, take);
+    }
+    // Pass 2 (self-healing): overflow into the fallback portfolio, then any
+    // allocation with remaining capacity — keeps idle cash from staying put
+    // when the primary venue is full.
+    if (amount - placed >= minSweep) {
+      const overflow = amount - placed;
+      if (fallbackId && fallbackId !== allocs.find(a => a.percent === Math.max(...allocs.map(x => x.percent)))?.portfolioId) {
+        const take = tryPlace(fallbackId, overflow);
+        if (take >= minSweep) place(fallbackId, take);
+      }
+      for (const alloc of allocs.slice().sort((a, b) => b.percent - a.percent)) {
+        if (amount - placed < minSweep) break;
+        const take = tryPlace(alloc.portfolioId, amount - placed);
+        if (take >= minSweep) place(alloc.portfolioId, take);
+      }
+      // Pass 3 (last resort): refund the still-unplaceable remainder by NOT
+      // debiting it from the account — the account debit below uses `placed`.
+      if (overflow - (amount - placed) > 0) {
+        console.log(`[jobs] Sweep reroute: ${rule.id} left ${Math.round(amount - placed).toLocaleString()} unswept (no capacity anywhere)`);
+      }
     }
 
-    // Debit the account once for the full amount actually swept
-    mirrorAccountPatch(account.id, { balance: account.balance - amount });
-    rule.lastRunAt = now.toISOString();
+    // Debit the account ONCE for the amount actually placed (self-healing
+    // math can place less than `amount` when every venue is capped).
+    if (placed > 0) mirrorAccountPatch(account.id, { balance: account.balance - placed });
+    rule.lastRunAt = isNow.toISOString();
     fireRuleLastRun(rule.id, rule.lastRunAt);
+
+    if (placed > 0) {
+      const base = {
+        userId: rule.userId, ruleId: rule.id, accountId: account.id,
+        amount: placed, currency: account.currency,
+        allocations: deployed, scheduled: true,
+      };
+      emitJobEvent({ event: 'rule.triggered', ...base });
+      emitJobEvent({ event: 'sweep.triggered', ...base });
+      emitJobEvent({ event: 'sweep.executed', ...base, outcome: 'success' });
+    }
   }
   if (swept > 0) console.log(`[jobs] Nightly sweep: ${swept} allocation(s), ${Math.round(totalAmount).toLocaleString()} swept at ${hhMM} UTC`);
 }
@@ -106,6 +240,7 @@ function runNightlySweeps(): void {
 function runInterestCredit(): void {
   const now = Date.now();
   let credited = 0, interestTotal = 0;
+  const perUser = new Map<string, { interest: number; count: number }>();
 
   for (const tx of db.sweepTransactions) {
     if (tx.status !== 'swept_out') continue;
@@ -124,22 +259,188 @@ function runInterestCredit(): void {
     mirrorSweepUpdate(tx.id, { status: 'returned', returnedAt });
     interestTotal += tx.interestAmount ?? 0;
     credited++;
+    const u = perUser.get(tx.userId) ?? { interest: 0, count: 0 };
+    u.interest = Math.round((u.interest + (tx.interestAmount ?? 0)) * 100) / 100;
+    u.count++;
+    perUser.set(tx.userId, u);
+  }
+  for (const [userId, u] of perUser) {
+    emitJobEvent({
+      event: 'interest.received', userId,
+      interestAmount: u.interest, sweepCount: u.count,
+    });
   }
   if (credited > 0) {
     console.log(`[jobs] Interest credit: ${credited} sweep(s) returned, ${interestTotal.toFixed(2)} interest credited`);
   }
 }
 
-// ── Scheduled report delivery (07:00 UTC daily) ───────────────────────────────
+// ── Scheduled report delivery: branded PDF executive reports ────────────────
+// A single 07:00 UTC daily scheduler acts as the frequency gate — identical to
+// a weekly cron for weekly users (it fires Mondays) and a monthly cron on the
+// 1st — but without risking duplicate sends from overlapping schedules.
 // Reads each user's persisted delivery settings and emails the configured
-// report when the schedule matches. Frequency gates:
+// report with the branded PDF embedded as a real attachment. Frequency gates:
 //   daily   → every day
 //   weekly  → Mondays
 //   monthly → 1st of the month
-async function runReportDelivery(): Promise<void> {
-  const now = new Date();
+/** Per-user delivery ledger: last N attempts (sent + failed), persisted in KV.
+ *  Additive — an inventory-visible trail of when the scheduler fired, who got
+ *  the branded PDF and how big it was. Failed attempts keep their error text. */
+const DELIVERY_HISTORY_LIMIT = 25;
+async function recordDeliveryHistory(userId: string, rec: ReportDeliveryRecord): Promise<void> {
+  const key = `delivery-history:${userId}`;
+  const list = ((await kvGet<ReportDeliveryRecord[]>(key)) ?? []);
+  list.push(rec);
+  await kvSet(key, list.slice(-DELIVERY_HISTORY_LIMIT));
+}
+
+/** Notify ALL admins (in-app through the wired notification pipeline + email
+ *  from the mailer, same idiom as statusAlerts.notifyAdmins). Awaited by the
+ *  exhaustion caller so a dead-letter alert can never race the job's return —
+ *  assertions and follow-up cron work see it completed. */
+async function notifyReportAdmins(title: string, detail: string): Promise<void> {
+  const push = (globalThis as { __sweepNotify?: (userId: string, kind: 'alert', title: string, detail: string) => void }).__sweepNotify;
+  for (const a of db.users.filter(x => x.role === 'admin')) {
+    push?.(a.id, 'alert', title, detail);
+    // Detached inside the awaited loop: one admin's slow send must not delay
+    // the others, and a misconfigured mailer can't wedge the scheduler run
+    // (the fire-and-forget catch keeps a rejection from surfacing). The CALLER
+    // awaits this function, so by the time runReportDelivery resolves every
+    // alert has at least been handed to the mailer.
+    void sendNotificationEmail(a.email, title, detail).catch(() => {});
+  }
+}
+
+// ── Delivery retry with backoff ────────────────────────────────────────────────
+// A failed scheduled delivery is NOT dead: the failure schedules a retry
+// ledger entry (KV) and the next scheduler runs pick it back up with
+// exponential spacing — 1 run, then 2, then 4 (scheduler is daily 07:00 UTC,
+// so ≈ 1×24h → 2×24h → 4×24h). While a retry is pending, the scheduled send
+// for that user is SUPPRESSED so a catch-up can never duplicate a report; a
+// retry attempt replaces that run's regular send. The report is REGENERATED
+// at retry time (fresh window data), keeping the recipient + template intent.
+type DeliveryFrequency = DeliverySettings['frequency'];
+
+interface PendingReportRetry {
+  attempts: number;                      // failed attempts completed so far
+  nextAt: string;                        // YYYY-MM-DD (UTC) of the next attempt
+  frequency: DeliveryFrequency;
+  emailTo: string;                       // intended primary recipient
+}
+
+const RETRY_KV = (userId: string): string => `delivery-retries:${userId}`;
+
+const backoffRuns = (attempt: number): number =>
+  Math.min(4, 2 ** (attempt - 1)); // after N failures wait min(4, 2^(N-1)) runs
+
+/** Manual redelivery (admin action): rebuild the failed report from the live
+ *  ledger and send it to the failed record's original recipients — the report
+ *  is regenerated fresh (the original PDF never persisted; the window intent
+ *  is preserved by re-using the failed record's frequency + recipients), the
+ *  template resolves from the recorded name when possible, and exactly one
+ *  history record is appended (sent or failed with the attempt's error). */
+export async function manualRedeliver(
+  userId: string,
+  opts: { frequency: DeliveryFrequency; recipients: string[]; templateName?: string },
+): Promise<{ ok: boolean; error?: string; template: string; pdfLen: number; recipients: string[] }> {
+  const u = db.users.find(x => x.id === userId);
+  if (!u) return { ok: false, error: 'user not found', template: '', pdfLen: 0, recipients: [] };
+  const [to, ...extras] = opts.recipients;
+  if (!to) return { ok: false, error: 'no recipient on the failed record', template: '', pdfLen: 0, recipients: [] };
+  // Recover the failed report's template id from the recorded name (legacy
+  // failure rows may carry messenger text instead — fall back to cadence
+  // default in that case).
+  const recordedName = (opts.templateName ?? '').trim();
+  const recoveredId = recordedName && !recordedName.startsWith('Delivery failed')
+    ? REPORT_TEMPLATES.find(t => t.name === recordedName)?.id
+    : undefined;
+  const r = await deliverReport(u, { frequency: opts.frequency, email: to, recipients: extras, templateId: recoveredId }, new Date());
+  await recordDeliveryHistory(userId, {
+    at: new Date().toISOString(),
+    frequency: opts.frequency,
+    template: r.ok ? `${r.templateName} (manual redelivery)` : `${r.templateName || 'executive report'} (manual redelivery failed)`,
+    recipients: r.recipients.length ? r.recipients : [to],
+    pdfSizeBytes: r.pdfLen,
+    status: r.ok ? 'sent' : 'failed',
+    ...(r.ok ? {} : { error: `[manual redelivery] ${r.error ?? 'unknown'}` }),
+  });
+  if (r.ok) console.log(`[jobs] Manual redelivery delivered to ${to} (PDF ${Math.round(r.pdfLen / 1024)} KB)`);
+  else console.error(`[jobs] Manual redelivery failed for ${userId}: ${r.error ?? 'unknown'}`);
+  return { ok: r.ok, error: r.error, template: r.templateName, pdfLen: r.pdfLen, recipients: r.recipients };
+}
+
+/** One send attempt: regenerate the report from the live ledger and email it.
+ *  History-agnostic (the caller records exactly one record per attempt) and
+ *  strictly the RESULT gates retry — sendEmail never throws, so !ok is how a
+ *  genuine send failure is detected (previously it was silently ignored). */
+async function deliverReport(
+  u: { id: string; email: string; organization: string },
+  settings: { frequency: DeliveryFrequency; email: string; recipients: string[]; templateId?: string },
+  now: Date,
+): Promise<{ ok: boolean; error?: string; templateName: string; recipient: string; recipients: string[]; pdfLen: number }> {
+  const to = settings.email || u.email;
+  if (!to) return { ok: false, error: 'no destination email configured', templateName: '', recipient: '', recipients: [], pdfLen: 0 };
+  const freq = settings.frequency;
+  const lookback = freq === 'daily' ? CONFIG.jobs.reportDailyLookbackDays
+    : freq === 'weekly' ? CONFIG.jobs.reportWeeklyLookbackDays
+    : CONFIG.jobs.reportMonthlyLookbackDays;
+  const from = new Date(now.getTime() - lookback * 86_400_000).toISOString().slice(0, 10);
+  const toDay = now.toISOString().slice(0, 10);
+  // User-chosen template wins; empty/unknown falls back to the
+  // frequency-matched default (daily→Daily, monthly→Monthly, weekly→Weekly).
+  const template = resolveDeliveryTemplate(settings.templateId, freq);
+  const templateName = template.name;
+  const plan: Plan | undefined = undefined; // billing plan is resolved per plan default in generateReport
+
+  try {
+    const report = await generateReport({
+      templateId: template.id,
+      templateName,
+      from, to: toDay, userId: u.id, plan,
+    });
+    const pdf = Buffer.from(report.pdfBase64, 'base64');
+    const attachment = { filename: `sweeppro-${freq}-report-${toDay}.pdf`, content: pdf, contentType: 'application/pdf' };
+    const pdfKb = Math.round(pdf.length / 1024);
+    const summary = `${report.content}\n\nThe branded PDF version of this report is attached (${pdfKb} KB).`;
+
+    // Branded delivery: the PDF carries the letterhead, logo and footer.
+    const primary = await sendEmail({
+      to,
+      subject: `Your SweepPro ${freq} report — ${templateName}`,
+      text: summary,
+      attachments: [attachment],
+    });
+    if (!primary.ok) {
+      return { ok: false, error: primary.error ?? 'smtp send failed', templateName, recipient: to, recipients: [to], pdfLen: pdf.length };
+    }
+    const deliveredTo: string[] = [to];
+    // Extra recipients: best-effort (the same attachment; retry would
+    // double-send the primary, so extras are not retried).
+    for (const r of settings.recipients ?? []) {
+      if (r && r !== to) {
+        await sendEmail({
+          to: r,
+          subject: `SweepPro ${freq} report — ${u.organization}`,
+          text: summary,
+          attachments: [attachment],
+        });
+        deliveredTo.push(r);
+      }
+    }
+    console.log(`[jobs] Report delivered to ${to} (PDF ${pdfKb} KB)`);
+    return { ok: true, templateName, recipient: to, recipients: deliveredTo, pdfLen: pdf.length };
+  } catch (e: unknown) {
+    const msg = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+    console.error(`[jobs] Report build failed for user ${u.id}:`, msg);
+    return { ok: false, error: msg, templateName, recipient: to, recipients: [to], pdfLen: 0 };
+  }
+}
+
+export async function runReportDelivery(now: Date = new Date()): Promise<void> {
   const dow = now.getUTCDay();
   const dom = now.getUTCDate();
+  const today = now.toISOString().slice(0, 10);
   // Enumerate users from the in-memory store (synced with the database for
   // every registration) so delivery works even while the database is down.
   const users = db.users.map(u => ({ id: u.id, email: u.email, organization: u.organization }));
@@ -147,34 +448,97 @@ async function runReportDelivery(): Promise<void> {
   for (const u of users) {
     const settings = await kvGet<DeliverySettings>(`delivery:${u.id}`);
     if (!settings?.enabled) continue;
-    if (settings.frequency === 'weekly' && dow !== 1) continue;
-    if (settings.frequency === 'monthly' && dom !== 1) continue;
-    const to = settings.email || u.email;
-    if (!to) continue;
 
-    try {
-      const plan: Plan | undefined = undefined; // billing plan is resolved per plan default in generateReport
-      const lookback = settings.frequency === 'daily' ? CONFIG.jobs.reportDailyLookbackDays
-        : settings.frequency === 'weekly' ? CONFIG.jobs.reportWeeklyLookbackDays
-        : CONFIG.jobs.reportMonthlyLookbackDays;
-      const from = new Date(now.getTime() - lookback * 86_400_000).toISOString().slice(0, 10);
-      const toDay = now.toISOString().slice(0, 10);
-      const report = await generateReport({
-        templateId: settings.frequency === 'monthly' ? 'monthly' : 'daily',
-        templateName: settings.frequency === 'monthly' ? 'Monthly Performance Report' : 'Daily Sweep Summary',
-        from, to: toDay, userId: u.id, plan,
-      });
-      const attachmentsNote = `\n\nPDF version attached (${Math.round(report.pdfBase64.length * 0.75 / 1024)} KB).`;
-      await sendNotificationEmail(to, `Your SweepPro ${settings.frequency} report`,
-        `${report.content}${attachmentsNote}`);
-      // Deliver to extra recipients if configured
-      for (const r of settings.recipients ?? []) {
-        if (r && r !== to) await sendNotificationEmail(r, `SweepPro ${settings.frequency} report — ${u.organization}`,
-          `${report.content}${attachmentsNote}`).catch(() => {});
+    // ── Pending retry? ───────────────────────────────────────────────────
+    // Retries bypass the frequency gate: the scheduler fires daily, so a
+    // missed Monday report is caught up on the next daily run — never parked
+    // a full week waiting for the cadence to come around again.
+    const pending = await kvGet<PendingReportRetry>(RETRY_KV(u.id));
+    if (pending) {
+      if (pending.nextAt > today) continue; // backoff window open — suppress this run's sends entirely
+      const attempt = pending.attempts + 1;
+      const r = await deliverReport(u, settings, now);
+      if (r.ok) {
+        // Ledger cleanup: an empty value is falsy on the next read, so the
+        // pending entry is gone for subsequent runs.
+        await kvSet(RETRY_KV(u.id), '').catch(() => {});
+        await recordDeliveryHistory(u.id, {
+          at: new Date().toISOString(),
+          frequency: pending.frequency,
+          template: `${r.templateName} (retry #${attempt})`,
+          recipients: r.recipients,
+          pdfSizeBytes: r.pdfLen,
+          status: 'sent',
+        });
+      } else if (attempt >= CONFIG.jobs.reportRetryMaxAttempts) {
+        // Dead-letter point: the ledger clears and the report is DROPPED until
+        // an admin manually redelivers — raise a dead-letter alert so the
+        // dropped report never happens silently.
+        await kvSet(RETRY_KV(u.id), '').catch(() => {});
+        const exhaustedTo = r.recipients.length ? r.recipients : [pending.emailTo];
+        await recordDeliveryHistory(u.id, {
+          at: new Date().toISOString(),
+          frequency: pending.frequency,
+          template: r.templateName || 'executive report',
+          recipients: exhaustedTo,
+          pdfSizeBytes: 0,
+          status: 'failed',
+          error: `retry budget exhausted after ${attempt} attempts — last error: ${r.error ?? 'unknown'}`,
+        }).catch(() => {});
+        console.error(`[jobs] Report delivery retry exhausted for ${u.id} after ${attempt} attempts`);
+        // Dead-letter alert (admins only; one per exhaustion event since a
+        // fresh budget needs another full failure cycle):
+        await notifyReportAdmins(
+          'Report delivery dead-lettered',
+          `Scheduled ${pending.frequency} report for ${u.organization} (${u.email}) was NOT delivered — retry budget exhausted after ${attempt} attempts. ` +
+          `Intended recipients: ${exhaustedTo.join(', ')}. ` +
+          `Last error: ${r.error ?? 'unknown'}. ` +
+          `Redeliver manually from Admin → Health → Report Delivery (the failure is in this user's delivery history).`,
+        );
+      } else {
+        const gap = backoffRuns(attempt);
+        const nextAt = new Date(now.getTime() + gap * 86_400_000).toISOString().slice(0, 10);
+        await kvSet(RETRY_KV(u.id), { attempts: attempt, nextAt, frequency: pending.frequency, emailTo: r.recipient || pending.emailTo });
+        await recordDeliveryHistory(u.id, {
+          at: new Date().toISOString(),
+          frequency: pending.frequency,
+          template: r.templateName || 'executive report',
+          recipients: r.recipients.length ? r.recipients : [pending.emailTo],
+          pdfSizeBytes: 0,
+          status: 'failed',
+          error: `[retry ${attempt}/${CONFIG.jobs.reportRetryMaxAttempts}] re-attempt in ${gap} run(s) — ${r.error ?? 'unknown'}`,
+        }).catch(() => {});
       }
-      console.log(`[jobs] Report delivered to ${to} (${settings.frequency})`);
-    } catch (e) {
-      console.error(`[jobs] Report delivery failed for user ${u.id}:`, e instanceof Error ? e.message : e);
+      continue; // the retry attempt replaces this run's regular send
+    }
+
+    // ── Regular scheduled send ───────────────────────────────────────────
+    const isDue = settings.frequency === 'weekly' ? dow === 1 : settings.frequency === 'monthly' ? dom === 1 : true;
+    if (!isDue) continue;
+
+    const r = await deliverReport(u, settings, now);
+    if (r.ok) {
+      await recordDeliveryHistory(u.id, {
+        at: new Date().toISOString(),
+        frequency: settings.frequency,
+        template: r.templateName,
+        recipients: r.recipients,
+        pdfSizeBytes: r.pdfLen,
+        status: 'sent',
+      });
+    } else {
+      // Primary send failure → schedule the retry ledger for the next run.
+      console.error(`[jobs] Report delivery failed for ${u.email}: ${r.error ?? 'unknown'}`);
+      await kvSet(RETRY_KV(u.id), { attempts: 1, nextAt: new Date(now.getTime() + backoffRuns(1) * 86_400_000).toISOString().slice(0, 10), frequency: settings.frequency, emailTo: r.recipient });
+      await recordDeliveryHistory(u.id, {
+        at: new Date().toISOString(),
+        frequency: settings.frequency,
+        template: r.templateName || 'executive report',
+        recipients: r.recipients.length ? r.recipients : [r.recipient],
+        pdfSizeBytes: 0,
+        status: 'failed',
+        error: `[attempt 1/${CONFIG.jobs.reportRetryMaxAttempts}] will retry next run — ${r.error ?? 'unknown'}`,
+      }).catch(() => { /* history is best-effort */ });
     }
   }
 }
@@ -211,17 +575,151 @@ function runRepoSettlement(): void {
   if (settled > 0 || stale > 0) console.log(`[jobs] Repo reconciliation: ${settled} matured, ${stale} stale orders failed`);
 }
 
-// ── Balance sync reminder (every 4 hours) ─────────────────────────────────────
-// Marks accounts whose lastSyncAt is > 24 h as needing re-sync.
-function runSyncCheck(): void {
+// ── Balance sync check (every 4 hours) ─────────────────────────────────────
+// Runs the real bank-sync engine: folds pending provider-feed deltas into
+// account balances, degrades health on stale feeds (> sync window → 'attention').
+async function runSyncCheck(): Promise<void> {
+  const r = await syncAllAccounts();
   const staleMs = CONFIG.jobs.staleSyncHours * 60 * 60_000;
   const stale = db.bankAccounts.filter(a => {
     if (!a.lastSyncAt) return true;
     return Date.now() - new Date(a.lastSyncAt).getTime() > staleMs;
   });
-  if (stale.length > 0) {
-    console.log(`[jobs] Sync check: ${stale.length} account(s) have stale balances (> 24 h)`);
+  if (r.deltasApplied > 0 || stale.length > 0) {
+    console.log(`[jobs] Sync check: ${r.synced} account(s) pulled, ${r.deltasApplied} feed delta(s) applied, ${stale.length} still stale (> ${CONFIG.jobs.staleSyncHours} h), ${r.flagged} flagged`);
   }
+}
+
+// ── Nightly balance-drift reconciliation (07:30 UTC daily) ───────────────────
+// Sweeps EVERY bank account and wallet for balance drift: the books (ledger)
+// imply what each balance should be — every settled sweep debit / return credit
+// since the last reconciled baseline — and the nightly pass compares that
+// implied balance against the observed one. Significant divergence is
+// auto-enqueued as a reconciliation exception (which fans out the
+// 'reconciliation.exception' webhook + notification through the wired sink).
+//
+// Baselines live in KV (`recon-baseline:<id>` → balance + timestamp) and are
+// refreshed after every pass, so the job is restart-safe and idempotent:
+// a clean pass (or a re-run) produces zero drift and enqueues nothing.
+
+interface ReconcileBaseline { balance: number; at: string }
+
+const BASELINE_KEY = (id: string) => `recon-baseline:${id}`;
+
+/** Ledger-implied balance deltas for an account since a baseline timestamp:
+ *  sweep placements debit the account, returns (principal + interest) credit
+ *  it — the exact mutations the nightly sweep and morning credit jobs make. */
+function ledgerDeltasSince(accountId: string, sinceIso: string): number {
+  let delta = 0;
+  const since = sinceIso;
+  for (const tx of db.sweepTransactions) {
+    if (tx.accountId !== accountId) continue;
+    // Placement debit — a failed sweep never debited the account.
+    if (tx.status !== 'failed' && tx.sweptOutAt && tx.sweptOutAt >= since) delta -= tx.amount;
+    // Return credit (principal + interest) — both ledger spellings.
+    if (tx.returnedAt && tx.returnedAt >= since && (tx.status === 'returned' || tx.status === 'earned')) {
+      delta += tx.amount + (tx.interestAmount ?? 0);
+    }
+  }
+  return delta;
+}
+
+export interface NightlyReconciliationReport {
+  accountsChecked: number; walletsChecked: number;
+  accountsBaselined: number;   // first pass for this account — established, not checked
+  exceptionsEnqueued: number;
+  ranAt: string;
+}
+
+export async function runNightlyReconciliation(now: Date = new Date()): Promise<NightlyReconciliationReport> {
+  const report: NightlyReconciliationReport = {
+    accountsChecked: 0, walletsChecked: 0, accountsBaselined: 0, exceptionsEnqueued: 0,
+    ranAt: now.toISOString(),
+  };
+  const minVariance = CONFIG.jobs.reconcileMinVariance;
+  const variancePct = CONFIG.jobs.reconcileVariancePct;
+
+  const significant = (drift: number, expected: number): boolean =>
+    Math.abs(drift) >= Math.max(minVariance, Math.abs(expected) * variancePct);
+
+  for (const acct of db.bankAccounts) {
+    report.accountsChecked++;
+    let baseline = await kvGet<ReconcileBaseline>(BASELINE_KEY(acct.id));
+    if (!baseline) {
+      // First observation: establish the baseline (books start = balance shown).
+      await kvSet(BASELINE_KEY(acct.id), { balance: acct.balance, at: now.toISOString() } satisfies ReconcileBaseline);
+      report.accountsBaselined++;
+      continue;
+    }
+    const expected = baseline.balance + ledgerDeltasSince(acct.id, baseline.at);
+    const drift = Math.round((acct.balance - expected) * 100) / 100;
+    if (significant(drift, expected)) {
+      const ex = recordReconciliationException({
+        userId: acct.userId, kind: 'balance_drift', source: 'scheduled_reconciliation',
+        entity: 'bank_account', entityId: acct.id,
+        expected, actual: acct.balance, currency: acct.currency || 'USD',
+        detail: `Nightly reconciliation: ledger-implied ${expected.toLocaleString('en-US')} vs observed ${acct.balance.toLocaleString('en-US')} (drift ${drift >= 0 ? '+' : ''}${drift.toLocaleString('en-US')}) · baseline ${baseline.at}`,
+      });
+      if (ex) report.exceptionsEnqueued++;
+    }
+    // Refresh the baseline every pass — checked or clean — so each night's
+    // drift is measured against the last reconciled state, not compounding.
+    await kvSet(BASELINE_KEY(acct.id), { balance: acct.balance, at: now.toISOString() } satisfies ReconcileBaseline);
+  }
+
+  // Wallet ledger drift at the user level: expected balance moves with every
+  // recorded wallet transaction since the baseline.
+  for (const wallet of db.wallets) {
+    report.walletsChecked++;
+    let baseline = await kvGet<ReconcileBaseline>(BASELINE_KEY(`w:${wallet.id}`));
+    if (!baseline) {
+      await kvSet(BASELINE_KEY(`w:${wallet.id}`), { balance: wallet.balance, at: now.toISOString() } satisfies ReconcileBaseline);
+      report.accountsBaselined++;
+      continue;
+    }
+    const expected = baseline.balance
+      + db.walletTransactions
+        .filter(t => t.walletId === wallet.id && t.createdAt >= baseline!.at)
+        .reduce((a, t) => a + t.amount, 0);
+    const drift = Math.round((wallet.balance - expected) * 100) / 100;
+    if (significant(drift, expected)) {
+      const ex = recordReconciliationException({
+        userId: wallet.userId, kind: 'wallet_drift', source: 'scheduled_reconciliation',
+        entity: 'wallet', entityId: wallet.id,
+        expected, actual: wallet.balance, currency: wallet.currency,
+        detail: `Nightly reconciliation: ledger-implied ${expected.toLocaleString('en-US')} vs observed ${wallet.balance.toLocaleString('en-US')} (drift ${drift >= 0 ? '+' : ''}${drift.toLocaleString('en-US')}) · baseline ${baseline.at}`,
+      });
+      if (ex) report.exceptionsEnqueued++;
+    }
+    await kvSet(BASELINE_KEY(`w:${wallet.id}`), { balance: wallet.balance, at: now.toISOString() } satisfies ReconcileBaseline);
+  }
+
+  if (report.exceptionsEnqueued > 0 || report.accountsBaselined > 0) {
+    console.log(`[jobs] Nightly reconciliation: ${report.accountsChecked} account(s) + ${report.walletsChecked} wallet(s) checked, ${report.accountsBaselined} baselined (first pass), ${report.exceptionsEnqueued} exception(s) enqueued`);
+  }
+  return report;
+}
+
+// ── Audit chain verification (daily + on demand) ───────────────────────────
+// Re-hashes the hash-chained audit ledger from genesis and reports any break.
+// Industry practice (Kyriba / NetSuite audit logs): a scheduled tamper check
+// that alerts admins when the chain is broken so tampering cannot hide.
+interface AuditChainReport { entries: number; intact: boolean; firstBreakAt?: string; brokenIndex?: number; verifiedAt: string }
+export function verifyAuditChain(): AuditChainReport {
+  const ledger = db.auditLedger as { id: string; hash: string; prevHash: string; actorId: string; action: string; entityId: string; createdAt: string }[];
+  let prevHash = '0'.repeat(32);
+  for (let i = 0; i < ledger.length; i++) {
+    const e = ledger[i];
+    const expected = sha(`${e.prevHash}|${e.actorId}|${e.action}|${e.entityId}|${e.createdAt}`);
+    const linked = e.prevHash === prevHash;
+    if (e.hash !== expected || !linked) {
+      const report: AuditChainReport = { entries: ledger.length, intact: false, firstBreakAt: e.createdAt, brokenIndex: i, verifiedAt: new Date().toISOString() };
+      console.error(`[jobs] ⚠ AUDIT CHAIN BREAK at index ${i} (entry ${e.id}) — expected ${expected.slice(0, 12)}…, got ${e.hash.slice(0, 12)}…`);
+      return report;
+    }
+    prevHash = e.hash;
+  }
+  return { entries: ledger.length, intact: true, verifiedAt: new Date().toISOString() };
 }
 
 // ── Public entry point ────────────────────────────────────────────────────────
@@ -245,7 +743,18 @@ export function startJobs(): void {
   cron.schedule('0 7 * * *', () => { runReportDelivery().catch(e => console.error('[jobs] Report delivery error:', e)); }, { timezone: 'UTC' });
 
   // Balance sync check every 4 hours
-  cron.schedule('0 */4 * * *', () => { try { runSyncCheck(); } catch (e) { console.error('[jobs] Sync check error:', e); } });
+  cron.schedule('0 */4 * * *', () => { runSyncCheck().catch(e => console.error('[jobs] Sync check error:', e)); });
 
-  console.log('[jobs] Scheduled jobs started: sweep@18:00, interest@06:00, repo-settle@06:30, reports@07:00, sync-check@*/4h');
+  // Nightly balance-drift reconciliation at 07:30 UTC — after the morning
+  // interest credit (06:00) and repo settlement (06:30), so each pass measures
+  // a day whose money jobs have all settled.
+  cron.schedule('30 7 * * *', () => { runNightlyReconciliation().catch(e => console.error('[jobs] Nightly reconciliation error:', e)); }, { timezone: 'UTC' });
+
+  // Audit chain verification hourly — detects tampering within the hour
+  cron.schedule('15 * * * *', () => { try {
+    const report = verifyAuditChain();
+    if (!report.intact) console.error('[jobs] Audit chain integrity FAIL — admin alert should fire');
+  } catch (e) { console.error('[jobs] Audit chain check error:', e); } });
+
+  console.log('[jobs] Scheduled jobs started: sweep@18:00, interest@06:00, repo-settle@06:30, reports@07:00, reconcile@07:30, sync-check@*/4h, audit-chain@hour');
 }

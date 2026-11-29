@@ -13,6 +13,7 @@
 import { IntegrationStatus } from '@sweeppro/shared';
 import { repoProviderConnections } from './repoBroker.js';
 import { getCredential, providerConfigured, providerDef } from './providerConfig.js';
+import { ssrfSafeFetch } from './ssrfGuard.js';
 
 export function envStatus(name: string): string | undefined {
   const v = process.env[name];
@@ -38,13 +39,24 @@ export async function integrationStatuses(): Promise<IntegrationStatus[]> {
     { provider: 'Plaid',      category: 'bank',        mode: providerConfigured('plaid') ? 'live' : 'simulated' },
     { provider: 'Salt Edge',  category: 'bank',        mode: providerConfigured('salt_edge') ? 'live' : 'simulated' },
     { provider: 'Mono',       category: 'bank',        mode: providerConfigured('mono') ? 'live' : 'simulated' },
+    // BNY Mellon cash & custody plane (repo execution is reported separately via
+    // repoProviderConnections). Same OAuth2 client as repoBroker — one config
+    // flips both planes live.
+    { provider: 'BNY Mellon', category: 'bank',        mode: providerConfigured('bny') ? 'live' : 'simulated' },
     { provider: 'QuickBooks', category: 'accounting',  mode: accounting('quickbooks') },
     { provider: 'Xero',       category: 'accounting',  mode: accounting('xero') },
     { provider: 'Sage',       category: 'accounting',  mode: accounting('sage') },
     { provider: 'FreshBooks', category: 'accounting',  mode: accounting('freshbooks') },
     { provider: 'Zoho Books', category: 'accounting',  mode: accounting('zoho') },
+    // MyStocks: an investment (brokerage/market-data/payment rails) provider.
+    // Mode follows the same rule as accounting: keys configured → live.
+    { provider: 'MyStocks',   category: 'investment',  mode: providerConfigured('mystocks') ? 'live' : 'simulated' },
     { provider: 'Slack',      category: 'collaboration', mode: providerConfigured('slack') ? 'live' : 'simulated' },
     { provider: 'Teams',      category: 'collaboration', mode: providerConfigured('teams') ? 'live' : 'simulated' },
+    // Didit — the primary KYC/KYB engine; surfaced here so admins can see and
+    // configure it beside Persona (the experience mirrors "live" when its
+    // credential is saved in the store or set as DIDIT_API_KEY in env).
+    { provider: 'Didit',      category: 'kyc',           mode: providerConfigured('didit') ? 'live' : 'simulated' },
     { provider: 'NY Fed Markets API',             category: 'market_data', mode: nyFed ? 'live' : 'simulated' },
     { provider: 'OFR Short-Term Funding Monitor', category: 'market_data', mode: ofr   ? 'live' : 'simulated' },
     { provider: 'Bank of Canada Valet',           category: 'market_data', mode: boc   ? 'live' : 'simulated' },
@@ -66,6 +78,8 @@ export interface LinkedAccountDraft {
   mode: 'live' | 'simulated';
   accessToken?: string;   // stored server-side, never sent to client
   externalAccountId?: string;
+  customerId?: string;    // Salt Edge customer the connection belongs to
+  connectionId?: string;  // Salt Edge connection the account was pulled from
 }
 
 // ── Simulated data (fallback) ─────────────────────────────────────────────────
@@ -182,12 +196,13 @@ export async function refreshPlaidBalance(accessToken: string, accountId: string
   return json.accounts?.find(a => a.account_id === accountId)?.balances.current ?? null;
 }
 
-/** List linkable accounts (simulated when no credentials). */
+/** List linkable accounts (simulated when no credentials).
+ *  When the provider IS credentialed this returns an empty catalogue on
+ *  purpose: real accounts only exist after the provider's own connect flow
+ *  (Plaid Link token, Salt Edge Connect session, Mono Connect widget) —
+ *  serving the simulated fixtures here would offer fake banks to link. */
 export async function listLinkableAccounts(provider: 'plaid' | 'salt_edge' | 'mono'): Promise<LinkedAccountDraft[]> {
-  if (provider === 'plaid' && providerConfigured('plaid')) {
-    // In live mode, callers should use createPlaidLinkToken + exchangePlaidToken.
-    // This endpoint returns the simulated list as a catalogue preview only.
-  }
+  if (providerConfigured(provider)) return [];
   return simAccounts(provider);
 }
 
@@ -219,6 +234,22 @@ export async function createSaltEdgeCustomer(externalId: string): Promise<string
   return json.data!.id;
 }
 
+/** Find-or-create the Salt Edge customer for a platform user (identifier =
+ *  userId). Reused by the connect-session route so repeat connects land on the
+ *  same customer instead of stacking duplicates. */
+export async function ensureSaltEdgeCustomer(externalId: string): Promise<string> {
+  if (!providerConfigured('salt_edge')) throw new Error('Salt Edge not configured');
+  try {
+    const res = await fetch(`${SE_BASE}/customers?identifier=${encodeURIComponent(externalId)}`, { headers: seHeaders() });
+    if (res.ok) {
+      const json = await res.json() as { data?: { id: string }[] };
+      const existing = json.data?.[0]?.id;
+      if (existing) return existing;
+    }
+  } catch { /* fall through to create */ }
+  return createSaltEdgeCustomer(externalId);
+}
+
 export async function createSaltEdgeConnectSession(customerId: string, returnTo: string): Promise<{ connectUrl: string; expiresAt: string }> {
   if (!providerConfigured('salt_edge')) throw new Error('Salt Edge not configured');
   const res = await fetch(`${SE_BASE}/connect_sessions/create`, {
@@ -241,8 +272,11 @@ export async function fetchSaltEdgeAccounts(customerId: string): Promise<LinkedA
   if (!providerConfigured('salt_edge')) return simAccounts('salt_edge');
   // List connections for this customer, then fetch accounts for each connection
   const connRes = await fetch(`${SE_BASE}/connections?customer_id=${customerId}`, { headers: seHeaders() });
-  const connJson = await connRes.json() as { data?: { id: string; provider_name: string }[] };
-  if (!connRes.ok || !connJson.data?.length) return simAccounts('salt_edge');
+  const connJson = await connRes.json() as { data?: { id: string; provider_name: string }[]; errors?: { title?: string }[] };
+  if (!connRes.ok) throw new Error(`Salt Edge connections: ${connJson.errors?.[0]?.title ?? connRes.status}`);
+  // Credentialed but no connections yet is a REAL empty state — returning the
+  // simulated HSBC/Barclays fixtures here would silently fabricate accounts.
+  if (!connJson.data?.length) return [];
 
   const out: LinkedAccountDraft[] = [];
   for (const conn of connJson.data) {
@@ -258,10 +292,23 @@ export async function fetchSaltEdgeAccounts(customerId: string): Promise<LinkedA
         balance: a.balance,
         mode: 'live',
         externalAccountId: a.id,
+        customerId,
+        connectionId: conn.id,
       });
     }
   }
   return out;
+}
+
+/** Live balance pull for one Salt Edge account (used by the sync engine).
+ *  The account object carries `balance` in major currency units — same field
+ *  fetchSaltEdgeAccounts reads when listing. */
+export async function fetchSaltEdgeAccountBalance(customerId: string, accountId: string): Promise<number | null> {
+  if (!providerConfigured('salt_edge')) return null;
+  const res = await fetch(`${SE_BASE}/accounts/${encodeURIComponent(accountId)}`, { headers: seHeaders() });
+  const json = await res.json() as { data?: { balance?: number }; errors?: { title?: string }[] };
+  if (!res.ok) throw new Error(`Salt Edge account balance: ${json.errors?.[0]?.title ?? res.status}`);
+  return json.data?.balance ?? null;
 }
 
 // ── Mono ──────────────────────────────────────────────────────────────────────
@@ -359,6 +406,7 @@ export async function fetchQuickBooksAccounts(accessToken: string, realmId: stri
   const res = await fetch(`${QB_API}/${realmId}/query?query=SELECT * FROM Account WHERE Active=true`, {
     headers: { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json' },
   });
+  if (!res.ok) throw new Error(`QuickBooks accounts: ${res.status} ${res.statusText}`); // 401/4xx must surface, not fabricate an empty book
   const json = await res.json() as { QueryResponse?: { Account?: { Id: string; Name: string; CurrentBalance: number; CurrencyRef?: { value: string } }[] } };
   return (json.QueryResponse?.Account ?? []).map(a => ({
     id: a.Id, name: a.Name, balance: a.CurrentBalance, currency: a.CurrencyRef?.value ?? 'USD',
@@ -408,13 +456,44 @@ export async function exchangeXeroCode(code: string): Promise<{ accessToken: str
 }
 
 export async function fetchXeroAccounts(accessToken: string, tenantId: string): Promise<{ id: string; name: string; balance: number; currency: string }[]> {
-  const res = await fetch(`${XERO_API}/Accounts?where=Status%3D%3D%22ACTIVE%22`, {
-    headers: { 'Authorization': `Bearer ${accessToken}`, 'Xero-Tenant-Id': tenantId, 'Accept': 'application/json' },
-  });
-  const json = await res.json() as { Accounts?: { AccountID: string; Name: string; BankAccountNumber?: string; CurrencyCode?: string }[] };
-  return (json.Accounts ?? []).map(a => ({
-    id: a.AccountID, name: a.Name, balance: 0, currency: a.CurrencyCode ?? 'USD',
+  const headers = { 'Authorization': `Bearer ${accessToken}`, 'Xero-Tenant-Id': tenantId, 'Accept': 'application/json' };
+  const res = await fetch(`${XERO_API}/Accounts?where=Status%3D%3D%22ACTIVE%22%20AND%20Type%3D%3D%22BANK%22`, { headers });
+  if (!res.ok) throw new Error(`Xero accounts: ${res.status} ${res.statusText}`); // 401/4xx must surface, not fabricate an empty book
+  const json = await res.json() as { Accounts?: { AccountID: string; Code?: string; Name: string; BankAccountNumber?: string; CurrencyCode?: string }[] };
+  const accounts = json.Accounts ?? [];
+  // The Accounts resource carries no balance — enrich from the TrialBalance
+  // report (Debit − Credit per account code), best-effort so a report-scope
+  // failure still returns the chart of accounts.
+  const balances = new Map<string, number>();
+  try {
+    const tbRes = await fetch(`${XERO_API}/Reports/TrialBalance`, { headers });
+    if (tbRes.ok) {
+      const tb = await tbRes.json() as { Reports?: { Rows?: XeroReportRow[] }[] };
+      const walk = (rows: XeroReportRow[] | undefined) => {
+        for (const row of rows ?? []) {
+          if (row.RowType === 'Row' && row.Cells && row.Cells.length >= 3) {
+            const key = String(row.Cells[0]?.Value ?? '');
+            const debit = Number(row.Cells[1]?.Value ?? 0) || 0;
+            const credit = Number(row.Cells[2]?.Value ?? 0) || 0;
+            if (key) balances.set(key, (balances.get(key) ?? 0) + debit - credit);
+          }
+          walk(row.Rows);
+        }
+      };
+      for (const report of tb.Reports ?? []) walk(report.Rows);
+    }
+  } catch { /* balance enrichment is best-effort */ }
+  return accounts.map(a => ({
+    id: a.AccountID, name: a.Name,
+    balance: (a.Code !== undefined ? balances.get(a.Code) : undefined) ?? balances.get(a.Name) ?? 0,
+    currency: a.CurrencyCode ?? 'USD',
   }));
+}
+
+interface XeroReportRow {
+  RowType?: string;
+  Cells?: { Value?: string | number }[];
+  Rows?: XeroReportRow[];
 }
 
 // ── Market data: NY Fed / OFR STFM / Bank of Canada (real-time repo markets) ─
@@ -499,7 +578,16 @@ export async function exchangeSageCode(code: string): Promise<{ accessToken: str
 }
 
 export async function fetchSageAccounts(accessToken: string): Promise<{ id: string; name: string; balance: number; currency: string }[]> {
-  const res = await fetch(`${SAGE_API}/bank_accounts`, { headers: { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json' } });
+  const auth = { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json' };
+  // Sage scopes every read to a business — resolve the first one, then pass
+  // it via the X-Business-Accept header the v3.1 API expects.
+  const bizRes = await fetch(`${SAGE_API}/businesses`, { headers: auth });
+  if (!bizRes.ok) throw new Error(`Sage businesses: ${bizRes.status}`);
+  const bizJson = await bizRes.json() as { businesses?: { id?: string }[]; results?: { id?: string }[] };
+  const businessId = (bizJson.businesses ?? bizJson.results ?? [])[0]?.id;
+  if (!businessId) return [];
+  const res = await fetch(`${SAGE_API}/bank_accounts`, { headers: { ...auth, 'X-Business-Accept': businessId } });
+  if (!res.ok) throw new Error(`Sage bank accounts: ${res.status}`);
   const json = await res.json() as { results?: { id: string; bank_account_details?: { account_name?: string }; balance?: number; currency?: { iso_code?: string } }[] };
   return (json.results ?? []).map(a => ({
     id: a.id, name: a.bank_account_details?.account_name ?? a.id, balance: a.balance ?? 0, currency: a.currency?.iso_code ?? 'GBP',
@@ -540,21 +628,26 @@ export async function exchangeFreshBooksCode(code: string): Promise<{ accessToke
 }
 
 export async function fetchFreshBooksAccounts(accessToken: string): Promise<{ id: string; name: string; balance: number; currency: string }[]> {
+  const auth = { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json' };
   // Resolve the account id first (the API returns one account per auth session)
-  const accRes = await fetch(`${FB_API}`, { headers: { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json' } });
-  const accJson = await accRes.json().catch(() => null) as { id?: string } | null;
+  const accRes = await fetch(`${FB_API}`, { headers: auth });
+  if (!accRes.ok) throw new Error(`FreshBooks account: ${accRes.status}`);
+  const accJson = await accRes.json() as { id?: string };
   const accountId = accJson?.id;
   if (!accountId) return [];
-  const res = await fetch(`${FB_API}/${accountId}/accounting/accounts/ledger_accounts?limit=100`, {
-    headers: { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json' },
-  });
-  const json = await res.json().catch(() => null) as { ledger_accounts?: { account_id?: string; name?: string }[] } | null;
-  return (json?.ledger_accounts ?? []).map(a => ({ id: a.account_id ?? '', name: a.name ?? '', balance: 0, currency: 'USD' }));
+  const res = await fetch(`${FB_API}/${accountId}/accounting/accounts/ledger_accounts?limit=100`, { headers: auth });
+  if (!res.ok) throw new Error(`FreshBooks ledger accounts: ${res.status}`);
+  const json = await res.json() as { ledger_accounts?: { account_id?: string; name?: string }[] };
+  // Ledger accounts carry no balance in FreshBooks — surface names/types only.
+  return (json.ledger_accounts ?? []).map(a => ({ id: a.account_id ?? '', name: a.name ?? '', balance: 0, currency: 'USD' }));
 }
 
 // ── Zoho Books (OAuth 2.0) ─────────────────────────────────────────────────────
 
-function zohoDc(): string { return getCredential('zoho', 'data_center') ?? 'com'; }
+function zohoDc(): string {
+  const dc = getCredential('zoho', 'data_center') ?? 'com';
+  return ['us', 'eu', 'in', 'com', 'com.au', 'jp', 'ca', 'uk', 'sa', 'ae'].includes(dc) ? dc : 'com';
+}
 
 export function buildZohoAuthUrl(state: string): string {
   const params = new URLSearchParams({
@@ -582,14 +675,26 @@ export async function exchangeZohoCode(code: string): Promise<{ accessToken: str
   });
   const json = await res.json() as { access_token?: string; refresh_token?: string; error?: string };
   if (!res.ok) throw new Error(`Zoho token exchange: ${json.error ?? res.status}`);
-  return { accessToken: json.access_token!, refreshToken: json.refresh_token! };
+  const accessToken = json.access_token!;
+  // Resolve the first organization so API calls can pass organization_id.
+  let orgId: string | undefined;
+  try {
+    const orgRes = await fetch(`https://books.zoho.${zohoDc()}/api/v3/organizations`, {
+      headers: { 'Authorization': `Zoho-oauthtoken ${accessToken}`, 'Accept': 'application/json' },
+    });
+    const orgJson = await orgRes.json() as { organizations?: { organization_id?: string }[] };
+    orgId = orgJson.organizations?.[0]?.organization_id;
+  } catch { /* best-effort */ }
+  return { accessToken, refreshToken: json.refresh_token!, orgId };
 }
 
-export async function fetchZohoAccounts(accessToken: string): Promise<{ id: string; name: string; balance: number; currency: string }[]> {
-  const res = await fetch(`https://books.zoho.${zohoDc()}/api/v3/bankaccounts`, {
+export async function fetchZohoAccounts(accessToken: string, orgId?: string): Promise<{ id: string; name: string; balance: number; currency: string }[]> {
+  const qs = orgId ? `?organization_id=${encodeURIComponent(orgId)}` : '';
+  const res = await fetch(`https://books.zoho.${zohoDc()}/api/v3/bankaccounts${qs}`, {
     headers: { 'Authorization': `Zoho-oauthtoken ${accessToken}`, 'Accept': 'application/json' },
   });
-  const json = await res.json().catch(() => null) as { bankaccounts?: { account_id?: string; account_name?: string; currency_code?: string; current_balance?: number }[] } | null;
+  if (!res.ok) throw new Error(`Zoho bank accounts: ${res.status}`);
+  const json = await res.json() as { bankaccounts?: { account_id?: string; account_name?: string; currency_code?: string; current_balance?: number }[] };
   return (json?.bankaccounts ?? []).map(a => ({
     id: a.account_id ?? '', name: a.account_name ?? '', balance: a.current_balance ?? 0, currency: a.currency_code ?? 'USD',
   }));
@@ -602,7 +707,7 @@ export async function fetchZohoAccounts(accessToken: string): Promise<{ id: stri
 export async function postToSlack(text: string, channelHint?: string): Promise<{ ok: boolean; detail: string }> {
   const url = getCredential('slack', 'webhook_url');
   if (!url) throw new Error('Slack incoming webhook not configured');
-  const res = await fetch(url, {
+  const res = await ssrfSafeFetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, channel: channelHint }),
   });
@@ -614,7 +719,7 @@ export async function postToSlack(text: string, channelHint?: string): Promise<{
 export async function postToTeams(title: string, text: string): Promise<{ ok: boolean; detail: string }> {
   const url = getCredential('teams', 'webhook_url');
   if (!url) throw new Error('Teams workflow webhook not configured');
-  const res = await fetch(url, {
+  const res = await ssrfSafeFetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'message',

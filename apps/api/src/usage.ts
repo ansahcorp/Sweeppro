@@ -26,8 +26,8 @@ export function recordUsage(rec: UsageRecord): void {
   if (records.length > MAX_RECORDS) records.splice(0, records.length - MAX_RECORDS);
 }
 
-export interface DailyBucket { date: string; requests: number; errors: number; latencyP50: number; latencyP99: number }
-export interface EndpointStat { endpoint: string; calls: number; avgMs: number }
+interface DailyBucket { date: string; requests: number; errors: number; latencyP50: number; latencyP99: number }
+interface EndpointStat { endpoint: string; calls: number; avgMs: number }
 
 export interface UserUsage {
   totalRequests: number;

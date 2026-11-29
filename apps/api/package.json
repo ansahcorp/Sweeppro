@@ -10,6 +10,7 @@
     "db:migrate": "infisical run --env=dev -- prisma migrate dev",
     "db:studio": "infisical run --env=dev -- prisma studio",
     "db:seed": "tsx prisma/seed.ts",
+    "db:backfill:billing": "tsx prisma/backfillBillingPlans.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "cleanup:debris": "node scripts/cleanup-test-debris.mjs",
@@ -17,6 +18,7 @@
     "guard:debris": "node scripts/hygiene-guard.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^5.22.0",
     "@sentry/node": "^11.8.0",
     "@sweeppro/shared": "*",

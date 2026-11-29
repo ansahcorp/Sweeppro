@@ -24,6 +24,8 @@
 import { prisma } from './prisma.js';
 import { db } from './store.js';
 import { withDbTimeout, dbHealthy } from './kv.js';
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+import { Decimal } from '@prisma/client/runtime/library.js';
 import type {
   BankAccount, Portfolio, SweepRule, SweepTransaction, User, Wallet, WalletTransaction,
 } from '@sweeppro/shared';
@@ -49,6 +51,33 @@ function ser(row: unknown): any {
     }
     return v;
   }));
+}
+
+/**
+ * JSON-safe any value for a response boundary — the canonical serializer.
+ * Decimal → number, Date → ISO string, bigint → string. Other routes and
+ * feature modules delegate here so no boundary leaks a Prisma Decimal as a
+ * string while a sibling route returns the same field as a number.
+ *
+ * NOTE: this must be a manual deep walk, not a JSON.stringify replacer — the
+ * replacer runs AFTER Decimal.toJSON(), by which point the value is already
+ * the string the leak we guard against.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function toPlainJson(value: unknown): any {
+  if (typeof value === 'bigint') return value.toString();
+  if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Date) return value.toISOString();
+  // instanceof, not constructor.name: the prisma client bundle minifies the
+  // class, so a name check sees 'i' and lets Decimals slip through the walk.
+  if (value instanceof Decimal) return parseFloat(String(value));
+  if (Array.isArray(value)) return value.map(toPlainJson);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (k === 'constructor') continue; // minified Decimal instances enumerate a bogus own key
+    out[k] = toPlainJson(v);
+  }
+  return out;
 }
 
 const n = (v: unknown, fallback = 0): number => {
@@ -123,6 +152,8 @@ function mapRule(r: any): SweepRule {
     id: r.id, userId: r.userId, name: r.name, accountId: r.accountId, portfolioId: r.portfolioId,
     allocations: Array.isArray(r.allocations) ? r.allocations : undefined,
     triggerType: (r.triggerType ?? 'threshold') as SweepRule['triggerType'],
+    targetBalance: r.targetBalance == null ? undefined : n(r.targetBalance),
+    maxBalance: r.maxBalance == null ? undefined : n(r.maxBalance),
     threshold: n(r.threshold), minBalance: n(r.minBalance), maxSweepAmount: n(r.maxSweepAmount),
     schedule: (r.schedule ?? 'daily') as SweepRule['schedule'], timeOfDay: r.timeOfDay ?? '18:00',
     weekdaysOnly: r.weekdaysOnly ?? true,
@@ -357,6 +388,9 @@ export function mirrorWalletBalance(w: Pick<Wallet, 'id' | 'userId' | 'currency'
   const m = db.wallets.find(x => x.id === w.id);
   if (m) { m.balance = w.balance; m.escrowBalance = w.escrowBalance; }
   if (!dbLive()) return;
+  // NB: escrowBalance is deliberately NOT persisted to the DB (no column in
+  // the Wallet model — escrow is memory/data-file level by design; the DB
+  // source of truth is the escrowHold ledger itself, which hydrates live).
   fire(withDbTimeout(prisma.wallet.upsert({
     where: { id: w.id },
     create: { id: w.id, userId: w.userId, currency: w.currency, balance: w.balance },

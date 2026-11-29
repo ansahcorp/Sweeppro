@@ -7,14 +7,39 @@
 // banking, and sweep systems breaks (e.g. Prisma-registered users never
 // appearing in the in-memory store the onboarding routes read).
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../index.js';
+import { prisma } from '../prisma.js';
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
 let token = '';
 let userId = '';
+
+// Debris hygiene (P1): this suite REGISTERS a golden*@ user — the historic
+// source of golden*@ debris leaks (134 removed by cleanup on 2026-10-15).
+// Every artefact this suite creates is deleted here so the dev DB it shares
+// with the running app stays clean; older strays are caught by the
+// cleanup:debris script + devDbHygiene guard.
+let goldenEmail = '';
+
+async function removeGoldenArtefacts(): Promise<void> {
+  try {
+    const u = await prisma.user.findFirst({ where: goldenEmail ? { email: goldenEmail } : { email: { startsWith: 'golden' } }, select: { id: true } });
+    const id = u?.id ?? userId;
+    if (!id) return;
+    // RESTRICT FKs first (AuditEntry.actorId; SweepTransaction.accountId→BankAccount)
+    await prisma.sweepTransaction.deleteMany({ where: { userId: id } }).catch(() => {});
+    await prisma.auditEntry.deleteMany({ where: { actorId: id } }).catch(() => {});
+    await prisma.bankAccount.deleteMany({ where: { userId: id } }).catch(() => {});
+    await prisma.user.deleteMany({ where: goldenEmail ? { email: goldenEmail } : { email: { startsWith: 'golden' } } }).catch(() => {});
+  } catch { /* DB-less CI — in-memory seed mode, nothing to remove */ }
+}
+
+afterAll(async () => {
+  await removeGoldenArtefacts();
+});
 
 beforeAll(async () => {
   const res = await request(app).post('/api/auth/register').send({
@@ -26,6 +51,7 @@ beforeAll(async () => {
   expect(res.status).toBe(201);
   token = res.body.token;
   userId = res.body.user.id;
+  goldenEmail = res.body.user.email;
   expect(res.body.user.status).toBe('onboarding');
 });
 
@@ -111,9 +137,9 @@ describe('golden path: signup → onboarding → activation → sweep', () => {
     // Interest is computed from the live portfolio target APY, not a constant
     expect(Number(sweep.body.interestAmount)).toBeGreaterThan(0);
 
-    // Account balance debited in the ledger
-    const accounts = await request(app).get('/api/accounts').set(auth(token));
-    const updated = accounts.body.find((a: { id: string }) => a.id === acct.body.id);
+    // Account balance debited in the ledger (paginated envelope)
+    const accounts = await request(app).get('/api/accounts?limit=100').set(auth(token));
+    const updated = accounts.body.data.find((a: { id: string }) => a.id === acct.body.id);
     expect(Number(updated.balance)).toBe(200_000);
   });
 
@@ -132,8 +158,8 @@ describe('golden path: signup → onboarding → activation → sweep', () => {
   });
 
   it('rejects sweeping more than the account holds', async () => {
-    const accounts = await request(app).get('/api/accounts').set(auth(token));
-    const acct = accounts.body[0];
+    const accounts = await request(app).get('/api/accounts?limit=100').set(auth(token));
+    const acct = accounts.body.data[0];
     const portfolios = await request(app).get('/api/portfolios').set(auth(token));
     const res = await request(app)
       .post('/api/sweeps/manual')

@@ -7,24 +7,48 @@
 // The store is the primary source of credentials; process.env is the fallback
 // so existing deployments keep working without touching the console.
 
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
-import { CONFIG } from './config.js';
+// Credential values are encrypted at rest via the SHARED key ring module
+// (keyRing.ts — extracted so OAuth client secrets and SSO IdP secrets ride the
+// same rotation-survival contract). Everything below delegates to it.
 
-const KEY = process.env.PROVIDER_CONFIG_KEY
-  ?? (process.env.JWT_SECRET ? scryptSync(process.env.JWT_SECRET, 'sweeppro-provider-config-v1', 32) : scryptSync('sweeppro-dev-only-key', 'sweeppro-provider-config-v1', 32));
+import { decryptWithRing, decryptSecretStrict as ringDecryptStrict, encryptSecret as ringEncrypt, ringSourceAt, ring as ringEntriesForReport } from './keyRing.js';
+import { CONFIG } from './config.js';
+import { ssrfSafeFetch, assertSafeOutboundUrl, SsrfError } from './ssrfGuard.js';
+import { markDirty } from './persist.js';
+
+// ── Credential-store key ring ─────────────────────────────────────────────────
+//
+// Delegates to keyRing.ts (ring order, fallback keys and rotation semantics
+// are documented there — identical contract, one shared module).
+
+export function encryptSecret(plain: string): string {
+  return ringEncrypt(plain);
+}
+
+/**
+ * Decrypt once with key ring position info ({ plain, keyIndex });
+ * keyIndex > 0 means the value was readable only under an older ring key —
+ * the startup gate re-encrypts those onto the current master.
+ */
+function decryptWithRingIndex(payload: string): { plain: string; keyIndex: number } | null {
+  return decryptWithRing(payload);
+}
 
 export interface ProviderField {
   key: string;
   label: string;
   secret?: boolean;      // masked in listings, never sent to the client
   placeholder?: string;
+  /** Helper settings that do NOT authenticate the provider — never flip it
+   *  "live". Defaults to true (credential-bearing field). */
+  configures?: boolean;
   required?: boolean;
 }
 
 export interface ProviderDef {
   id: string;
   name: string;
-  category: 'bank' | 'accounting' | 'market_data' | 'repo_execution' | 'collaboration' | 'kyc' | 'file';
+  category: 'bank' | 'accounting' | 'investment' | 'market_data' | 'repo_execution' | 'collaboration' | 'kyc' | 'file';
   description: string;
   fields: ProviderField[];
   docsUrl?: string;
@@ -55,8 +79,42 @@ export const PROVIDER_CATALOG: ProviderDef[] = [
     description: 'Bank links (Africa) — Mono Connect widget.',
     fields: [
       { key: 'secret_key', label: 'Secret key', secret: true, required: true },
+      // Browser-safe public key for the Mono Connect widget (@mono.co/connect.js).
+      // Not required for providerConfigured — live API calls only need the secret.
+      { key: 'public_key', label: 'Public key (Connect widget)', placeholder: 'pk_… from the Mono dashboard' },
     ],
     docsUrl: 'https://docs.mono.co/',
+  },
+  {
+    // Investment provider — African equities/ETFs/bonds/funds via the MyStocks
+    // partner API (see docs/mystocks-integration-plan.md). Sandbox-first: the
+    // 'env' field selects the base URL and the client is inert (simulated mode)
+    // until an API key is configured here or via MYSTOCKS_* env vars.
+    id: 'mystocks', name: 'MyStocks', category: 'investment',
+    description: 'Investment/brokerage (Africa) — sub-account wallets, quotes, trade execution, portfolios, price alerts.',
+    fields: [
+      { key: 'api_key', label: 'Partner API key', secret: true, required: true, placeholder: 'sk_sandbox_… / pk_live_…' },
+      { key: 'env', label: 'Environment', placeholder: 'sandbox | production (default: sandbox)' },
+      { key: 'webhook_secret', label: 'Webhook secret', secret: true },
+      { key: 'usd_basket_symbol', label: 'USD Basket symbol', configures: false, placeholder: 'auto-discovered from GET /assets when blank (MyStocks USD Basket)' },
+    ],
+    docsUrl: 'https://partners.mystocks.africa/partners/docs',
+  },
+  {
+    // BNY Mellon — custodian bank rails (cash & custody plane; validation,
+    // balances, funds transfer, FX). Uses the SAME OAuth2 client as the
+    // tri-party repo executor (repoBroker reads BNY_CLIENT_ID / BNY_CLIENT_SECRET,
+    // which are exactly this id's env fallbacks for client_id/client_secret), so
+    // one configuration flips BOTH planes live. Until then everything runs in
+    // simulated mode with deterministic mock accounts — same contract shapes.
+    id: 'bny', name: 'BNY Mellon', category: 'bank',
+    description: 'Custodian rails (US) — account validation, balances, funds transfer, FX. Simulated until the OAuth2 client is configured.',
+    fields: [
+      { key: 'client_id', label: 'Client ID (OAuth2)', required: true },
+      { key: 'client_secret', label: 'Client secret', secret: true, required: true },
+      { key: 'env', label: 'Environment', placeholder: 'sandbox | production (default: sandbox)' },
+    ],
+    docsUrl: 'https://developer.bny.com/app/open/apis/home',
   },
   {
     id: 'quickbooks', name: 'QuickBooks', category: 'accounting',
@@ -134,6 +192,22 @@ export const PROVIDER_CATALOG: ProviderDef[] = [
     ],
     docsUrl: 'https://docs.withpersona.com/',
   },
+  {
+    // Didit — the primary KYC/KYB engine (didit.ts). The runtime reads these
+    // through getCredential (store first, DIDIT_* env fallback), so one config
+    // here flips the whole verification flow live. Session creation is
+    // pay-per-call on Didit's side, which is why "Test connection" probes the
+    // read-only GET /v3/workflows/ endpoint instead of minting a session.
+    id: 'didit', name: 'Didit', category: 'kyc',
+    description: 'KYC/KYB identity verification — hosted verification sessions, ID + liveness + AML screening, webhook decisions.',
+    fields: [
+      { key: 'api_key', label: 'API key', secret: true, required: true },
+      { key: 'kyc_workflow_id', label: 'KYC workflow ID', placeholder: 'from the Didit console — used by user identity verification' },
+      { key: 'kyb_workflow_id', label: 'KYB workflow ID', placeholder: 'from the Didit console — used by business verification' },
+      { key: 'webhook_secret', label: 'Webhook secret', secret: true },
+    ],
+    docsUrl: 'https://docs.didit.me/',
+  },
 ];
 
 // ── Encrypted storage ──────────────────────────────────────────────────────────
@@ -144,20 +218,117 @@ type Store = Record<string, ProviderEntry>;
 
 export const providerStore: Store = {};
 
-export function encryptSecret(plain: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', KEY, iv);
-  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-  return `${iv.toString('base64')}:${cipher.getAuthTag().toString('base64')}:${enc.toString('base64')}`;
+export function decryptSecret(payload: string): string {
+  return decryptWithRingIndex(payload)?.plain ?? '';
 }
 
-export function decryptSecret(payload: string): string {
-  try {
-    const [ivB64, tagB64, dataB64] = payload.split(':');
-    const decipher = createDecipheriv('aes-256-gcm', KEY, Buffer.from(ivB64, 'base64'));
-    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
-    return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
-  } catch { return ''; }
+/**
+ * Strict decrypt for integrity checks. Unlike decryptSecret (which swallows
+ * every failure into ''), this distinguishes a genuine AES-GCM auth-tag
+ * failure — corrupted or tampered ciphertext, or a rotated/lost config key —
+ * from a successful decrypt, by returning null on ANY failure and null for a
+ * decrypt that yields nothing. The whole key ring is tried, so a value still
+ * readable under an older/fallback key (an in-progress rotation) validates.
+ */
+export interface ProviderIntegrityIssue { provider: string; field: string }
+
+export interface ProviderKeyRotation { provider: string; field: string; from: string }
+
+/** Per-entry encryption-key state for the admin Health surface.
+ *  keySource — which ring key currently opens the stored ciphertext
+ *  ('PROVIDER_CONFIG_KEY' = the current master, i.e. fully migrated).
+ *  migrationPending — true when the value reads under a NON-primary ring
+ *  position (an older master or the JWT/dev fallback); the next save or boot
+ *  gate re-encrypts it onto the current master. unreadable — tamper/key loss.
+ *  No key material is ever echoed. */
+export interface ProviderKeyStateRow {
+  provider: string;
+  field: string;
+  keySource: string;
+  migrationPending: boolean;
+  unreadable: boolean;
+}
+
+export function providerKeyStateReport(): { primary: string; primaryIsProvided: boolean; previousCount: number; jwtFallbackActive: boolean; entries: ProviderKeyStateRow[] } {
+  const ringNow = ringEntriesForReport();
+  const entries: ProviderKeyStateRow[] = [];
+  for (const [provider, entry] of Object.entries(providerStore)) {
+    if (!entry || typeof entry !== 'object') continue;
+    for (const [field, stored] of Object.entries(entry as ProviderEntry)) {
+      if (field === '_updatedAt') continue;
+      const v = (stored as StoredValue | undefined)?.v;
+      if (typeof v !== 'string' || !/\S+:\S+:\S+/.test(v)) {
+        // Pre-encryption legacy plaintext or malformed row.
+        entries.push({ provider, field, keySource: 'plaintext-at-rest', migrationPending: true, unreadable: false });
+        continue;
+      }
+      const dec = decryptWithRingIndex(v);
+      if (dec === null) {
+        entries.push({ provider, field, keySource: 'unreadable (tamper or lost key)', migrationPending: false, unreadable: true });
+      } else {
+        const source = ringSourceAt(dec.keyIndex);
+        entries.push({ provider, field, keySource: source, migrationPending: dec.keyIndex > 0, unreadable: false });
+      }
+    }
+  }
+  return {
+    primary: ringNow[0]?.source ?? 'none',
+    primaryIsProvided: ringNow[0]?.source === 'PROVIDER_CONFIG_KEY',
+    previousCount: ringNow.filter(e => e.source === 'PROVIDER_CONFIG_KEY_PREVIOUS').length,
+    jwtFallbackActive: ringNow[0]?.source === 'JWT_SECRET-derived',
+    entries,
+  };
+}
+
+/** What the latest startup gate re-encrypted onto the current master key. */
+let lastRotation: ProviderKeyRotation[] = [];
+export function providerKeyRotationSummary(): ProviderKeyRotation[] { return lastRotation; }
+
+/**
+ * Startup integrity gate over the rehydrated store: every stored value is
+ * strictly verified (decryptSecretStrict) and every value readable ONLY under
+ * a non-primary ring key — an in-progress key rotation — is transparently
+ * RE-ENCRYPTED onto the primary key in place, so at-rest material migrates to
+ * the current master without operator action and the next flush writes the
+ * migrated ciphertext back to disk.
+ *
+ * A value that NO ring key can open can never be decrypted again — keeping it
+ * would just hide inside the lenient runtime decrypt and silently degrade to
+ * ''/env-fallback — so those entries are REJECTED here: deleted from the
+ * store, and the rejected set is returned so the caller can alert the admin
+ * and flush the cleaned store back to disk.
+ *
+ * Typical reject causes: the sweeppro-data.json file was edited/tampered with,
+ * a partial/corrupt write, or a key rotation without PROVIDER_CONFIG_KEY_PREVIOUS
+ * (the JWT_SECRET-derived and dev-default fallbacks cover the common cases).
+ */
+export function providerIntegrityCheck(): ProviderIntegrityIssue[] {
+  const rejected: ProviderIntegrityIssue[] = [];
+  const rotated: ProviderKeyRotation[] = [];
+  for (const [provider, entry] of Object.entries(providerStore)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      // Structure the store never produces at save time — reject the entry whole.
+      delete providerStore[provider];
+      rejected.push({ provider, field: '<entry>' });
+      continue;
+    }
+    for (const [field, stored] of Object.entries(entry as ProviderEntry)) {
+      if (field === '_updatedAt') continue; // metadata, not a credential
+      const unreadable = !stored || typeof stored !== 'object' || Array.isArray(stored)
+        || typeof stored.v !== 'string';
+      const dec = unreadable ? null : decryptWithRingIndex(stored.v);
+      if (unreadable || dec === null || dec.plain.length === 0) {
+        delete entry[field];
+        rejected.push({ provider, field });
+      } else if (dec.keyIndex > 0) {
+        // Readable only under an older/fallback key → migrate to the master.
+        (stored as StoredValue).v = encryptSecret(dec.plain);
+        rotated.push({ provider, field, from: ringSourceAt(dec.keyIndex) });
+      }
+    }
+  }
+  lastRotation = rotated;
+  return rejected;
 }
 
 /** Serialised form for persistence (encrypted values only). */
@@ -180,6 +351,18 @@ export function providerDef(id: string): ProviderDef | undefined {
   return PROVIDER_CATALOG.find(p => p.id === id);
 }
 
+/**
+ * Strict decrypt for integrity checks. Unlike decryptSecret (which swallows
+ * every failure into ''), this distinguishes a genuine AES-GCM auth-tag
+ * failure — corrupted or tampered ciphertext, or a rotated/lost config key —
+ * from a successful decrypt, by returning null on ANY failure and null for a
+ * decrypt that yields nothing. The whole key ring is tried, so a value still
+ * readable under an older/fallback key (an in-progress rotation) validates.
+ */
+export function decryptSecretStrict(payload: string): string | null {
+  return ringDecryptStrict(payload);
+}
+
 export function getCredential(provider: string, field: string): string | undefined {
   const entry = providerStore[provider];
   const stored = entry?.[field];
@@ -194,10 +377,18 @@ export function getCredential(provider: string, field: string): string | undefin
   return v && v.length > 0 ? v : undefined;
 }
 
+/**
+ * A provider counts as configured only when EVERY required field resolves —
+ * "any credential present" previously flipped providers live with partial
+ * credentials (e.g. BNY with a client_id but no secret).
+ */
 export function providerConfigured(provider: string): boolean {
   const def = providerDef(provider);
   if (!def) return false;
-  return def.fields.some(f => !!getCredential(provider, f.key));
+  const configurable = def.fields.filter(f => f.configures !== false);
+  const required = configurable.filter(f => f.required);
+  const needed = required.length ? required : configurable;
+  return needed.length > 0 && needed.every(f => !!getCredential(provider, f.key));
 }
 
 export function saveProviderConfig(provider: string, values: Record<string, string>): { configured: boolean; updatedAt: string } {
@@ -208,11 +399,13 @@ export function saveProviderConfig(provider: string, values: Record<string, stri
     if (values[f.key]) entry[f.key] = { v: encryptSecret(String(values[f.key]).trim()) };
   }
   providerStore[provider] = entry;
-  return { configured: def.fields.some(f => !!getCredential(provider, f.key)), updatedAt: entry._updatedAt };
+  markDirty(); // providerStore is part of the persisted snapshot — flush it
+  return { configured: providerConfigured(provider), updatedAt: entry._updatedAt };
 }
 
 export function clearProviderConfig(provider: string): void {
   delete providerStore[provider];
+  markDirty();
 }
 
 /** Masked view for the admin console — secrets are never revealed. */
@@ -222,7 +415,7 @@ export function providerConfigView(provider: string): { provider: string; config
   if (!def) return { provider, configured: false, fields: [] };
   return {
     provider,
-    configured: def.fields.some(f => !!getCredential(provider, f.key)),
+    configured: providerConfigured(provider),
     fields: def.fields.map(f => ({
       key: f.key,
       label: f.label,
@@ -242,6 +435,17 @@ export interface ConnectionTestResult {
   ok: boolean;
   latencyMs: number;
   detail: string;
+}
+
+// ── MyStocks (investment) ─────────────────────────────────────────────────────
+// Sandbox-first: base URLs are fixed per environment — the 'env' credential is
+// a two-value selector, never an interpolated host, so there is no URL-injection
+// surface here (mirrors the Plaid sandbox/production switch).
+/** Base URL for the MyStocks partner API from the configured environment. */
+export function mystocksBaseUrl(): string {
+  return (getCredential('mystocks', 'env') ?? process.env.MYSTOCKS_ENV) === 'production'
+    ? 'https://mystocks.africa/api/v1/partner'
+    : 'https://mystocks.africa/api/sandbox/v1/partner';
 }
 
 async function timed(fn: () => Promise<Response>, timeoutMs = CONFIG.providers.testTimeoutMs): Promise<{ res: Response; latencyMs: number }> {
@@ -362,6 +566,11 @@ export async function testProviderConnection(provider: string): Promise<Connecti
       const clientSecret = getCredential('zoho', 'client_secret');
       if (!clientId || !clientSecret) return { ok: false, latencyMs: 0, detail: 'Client ID and client secret required.' };
       const dc = getCredential('zoho', 'data_center') ?? 'com';
+      // The data_center value is interpolated into the hostname — an
+      // unrestricted string could pivot the whole host. Whitelist the real
+      // Zoho DCs; anything else is rejected before fetch.
+      const DC_WHITELIST = new Set(['com', 'eu', 'in', 'com.au', 'jp']);
+      if (!DC_WHITELIST.has(dc)) return { ok: false, latencyMs: 0, detail: `Blocked: data_center must be one of ${[...DC_WHITELIST].join(', ')}` };
       return oauthCredentialProbe(`https://accounts.zoho.${dc}/oauth/v2/token`,
         new URLSearchParams({ grant_type: 'authorization_code', code: 'sweeppro-test', redirect_uri: 'https://sweeppro.local/cb', client_id: clientId, client_secret: clientSecret }),
         { 'Content-Type': 'application/x-www-form-urlencoded' });
@@ -369,7 +578,11 @@ export async function testProviderConnection(provider: string): Promise<Connecti
     case 'slack': {
       const url = getCredential('slack', 'webhook_url');
       if (!url) return { ok: false, latencyMs: 0, detail: 'Incoming webhook URL required.' };
-      const { res, latencyMs } = await timed(() => fetch(url, {
+      // SSRF guard: the URL is admin-supplied free text — validate scheme +
+      // DNS before the server dials it (blocks internal/metadata endpoints).
+      let safeUrl: string;
+      try { safeUrl = await assertSafeOutboundUrl(url); } catch (e) { return { ok: false, latencyMs: 0, detail: `Blocked: ${e instanceof SsrfError ? e.detail : 'invalid URL'}` }; }
+      const { res, latencyMs } = await timed(() => ssrfSafeFetch(safeUrl, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: '✅ SweepPro connection test — your Slack channel is wired up.' }),
       }));
@@ -380,7 +593,10 @@ export async function testProviderConnection(provider: string): Promise<Connecti
     case 'teams': {
       const url = getCredential('teams', 'webhook_url');
       if (!url) return { ok: false, latencyMs: 0, detail: 'Workflow webhook URL required.' };
-      const { res, latencyMs } = await timed(() => fetch(url, {
+      // SSRF guard (same reasoning as the Slack case above).
+      let safeUrl: string;
+      try { safeUrl = await assertSafeOutboundUrl(url); } catch (e) { return { ok: false, latencyMs: 0, detail: `Blocked: ${e instanceof SsrfError ? e.detail : 'invalid URL'}` }; }
+      const { res, latencyMs } = await timed(() => ssrfSafeFetch(safeUrl, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           type: 'message',
@@ -393,6 +609,50 @@ export async function testProviderConnection(provider: string): Promise<Connecti
       const text = await res.text().catch(() => '');
       if (res.ok) return { ok: true, latencyMs, detail: 'Test card delivered to the Teams channel.' };
       return { ok: false, latencyMs, detail: text.trim() || `HTTP ${res.status}` };
+    }
+    case 'mystocks': {
+      const apiKey = getCredential('mystocks', 'api_key');
+      if (!apiKey) return { ok: false, latencyMs: 0, detail: 'Partner API key required.' };
+      // Keyless probe of the sandbox/production Gateway: market status is a
+      // harmless read that still exercises bearer authentication end-to-end.
+      const base = mystocksBaseUrl();
+      const { res, latencyMs } = await timed(() => fetch(`${base}/market/status`, {
+        headers: { 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
+      }));
+      if (res.ok) return { ok: true, latencyMs, detail: `MyStocks API authenticated (${base.startsWith('https://mystocks.africa/api/sandbox') ? 'sandbox' : 'production'}).` };
+      const json = await res.json().catch(() => ({})) as { error?: string; message?: string };
+      return { ok: false, latencyMs, detail: json.error ?? json.message ?? `HTTP ${res.status}` };
+    }
+    case 'bny': {
+      // OAuth2 client-credentials probe — the same grant repoBroker's tri-party
+      // executor uses. Token endpoint per the BNY developer marketplace;
+      // invalid_client = credentials rejected, invalid_grant/unauthorized =
+      // client authenticates (probe code is synthetic by design).
+      const clientId = getCredential('bny', 'client_id');
+      const secret = getCredential('bny', 'client_secret');
+      if (!clientId || !secret) return { ok: false, latencyMs: 0, detail: 'Client ID and client secret required.' };
+      const envsel = getCredential('bny', 'env') ?? process.env.BNY_ENV;
+      const base = envsel === 'production' ? 'https://api.bnymellon.com' : 'https://sandbox.apis.bnymellon.com';
+      return oauthCredentialProbe(`${base}/oauth/token`,
+        new URLSearchParams({ grant_type: 'client_credentials' }),
+        { 'Content-Type': 'application/x-www-form-urlencoded', 'Authorization': `Basic ${Buffer.from(`${clientId}:${secret}`).toString('base64')}` });
+    }
+    case 'didit': {
+      // Read-only keyed probe of the Management API's workflow list
+      // (GET /v3/workflows/). Deliberately NOT a session-creation call:
+      // Didit sessions are pay-per-call, so the probe must cost nothing.
+      // 200 = authenticated (empty result list is still a pass);
+      // 401 = invalid/missing key; 403 = key valid but scoped/IP-restricted.
+      const apiKey = getCredential('didit', 'api_key');
+      if (!apiKey) return { ok: false, latencyMs: 0, detail: 'API key required.' };
+      const { res, latencyMs } = await timed(() => fetch('https://verification.didit.me/v3/workflows/', {
+        headers: { 'x-api-key': apiKey, 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      }));
+      if (res.ok) return { ok: true, latencyMs, detail: 'Didit API authenticated — workflows endpoint reachable.' };
+      const json = await res.json().catch(() => ({})) as { detail?: string; message?: string };
+      const detail = json.detail ?? json.message;
+      return { ok: false, latencyMs, detail: detail ?? (res.status === 401 ? 'Didit rejected the API key.' : `HTTP ${res.status}`) };
     }
     case 'persona': {
       const apiKey = getCredential('persona', 'api_key');

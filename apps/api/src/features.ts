@@ -6,23 +6,26 @@
 // registered — it reuses the same request augmentation (req.userId / req.role).
 
 import { Router, type Request, type Response } from 'express';
-import { requireFeature } from './planFeatures.js';
+import { requireFeature, setPlanForUser } from './planFeatures.js';
 import { fxMid as liveFxMid, usdPerUnit, fxStatus } from './fx.js';
 import crypto from 'node:crypto';
 import {
   CashPositionSnapshot, AlertRule, ApprovalRequest, Beneficiary, FxQuote,
   RepoSettlementCalendar, RepoSettlementItem,
+  Goal, GoalProgress,
 } from '@sweeppro/shared';
 import { prisma } from './prisma.js';
-import { db, sha, PLANS, billing } from './store.js';
+import { db, sha, PLANS } from './store.js';
 import { dailySeries, forecast, optimizeThreshold } from './forecast.js';
 import { repoTrades, repoPositionsFor, repoLedger } from './repoBroker.js';
 import { dispatchWebhook, generateWebhookSecret } from './webhooks.js';
 import { sendEmail, sendNotificationEmail, authEmailHtml } from './mailer.js';
 import { logger } from './logger.js';
+import { allowEmailSend } from './emailThrottle.js';
 import { kvGet, kvSet } from './kv.js';
-import { mirrorWalletBalance, mirrorWalletTxInsert, mirrorSweepInsert, mirrorAccountPatch, mirrorPortfolioPatch } from './dataLayer.js';
-import { validate, zEmail, zId, zName, zCurrency, zAmount } from './validate.js';
+import { mirrorWalletBalance, mirrorWalletTxInsert, mirrorSweepInsert, mirrorAccountPatch, mirrorPortfolioPatch, toPlainJson } from './dataLayer.js';
+import { validate, validateQuery, PaginationSchema, zEmail, zId, zName, zCurrency, zAmount, GoalCreateSchema, GoalPatchSchema, PushSubscriptionSchema } from './validate.js';
+import { sendPushToUser, webPushConfigured, publicKey } from './push.js';
 import type { AppNotification } from '@sweeppro/shared';
 
 /** Fire-and-forget notification email (branded HTML, graceful on failure). */
@@ -42,6 +45,12 @@ const notifications: AppNotification[] = [];
 let notifyFn: (userId: string, kind: AppNotification['kind'], title: string, detail: string) => void = () => {};
 let pushSse: (userId: string, event: string, data: unknown) => void = () => {};
 let allHooksFor: (userId: string) => { id: string; url: string; secret?: string; events: string[]; active: boolean }[] = () => [];
+/** Org roster handed over by index.ts at mount time — used to resolve eligible
+ *  approvers (owner + treasurers) for separation-of-duties in maker/checker. */
+let teamsFor: (ownerId: string) => { id: string; ownerId: string; email: string; role: string; status: string }[] = () => [];
+/** Hash-chained audit writer owned by index.ts — appended through from here so
+ *  feature-router actions land in the same tamper-evident ledger. */
+let audit: (actorId: string, action: string, entity: string, entityId: string) => void = () => {};
 
 /** Called by index.ts at mount time to hand over its live notify()/SSE helpers. */
 export function wireFeatureHelpers(input: {
@@ -49,29 +58,22 @@ export function wireFeatureHelpers(input: {
   pushSseEvent: typeof pushSse;
   allHooksFor: typeof allHooksFor;
   notificationsStore: AppNotification[];
+  teams?: typeof teamsFor;
+  audit?: typeof audit;
 }) {
   notifyFn = input.notify;
   pushSse = input.pushSseEvent;
   allHooksFor = input.allHooksFor;
+  if (input.teams) teamsFor = input.teams;
+  if (input.audit) audit = input.audit;
   notifications.length = 0;
   notifications.push(...input.notificationsStore);
 }
 
+// Delegates to the canonical dataLayer serializer (single source of truth for
+// Decimal→number, Date→ISO, bigint→string across every response boundary).
 function plain<T>(obj: T): T {
-  // Deep-convert BEFORE the JSON round-trip: Decimal.toJSON() runs before any
-  // JSON.stringify replacer, so a replacer alone cannot catch Decimals — they
-  // would slip through as strings (breaks numeric aggregation downstream).
-  const conv = (v: unknown): unknown => {
-    if (typeof v === 'bigint') return v.toString();
-    if (v === null || typeof v !== 'object') return v;
-    if (typeof (v as { toNumber?: unknown }).toNumber === 'function') return (v as { toNumber(): number }).toNumber(); // Prisma Decimal
-    if (v instanceof Date) return v; // let JSON.stringify emit ISO strings
-    if (Array.isArray(v)) return v.map(conv);
-    const out: Record<string, unknown> = {};
-    for (const [k, val] of Object.entries(v)) out[k] = conv(val);
-    return out;
-  };
-  return JSON.parse(JSON.stringify(conv(obj)));
+  return toPlainJson(obj) as T;
 }
 
 function num(v: unknown, fallback = 0): number {
@@ -114,7 +116,7 @@ function drift(mid: number): number {
 
 const featureRouter = Router();
 
-featureRouter.get('/api/cash-position', authOf, async (req: Aug, res: Response) => {
+featureRouter.get('/api/cash-position', authOf, requireFeature('cash_position'), async (req: Aug, res: Response) => {
   const userId = req.userId!;
   const accounts = db.bankAccounts.filter(a => a.userId === userId);
   const wallets = db.wallets.filter(w => w.userId === userId);
@@ -220,17 +222,29 @@ const AlertRuleSchema = {
 };
 
 featureRouter.get('/api/alert-rules', authOf, async (req: Aug, res: Response) => {
-  const rows = await prisma.alertRule.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' } });
-  res.json(rows.map(r => ({
+  // Cursor pagination (shared envelope): ?limit=<1-100> &cursor=<id> of the
+  // last row of the previous page. Ordered newest-first, consistent with the
+  // repo-trades and accounts envelopes.
+  const q = validateQuery(req, res, PaginationSchema); if (!q) return;
+  const lim = q.limit ?? 20;
+  const rows = await prisma.alertRule.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' }, take: lim + 1 });
+  const hasMore = rows.length > lim;
+  const page = hasMore ? rows.slice(0, lim) : rows;
+  const dto = (r: typeof page[number]) => ({
     id: r.id, userId: r.userId, type: r.type, label: r.label,
     threshold: dec(r.threshold) || undefined, currency: r.currency ?? undefined,
     channel: (r.channel as string[]), active: r.active,
     lastTriggeredAt: r.lastTriggeredAt?.toISOString(), triggerCount: r.triggerCount,
     createdAt: r.createdAt.toISOString(),
-  })));
+  });
+  res.json({
+    data: page.map(dto),
+    nextCursor: hasMore ? page[page.length - 1]?.id : undefined,
+    total: await prisma.alertRule.count({ where: { userId: req.userId! } }),
+  });
 });
 
-featureRouter.post('/api/alert-rules', authOf, async (req: Aug, res: Response) => {
+featureRouter.post('/api/alert-rules', authOf, requireFeature('alerts_engine'), async (req: Aug, res: Response) => {
   const parsed = AlertRuleSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: (parsed as { error: string }).error });
   const b = parsed.data as Record<string, unknown>;
@@ -435,25 +449,54 @@ featureRouter.post('/api/approvals', authOf, requireFeature('dual_auth_approvals
   const b = parsed.data as Record<string, unknown>;
   const requester = db.users.find(u => u.id === req.userId);
   if (!requester) return res.status(404).json({ error: 'Requester not found' });
-  const settings = await dualAuthSettingsFor(requester.id);
+  // Separation of duties: if the caller is a team MEMBER (named in someone
+  // else's roster), their approval routes UP to that org owner. Org owners
+  // stay their own approver; SoD is enforced at decision time (a second
+  // human must exist for the checker step to be meaningful).
+  const memberOf = teamsFor(requester.id).find(t => t.id !== '' && t.email === requester.email && t.role !== 'owner' && t.ownerId !== requester.id);
+  const orgOwnerId = memberOf?.ownerId ?? requester.id;
+  const settings = await dualAuthSettingsFor(orgOwnerId);
   const amount = num(b.amount);
+  if (settings.enabled && amount < settings.threshold) {
+    return res.status(400).json({ error: `Amount below the dual-auth threshold (${settings.threshold.toLocaleString()}). Execute directly.` });
+  }
   const r = await prisma.approvalRequest.create({
     data: {
       id: `ap${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
-      orgOwnerId: requester.id, requesterId: requester.id,
+      orgOwnerId, requesterId: requester.id,
       kind: String(b.kind), amount, currency: typeof b.currency === 'string' ? b.currency.toUpperCase().slice(0, 3) : 'USD',
       summary: String(b.summary).slice(0, 300),
       payload: (b.payload as object) ?? {}, walletId: typeof b.walletId === 'string' ? b.walletId : null,
       status: 'pending',
     },
   });
-  notifyFn(requester.id, 'team', 'Approval request submitted', `${String(b.summary).slice(0, 80)} — awaiting your approval (dual authorization).`);
+  notifyFn(orgOwnerId, 'team', 'Approval request submitted', `${String(b.summary).slice(0, 80)} — awaiting your approval (dual authorization).`);
+  pushSse(orgOwnerId, 'approval', { id: r.id, status: 'pending' });
   res.status(201).json(plain(r));
 });
 
 featureRouter.post('/api/approvals/:id/decision', authOf, async (req: Aug, res: Response) => {
-  const r = await prisma.approvalRequest.findFirst({ where: { id: req.params.id, orgOwnerId: req.userId!, status: 'pending' } });
-  if (!r) return res.status(404).json({ error: 'Pending approval not found (you must be the org approver)' });
+  // Org owner (primary approver) or an ACTIVE member of the owner's roster may
+  // act as checker — that is what makes maker/checker work with >1 user.
+  const r = await prisma.approvalRequest.findFirst({ where: { id: req.params.id, status: 'pending' } });
+  if (!r) return res.status(404).json({ error: 'Pending approval not found (you must be the org approver or an active team member)' });
+  if (r.orgOwnerId !== req.userId) {
+    // Not the owner — check the OWNER's roster for the caller's email among
+    // active non-owner members.
+    const me = db.users.find(u => u.id === req.userId);
+    const ownerRoster = teamsFor(r.orgOwnerId);
+    const member = ownerRoster.find(t => me && t.email === me.email && t.status === 'active' && t.role !== 'owner');
+    if (!member) return res.status(404).json({ error: 'Pending approval not found (you must be the org approver or an active team member)' });
+  }
+  // Maker/checker invariant: the requester cannot decide their own request
+  // UNLESS no second human exists to act as checker (solo operator). That
+  // waiver is written to the hash-chained audit ledger so it can never be
+  // silently hidden — every self-approval is a flagged, greppable event.
+  if (r.requesterId === req.userId) {
+    const hasSecondHuman = teamsFor(req.userId!).some(t => t.ownerId === req.userId && t.role !== 'owner' && t.status === 'active');
+    audit(req.userId!, hasSecondHuman ? 'approval.self_approval_denied' : 'approval.self_approved_solo', 'approval_request', r.id);
+    if (hasSecondHuman) return res.status(403).json({ error: 'Separation of duties: the requester cannot approve or reject their own request. A second user must decide it.' });
+  }
   const b = req.body as { decision?: unknown; note?: unknown };
   const decision = b.decision === 'approve' ? 'approved' : b.decision === 'reject' ? 'rejected' : null;
   if (!decision) return res.status(400).json({ error: 'decision must be "approve" or "reject"' });
@@ -504,7 +547,7 @@ featureRouter.get('/api/beneficiaries', authOf, async (req: Aug, res: Response) 
   } satisfies Beneficiary)));
 });
 
-featureRouter.post('/api/beneficiaries', authOf, async (req: Aug, res: Response) => {
+featureRouter.post('/api/beneficiaries', authOf, requireFeature('beneficiary_directory'), async (req: Aug, res: Response) => {
   const parsed = BeneficiarySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: (parsed as { error: string }).error });
   const b = parsed.data as Record<string, unknown>;
@@ -542,9 +585,176 @@ featureRouter.delete('/api/beneficiaries/:id', authOf, async (req: Aug, res: Res
   res.status(204).end();
 });
 
+// ── Savings goals (v1) — target + funding progress derived from live balances ─
+
+const GOAL_MAX = 50;
+
+interface PrismaGoalLike {
+  id: string; userId: string; name: string; currency: string;
+  targetAmount: unknown; targetDate: Date | null; accountId: string | null;
+  monthlyPlanned: unknown; note: string | null; archived: boolean;
+  createdAt: Date; updatedAt: Date;
+}
+
+function goalRow(r: PrismaGoalLike): Goal {
+  return {
+    id: r.id, userId: r.userId, name: r.name, currency: r.currency,
+    targetAmount: Number(r.targetAmount), targetDate: r.targetDate?.toISOString(),
+    accountId: r.accountId ?? undefined, monthlyPlanned: Number(r.monthlyPlanned),
+    note: r.note ?? undefined, archived: r.archived,
+    createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(),
+  };
+}
+
+/** Funding-account balance lookup: `wa:*` (wallet) or bare id (bank account).
+ *  wallet ids are keyed `w<userId>-<ccy>` in the store; bank balances in db. */
+function fundedFor(goal: Goal): number {
+  if (!goal.accountId) return 0;
+  const wa = goal.accountId.startsWith('wa:') ? goal.accountId.slice(3) : goal.accountId;
+  const wallet = db.wallets.find(w => w.id === wa && w.userId === goal.userId);
+  if (wallet) return wallet.balance;
+  const account = db.bankAccounts.find(a => a.id === wa && a.userId === goal.userId);
+  if (account) return account.balance;
+  return 0;
+}
+
+function withProgress(g: Goal): GoalProgress {
+  const funded = fundedFor(g) as number;
+  const target = g.targetAmount || 1;
+  const progressPct = Math.max(0, Math.min(100, Math.round((funded / target) * 100)));
+  const monthsLeft = g.targetDate
+    ? Math.max(0, Math.ceil((new Date(g.targetDate).getTime() - Date.now()) / (2_592_000_000)))
+    : null;
+  const remaining = Math.max(0, g.targetAmount - funded);
+  const projected = monthsLeft !== null ? g.monthlyPlanned * monthsLeft : g.monthlyPlanned;
+  const onTrack = funded >= g.targetAmount || projected >= remaining;
+  return { ...g, funded, progressPct, monthsLeft, onTrack: monthsLeft !== null ? onTrack && g.monthlyPlanned > 0 : onTrack || g.monthlyPlanned > 0 };
+}
+
+featureRouter.get('/api/goals', authOf, requireFeature('goals'), async (req: Aug, res: Response) => {
+  const includeArchived = req.query.archived === '1';
+  const rows = await prisma.goal.findMany({
+    where: { userId: req.userId!, ...(includeArchived ? {} : { archived: false }) },
+    orderBy: { createdAt: 'desc' },
+  });
+  res.json(rows.map(r => withProgress(goalRow(r as unknown as PrismaGoalLike))));
+});
+
+featureRouter.post('/api/goals', authOf, requireFeature('goals'), async (req: Aug, res: Response) => {
+  const body = validate(req, res, GoalCreateSchema); if (!body) return;
+  const count = await prisma.goal.count({ where: { userId: req.userId! } });
+  if (count >= GOAL_MAX) return res.status(400).json({ error: `Maximum of ${GOAL_MAX} goals` });
+  const r = await prisma.goal.create({
+    data: {
+      id: `gl${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
+      userId: req.userId!,
+      name: body.name.slice(0, 120),
+      currency: body.currency.toUpperCase(),
+      targetAmount: body.targetAmount,
+      targetDate: body.targetDate ? new Date(body.targetDate) : null,
+      accountId: body.accountId ?? null,
+      monthlyPlanned: body.monthlyPlanned ?? 0,
+      note: body.note ?? null,
+    },
+  });
+
+  res.status(201).json(withProgress(goalRow(r as unknown as PrismaGoalLike)));
+});
+
+featureRouter.patch('/api/goals/:id', authOf, requireFeature('goals'), async (req: Aug, res: Response) => {
+  const existing = await prisma.goal.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  const body = validate(req, res, GoalPatchSchema); if (!body) return;
+  const data: Record<string, unknown> = {};
+  if (body.name !== undefined) (data as { name?: unknown }).name = body.name.slice(0, 120);
+  if (body.targetAmount !== undefined) (data as { targetAmount?: unknown }).targetAmount = body.targetAmount;
+  if (body.monthlyPlanned !== undefined) (data as { monthlyPlanned?: unknown }).monthlyPlanned = body.monthlyPlanned;
+  if (body.note !== undefined) (data as { note?: unknown }).note = body.note;
+  if (body.archived !== undefined) (data as { archived?: unknown }).archived = body.archived;
+  if (body.accountId !== undefined) (data as { accountId?: unknown }).accountId = body.accountId;
+  if (body.targetDate !== undefined) (data as { targetDate?: unknown }).targetDate = body.targetDate ? new Date(body.targetDate) : null;
+  const r = await prisma.goal.update({ where: { id: existing.id }, data });
+  res.json(withProgress(goalRow(r as unknown as PrismaGoalLike)));
+});
+
+featureRouter.delete('/api/goals/:id', authOf, requireFeature('goals'), async (req: Aug, res: Response) => {
+  const existing = await prisma.goal.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  await prisma.goal.delete({ where: { id: existing.id } });
+  res.status(204).end();
+});
+
+// ── Web push — subscriptions + platform status (P1 roadmap) ──────────────────
+
+featureRouter.get('/api/push/status', authOf, (_req: Aug, res: Response) => {
+  res.json({ configured: webPushConfigured(), publicKey: webPushConfigured() ? publicKey() : null });
+});
+
+featureRouter.get('/api/push/subscriptions', authOf, async (req: Aug, res: Response) => {
+  const rows = await prisma.pushSubscription.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'desc' } });
+  res.json(rows.map(r => ({
+    id: r.id, endpoint: r.endpoint, userAgent: r.userAgent ?? undefined, createdAt: r.createdAt.toISOString(),
+  })));
+});
+
+featureRouter.post('/api/push/subscriptions', authOf, async (req: Aug, res: Response) => {
+  if (!webPushConfigured()) return res.status(503).json({ error: 'Web push is not configured on this platform' });
+  const body = validate(req, res, PushSubscriptionSchema); if (!body) return;
+  // Idempotent per unique endpoint: a re-subscribe (permission re-grant, browser
+  // refresh) updates the keys instead of duplicating the row.
+  const existing = await prisma.pushSubscription.findUnique({ where: { endpoint: (body as { endpoint: string }).endpoint } });
+  const data = {
+    userId: req.userId!,
+    endpoint: (body as { endpoint: string }).endpoint,
+    p256dh: (body as { keys?: { p256dh?: string; auth?: string } }).keys?.p256dh ?? '',
+    auth: (body as { keys?: { p256dh?: string; auth?: string } }).keys?.auth ?? '',
+    userAgent: (body as { userAgent?: string }).userAgent ?? null,
+  };
+  const row = existing
+    ? await prisma.pushSubscription.update({ where: { endpoint: existing.endpoint }, data })
+    : await prisma.pushSubscription.create({ data: { ...data, id: `ps${Date.now()}${crypto.randomBytes(2).toString('hex')}` } });
+  res.status(existing ? 200 : 201).json({ id: row.id, endpoint: row.endpoint });
+});
+
+featureRouter.delete('/api/push/subscriptions/:id', authOf, async (req: Aug, res: Response) => {
+  const existing = await prisma.pushSubscription.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  await prisma.pushSubscription.delete({ where: { id: existing.id } });
+  res.status(204).end();
+});
+
 // ── FX quotes — transparent rate + spread disclosure with expiry ────────────
 
-featureRouter.get('/api/fx/quote', authOf, (req: Aug, res: Response) => {
+/**
+ * Quote-locked FX conversions (industry practice: Stripe FX / Wise Platform).
+ * The client fetches a quote, receives a single-use authenticated quote id,
+ * and submits that id with the conversion. The rate stays locked for the TTL
+ * and the quote is consumed exactly once — replays return the stored result
+ * idempotently, and an expired quote is rejected with a fresh-quote hint.
+ */
+interface LockedQuote extends FxQuote { userId: string }
+/** quoteId → locked quote + (once executed) the result transaction id. */
+const fxQuoteStore = new Map<string, { quote: LockedQuote; resultTxId?: string }>();
+/** Prune expired/consumed quotes lazily — the store is bounded to 500 entries. */
+function pruneFxQuotes(): void {
+  const now = Date.now();
+  for (const [id, entry] of fxQuoteStore) {
+    if (new Date(entry.quote.expiresAt).getTime() < now - FX_QUOTE_TTL_MS) fxQuoteStore.delete(id);
+  }
+  while (fxQuoteStore.size > 500) {
+    const oldest = fxQuoteStore.keys().next().value;
+    if (oldest === undefined) break;
+    fxQuoteStore.delete(oldest);
+  }
+}
+
+// FX integration status — which provider is wired, how fresh the rates are.
+featureRouter.get('/api/fx/status', authOf, (req: Aug, res: Response) => {
+  res.json(fxStatus());
+});
+
+featureRouter.get('/api/fx/quote', authOf, requireFeature('fx_quotes'), (req: Aug, res: Response) => {
+  pruneFxQuotes();
   const from = String(req.query.from ?? '').toUpperCase();
   const to = String(req.query.to ?? '').toUpperCase();
   const amount = num(req.query.amount);
@@ -557,7 +767,12 @@ featureRouter.get('/api/fx/quote', authOf, (req: Aug, res: Response) => {
   const mid = drift(fxMid(from, to));
   const fx = fxStatus();
   const clientRate = mid * (1 - FX_SPREAD_PCT / 100);
+  const id = `fxq_${crypto.randomBytes(8).toString('hex')}`;
+  const rateOrigin = fx.provider.mode === 'live'
+    ? `live provider rates (${fx.provider.name})`
+    : fx.source === 'live' ? 'live reference mid rates' : 'offline reference mid rates (live feed unavailable)';
   const quote: FxQuote = {
+    id,
     fromCurrency: from, toCurrency: to,
     midRate: Math.round(mid * 1e6) / 1e6,
     spreadPct: FX_SPREAD_PCT,
@@ -565,14 +780,31 @@ featureRouter.get('/api/fx/quote', authOf, (req: Aug, res: Response) => {
     fromAmount: amount,
     toAmount: Math.round(amount * clientRate * 100) / 100,
     expiresAt: new Date(Date.now() + FX_QUOTE_TTL_MS).toISOString(),
-    source: `${fx.source === 'live' ? 'Live reference mid rates' : 'Offline reference mid rates (live feed unavailable)'} refreshed ${fx.fetchedAt} - disclosed 0.45% retail spread. Quote locks for 5 minutes.`,
+    source: `${rateOrigin.charAt(0).toUpperCase() + rateOrigin.slice(1)} refreshed ${fx.fetchedAt} - disclosed 0.45% retail spread. Quote locks for 5 minutes.`,
   };
+  fxQuoteStore.set(id, { quote: { ...quote, userId: req.userId! } });
   res.json(quote);
 });
 
-/** Apply an FX conversion with a locked quote. */
-export interface FxConversionInput { userId: string; walletId: string; from: string; to: string; amount: number; quotedRate: number; quoteExpiresAt: string }
-export type FxConversionResult = { ok: true; wallet: { id: string; balance: number }; rate: number } | { ok: false; error: string }
+/**
+ * Attempt a quote-locked conversion: validates ownership, single-use and TTL,
+ * then hands the locked clientRate to a callback that performs the balance
+ * mutation. The callback must be idempotent-safe (it is called at most once
+ * per quote) and returns the created transaction id on success.
+ */
+export function consumeFxQuoteEntry(quoteId: string, userId: string): { ok: true; quote: LockedQuote; txId?: string } | { ok: false; error: string; code?: 'expired' | 'consumed' | 'not_found' } {
+  const entry = fxQuoteStore.get(quoteId);
+  if (!entry || entry.quote.userId !== userId) return { ok: false, error: 'Quote not found — fetch a fresh quote', code: 'not_found' };
+  if (entry.resultTxId) return { ok: false, error: 'Quote already consumed', code: 'consumed' };
+  if (new Date(entry.quote.expiresAt).getTime() < Date.now()) return { ok: false, error: 'Quote expired — fetch a fresh quote', code: 'expired' };
+  return { ok: true, quote: entry.quote };
+}
+
+/** Record the outcome of consuming a quote (single-use marker). */
+export function markFxQuoteConsumed(quoteId: string, txId: string): void {
+  const entry = fxQuoteStore.get(quoteId);
+  if (entry) { entry.resultTxId = txId; entry.quote.consumedAt = new Date().toISOString(); }
+}
 
 /**
  * Execute an approved dual-auth request by replaying its payload against the
@@ -671,7 +903,7 @@ function toCsv(rows: Record<string, unknown>[]): string {
   return [headers.join(','), ...rows.map(r => headers.map(h => esc(r[h])).join(','))].join('\n');
 }
 
-featureRouter.get('/api/export/:dataset.csv', authOf, (req: Aug, res: Response) => {
+featureRouter.get('/api/export/:dataset.csv', authOf, requireFeature('csv_exports'), (req: Aug, res: Response) => {
   const userId = req.userId!;
   const dataset = req.params.dataset;
   let rows: Record<string, unknown>[] = [];
@@ -706,7 +938,7 @@ featureRouter.get('/api/export/:dataset.csv', authOf, (req: Aug, res: Response) 
   res.send(csv);
 });
 
-featureRouter.get('/api/export/beneficiaries.csv', authOf, async (req: Aug, res: Response) => {
+featureRouter.get('/api/export/beneficiaries.csv', authOf, requireFeature('csv_exports'), async (req: Aug, res: Response) => {
   const rows = (await prisma.beneficiary.findMany({ where: { userId: req.userId! } })).map(r => ({
     id: r.id, name: r.name, identifier: r.identifier, institution: r.institution ?? '', currency: r.currency, verified: r.verified, createdAt: r.createdAt.toISOString(),
   }));
@@ -825,7 +1057,15 @@ featureRouter.patch('/api/auth/magic-link', authOf, async (req: Aug, res: Respon
 });
 
 featureRouter.post('/api/auth/magic-link/request', async (req: Request, res: Response) => {
+  // Unauthenticated endpoint that sends email to any address: budget it per IP
+  // (a mail cannon) and per target address (an inbox flood).
+  const ip = String(req.ip ?? 'unknown');
+  if (!allowEmailSend(`magic:ip:${ip}`, 5, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many sign-in link requests — try again later' });
+  }
   const email = String((req.body as { email?: unknown })?.email ?? '').toLowerCase().trim();
+  // Same silent 200 as an unknown account: never disclose whether the address exists.
+  if (email && !allowEmailSend(`magic:to:${email}`, 1, 60_000)) return res.json({ sent: true });
   const user = db.users.find(u => u.email.toLowerCase() === email);
   // Always return 200 — never disclose whether the account exists
   if (user) {
@@ -892,9 +1132,12 @@ featureRouter.post('/api/auth/token/consume', async (req: Request, res: Response
 // ── Billing: Stripe when configured, demo mode otherwise ────────────────────
 
 const STRIPE_SECRET = process.env.STRIPE_SECRET_KEY ?? '';
+// Keys are the platform plan ids (core | professional | enterprise). The
+// legacy starter/growth aliases are honoured so existing deployments keep
+// working without renaming their Stripe dashboard prices.
 const STRIPE_PRICE: Record<string, string | undefined> = {
-  starter: process.env.STRIPE_PRICE_STARTER,
-  growth: process.env.STRIPE_PRICE_GROWTH,
+  core: process.env.STRIPE_PRICE_CORE ?? process.env.STRIPE_PRICE_STARTER,
+  professional: process.env.STRIPE_PRICE_PROFESSIONAL ?? process.env.STRIPE_PRICE_GROWTH,
   enterprise: process.env.STRIPE_PRICE_ENTERPRISE,
 };
 export function stripeConfigured(): boolean { return STRIPE_SECRET.startsWith('sk_'); }
@@ -913,8 +1156,9 @@ featureRouter.post('/api/billing/checkout', authOf, async (req: Aug, res: Respon
   const plan = String((req.body as { plan?: unknown })?.plan ?? '');
   if (!PLANS.some(p => p.id === plan)) return res.status(400).json({ error: 'Unknown plan' });
   if (!stripeConfigured()) {
-    // Demo mode — plan flips without payment, clearly disclosed
-    billing.planId = plan as never;
+    // Demo mode — plan flips without payment, clearly disclosed. Only THIS
+    // user's entitlement changes; the platform default is left alone.
+    await setPlanForUser(req.userId!, plan);
     return res.json({ mode: 'demo', plan, message: 'Stripe is not configured — plan changed in demo mode.' });
   }
   // Live Stripe mode: create a Checkout Session over the REST API (no SDK dep)
@@ -928,6 +1172,11 @@ featureRouter.post('/api/billing/checkout', authOf, async (req: Aug, res: Respon
     mode: 'subscription', 'line_items[0][price]': price, 'line_items[0][quantity]': '1',
     success_url: `${origin}/app/billing?checkout=success`, cancel_url: `${origin}/app/billing?checkout=cancelled`,
     client_reference_id: req.userId!,
+    // The webhook grants the plan from metadata — without this every
+    // checkout would fall through to the 'professional' default.
+    'metadata[plan]': plan,
+    'subscription_data[metadata][plan]': plan,
+    'subscription_data[metadata][sweeppro_user_id]': req.userId!,
   });
   if (customer.stripeCustomerId) params.set('customer', customer.stripeCustomerId);
   else params.set('customer_email', req.userEmail ?? '');
@@ -947,6 +1196,12 @@ featureRouter.post('/api/billing/checkout', authOf, async (req: Aug, res: Respon
  * t=..,v1=.. signature covers the exact bytes of the request body, so the
  * handler must verify against the raw Buffer, not a re-parsed object.
  */
+// Replay protection state (module-level — must outlive individual requests).
+// Signature verification authenticates Stripe, but doesn't stop double-apply:
+// Stripe retries deliveries, and a replayed checkout.session.completed would
+// re-run the plan grant. Bounded set of recently-processed event ids.
+const processedStripeEvents = new Set<string>();
+
 export async function stripeWebhookHandler(req: Request, res: Response): Promise<void> {
   const secret = process.env.STRIPE_WEBHOOK_SECRET ?? '';
   const signature = req.headers['stripe-signature'] as string | undefined;
@@ -961,7 +1216,16 @@ export async function stripeWebhookHandler(req: Request, res: Response): Promise
   const a = Buffer.from(expected); const b = Buffer.from(parts.v1);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { res.status(400).json({ error: 'Invalid signature' }); return; }
 
-  const event = JSON.parse(raw.toString('utf8')) as { type: string; data: { object: Record<string, unknown> } };
+  const event = JSON.parse(raw.toString('utf8')) as { id?: string; type: string; data: { object: Record<string, unknown> } };
+  // Dedup on Stripe's event id (present on every delivery).
+  if (event.id) {
+    if (processedStripeEvents.has(event.id)) { res.json({ received: true, deduped: true }); return; }
+    processedStripeEvents.add(event.id);
+    // Bound memory: kidneys the oldest after 5k events by clearing (Stripe
+    // replays are rare and recent — a full clear is safe: worst case the
+    // repeated grant is idempotent at the upsert level).
+    if (processedStripeEvents.size > 5_000) processedStripeEvents.clear();
+  }
   if (event.type === 'checkout.session.completed') {
     const obj = event.data.object as { client_reference_id?: unknown; customer?: unknown; metadata?: Record<string, unknown> };
     const userId = String(obj.client_reference_id ?? '');
@@ -970,9 +1234,21 @@ export async function stripeWebhookHandler(req: Request, res: Response): Promise
       await prisma.billingCustomer.upsert({
         where: { userId }, create: { userId, stripeCustomerId: customer, demoMode: false }, update: { stripeCustomerId: customer, demoMode: false },
       });
-      const plan = String(obj.metadata?.plan ?? 'professional');
-      if (PLANS.some(p => p.id === plan)) billing.planId = plan as never;
-      notifyFn(userId, 'billing', 'Subscription active', `Your ${plan} plan is now active. Invoice available in Billing.`);
+      const plan = String(obj.metadata?.plan ?? '');
+      if (PLANS.some(p => p.id === plan)) {
+        await setPlanForUser(userId, plan);
+        notifyFn(userId, 'billing', 'Subscription active', `Your ${plan} plan is now active. Invoice available in Billing.`);
+      } else {
+        notifyFn(userId, 'billing', 'Subscription active', 'Your subscription is now active. Invoice available in Billing.');
+      }
+    }
+  } else if (event.type === 'customer.subscription.deleted' || event.type === 'customer.subscription.paused') {
+    // Subscription ended — drop the account back to the entry plan.
+    const sub = event.data.object as { metadata?: Record<string, unknown> };
+    const userId = String(sub.metadata?.sweeppro_user_id ?? '');
+    if (userId) {
+      await setPlanForUser(userId, 'core');
+      notifyFn(userId, 'billing', 'Subscription ended', 'Your subscription has ended — your account is now on the Core plan.');
     }
   }
   res.json({ received: true });
@@ -985,7 +1261,7 @@ featureRouter.get('/api/sandbox-keys', authOf, async (req: Aug, res: Response) =
   res.json(rows.map(({ keyHash: _h, ...r }) => ({ ...r, createdAt: r.createdAt.toISOString(), lastUsedAt: r.lastUsedAt?.toISOString() })));
 });
 
-featureRouter.post('/api/sandbox-keys', authOf, requireFeature('developer_api'), async (req: Aug, res: Response) => {
+featureRouter.post('/api/sandbox-keys', authOf, requireFeature('sandbox_keys'), async (req: Aug, res: Response) => {
   const name = String((req.body as { name?: unknown })?.name ?? 'Sandbox key').slice(0, 120);
   const count = await prisma.sandboxKey.count({ where: { userId: req.userId! } });
   if (count >= 5) return res.status(400).json({ error: 'Maximum of 5 sandbox keys per user' });
@@ -1027,6 +1303,47 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-10.3', date: '2026-10-10', title: 'Phase 6 — enterprise SSO (SAML/OIDC) and SCIM 2.0 provisioning',
+    changes: [
+      { type: 'added', text: 'Enterprise SSO: per-organization SAML 2.0 and OIDC connections (PUT /api/admin/sso/:organization). Public flows: GET /sso/:org starts the browser sign-in (SAML POST binding auto-form or OIDC redirect), POST /sso/acs/:organization consumes SAML assertions (RelayState CSRF, Condition validation, certificate-verified signatures when configured), GET /sso/callback/:organization completes the OIDC authorization-code exchange, SP metadata at /sso/metadata/:org. First sign-in JIT-provisions an active user (no password — SSO is the credential); domain restrictions, fixed/claim role mapping, and suspended-account rejection all enforced.' },
+      { type: 'added', text: 'SCIM 2.0 (RFC 7644) provisioning: per-organization bearer connections (PUT /api/admin/scim/:organization issues a scim_ token shown once). /scim/v2/Users supports list (filter, startIndex, count), create (409 on idempotent re-provision), read (by id or userName), full replace (PUT, userName immutable), RFC 7644 PATCH Operations (active/displayName), and DELETE deprovision (account suspended). Provisioned users carry production mirrors into MySQL when a database is configured.' },
+      { type: 'added', text: 'GET /api/admin/enterprise/status summarizes both: SSO connections by protocol with last-login timestamp, SCIM connections with provision/deprovision counters.' },
+    ],
+  },
+  {
+    version: '2026-10.2', date: '2026-10-10', title: 'Parity completion — repo auto-rollover, collateral ranking, key scope registry, FX provider layer, 13-week cash-flow report',
+    changes: [
+      { type: 'added', text: 'Repo auto-rollover: PATCH /api/repo/trades/:id/rollover flips the policy on an open trade; at settlement the daily job opens a follow-on trade with principal + interest re-priced at the live reference rate (chain tracked via rolloverCount / rolledIntoTradeId fields; falls back to returning funds if the venue is unavailable).' },
+      { type: 'added', text: 'Collateral-type ranking: /api/repo/portfolios responses now carry basketsRanked — each basket scored sovereign → sub-sovereign → agency/covered → general collateral → corporate, sorted best-first.' },
+      { type: 'added', text: 'Restricted-key sub-scopes: canonical 10-scope registry (GET /api/scopes) enforced at API-key creation and OAuth client registration — unknown scopes now 400 with the valid list.' },
+      { type: 'added', text: 'FX provider layer: when FX_RATES_PROVIDER_HOST_KEY is set, rate refresh routes through ExchangeRate.host (executive provider); otherwise the reference-mid engine stays the fallback. GET /api/fx/status reports provider, freshness and currency count; /api/fx/quote discloses which source priced it.' },
+      { type: 'added', text: 'GET /api/reports/cashflow-13w: vectorized 13-week cash-flow (ISO-week buckets, per-account beginning/inflow/outflow/ending), USD-only totals with non-USD accounts flagged, JSON or ?format=csv account×week matrix with a TOTAL row.' },
+      { type: 'fixed', text: 'Money arithmetic hardening in the new report path: Prisma Decimal values serialized as strings are coerced to numbers before any aggregation (string concatenation produced scientific-notation garbage on first exposure).' },
+    ],
+  },
+  {
+    version: '2026-10.1', date: '2026-10-10', title: 'Parity release — escrow state machine, approvals v2, camt ingestion, /v1 alias',
+    changes: [
+      { type: 'changed', text: '/v1/* is now a first-class alias of /api/* (Stripe-style dual-serve). Existing /api/* integrations keep working; responses now carry Deprecation + X-API-Deprecation headers pointing new integrations at /v1.' },
+      { type: 'added', text: 'Escrow holds ledger with condition states: POST/GET /api/escrow/holds, release (milestone-index or amount — partial releases become partially_released), dispute, refund, and hourly expiry that returns funds to the wallet. wallet.escrowBalance is now the sum of active holds (backward compatible).' },
+      { type: 'added', text: 'Approvals v2: delegated approvers (PUT /api/approvals/policy/delegates), GET /api/approvals/policy, POST /api/approvals/bulk-decision (1–100 ids, same separation-of-duties rules per item), and automatic expiry of pending requests after 14 days (status: cancelled).' },
+      { type: 'added', text: 'ISO 20022 bank-statement ingestion: POST /api/bank-statements accepts camt.053/052 XML, parses entries server-side (signed amounts, dates, counterparty, per-entry SHA-256 double-import guard), reconciles the closing balance against the aggregator (returns variance + variancePct), and can rebase the account balance with applyBalance=true.' },
+      { type: 'added', text: 'GET /api/sync-health — per-account sync SLA dashboard: last-sync age vs 24h target, breach flags, and camt statement coverage over the last 7 days.' },
+      { type: 'changed', text: 'Sweep engine hardening (nightly job): allocation trees place primary-venue shares first, overflow self-heals into the fallback portfolio then any open allocation, and only the amount actually placed is debited from the account (no more phantom debits when venues are capped).' },
+    ],
+  },
+  {
+    version: '2026-10', date: '2026-10-09', title: 'Maturity release — feature registry, quote-locked FX, separation of duties, forecast accuracy',
+    changes: [
+      { type: 'changed', text: 'Feature gating expanded to a 20-key registry (fx_quotes, alerts_engine, csv_exports, sweep_rules, escrow_holds, beneficiary_directory, cash_position, repo_market_data, audit_trail, role_management, webhooks, sandbox_keys, integrations, executive_reports, ai_concierge…). GET /api/features now returns every key for the caller plan; disabled features return 403 with code PLAN_FEATURE_DISABLED.' },
+      { type: 'changed', text: 'GET /api/fx/quote now returns an id (fxq_…) that locks the disclosed rate for 5 minutes. POST /api/wallets/:id/operations with type=convert REQUIRES to (3-letter currency) and quoteId; the source wallet is debited and the destination wallet credited at the locked clientRate — destination wallets are created on first conversion. Consuming a quote twice returns 400 code=consumed; an expired quote returns 410 code=expired.' },
+      { type: 'fixed', text: 'Dual-authorization approvals enforce separation of duties: the org owner or an active named team member may decide, the requester cannot approve their own request when a second human exists (403), amounts below the dual-auth threshold are rejected with guidance to execute directly, and true solo operators may self-approve only with a waiver written to the hash-chained audit ledger.' },
+      { type: 'added', text: 'GET /api/ai/forecast now accepts days=7|30|90 (13-week strategic horizon) and returns accuracy telemetry — walk-forward WMAPE, MAPE and 95%-band hit-rate computed from the caller’s own sweep history.' },
+      { type: 'added', text: 'Audit trail: hourly chain-verification job re-hashes the hash-chained ledger from genesis and surfaces any tamper break to admins.' },
+      { type: 'changed', text: 'Plan ladder rebuilt with per-tier featureFlags (Core / Professional / Enterprise) and updated feePct — pricing reads and enforces from the same flags.' },
+    ],
+  },
+  {
     version: '2026-09', date: '2026-09-06', title: 'Phase 2 platform release',
     changes: [
       { type: 'added', text: 'GET /api/cash-position — consolidated balances across banks, wallets, portfolios and repo with a 7-day forecast overlay.' },
@@ -1044,7 +1361,7 @@ export const API_CHANGELOG: { version: string; date: string; title: string; chan
   },
 ];
 
-featureRouter.get('/api/changelog', (_req: Request, res: Response) => {
+featureRouter.get('/api/changelog', authOf, (_req: Request, res: Response) => {
   res.json({ currentVersion: API_CHANGELOG[0]?.version ?? '1.0.0', entries: API_CHANGELOG });
 });
 

@@ -188,7 +188,6 @@ export function stagesFor(status: SweepTransaction['status'], ageMinutes: number
   const active = Math.min(STAGE_NAMES.length - 1, Math.floor(ageMinutes / 1.5));
   return STAGE_NAMES.map((n, i) => ({ name: n, state: i < active ? ('done' as const) : i === active ? ('active' as const) : ('pending' as const) }));
 }
-export { STAGE_NAMES };
 
 // ---- Portfolio analytics — all metrics computed from real math, no synthetic noise ----
 export function portfolioAnalytics(tx: SweepTransaction[], portfolios: Portfolio[], portfolioId: string): PortfolioAnalytics | null {
@@ -316,9 +315,15 @@ export const anomalies: AnomalyAlert[] = [
 
 // ---- Billing (fee-per-transaction) ----
 export const PLANS: Plan[] = [
-  { id: 'core', name: 'Core', feePct: 0.15, features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links via Plaid, Salt Edge & Mono', 'Real-time monitoring', 'Email support'] },
-  { id: 'professional', name: 'Professional', feePct: 0.10, features: ['Everything in Core', 'Multi-portfolio allocation (bonds & credit)', 'Predictive forecasting engine', 'Threshold optimizer & anomaly detection', 'Wallet operations (send, convert, escrow)', 'Priority support'] },
-  { id: 'enterprise', name: 'Enterprise', feePct: 0.06, features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'] },
+  { id: 'core', name: 'Core', feePct: 0.15,
+    features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links via Plaid, Salt Edge & Mono', 'Real-time monitoring', 'Email support'],
+    featureFlags: { predictive_forecasting: false, wallet_operations: true, escrow_holds: false, beneficiary_directory: true, fx_quotes: true, alerts_engine: true, cash_position: true, csv_exports: true, sweep_rules: true, repo_trading: false, repo_market_data: true, dual_auth_approvals: false, audit_trail: true, role_management: false, developer_api: false, webhooks: false, sandbox_keys: false, integrations: true, executive_reports: false, ai_concierge: true } },
+  { id: 'professional', name: 'Professional', feePct: 0.10,
+    features: ['Everything in Core', 'Multi-portfolio allocation (bonds & credit)', 'Predictive forecasting engine', 'Threshold optimizer & anomaly detection', 'Wallet operations (send, convert, escrow)', 'Priority support'],
+    featureFlags: { predictive_forecasting: true, wallet_operations: true, escrow_holds: true, beneficiary_directory: true, fx_quotes: true, alerts_engine: true, cash_position: true, csv_exports: true, sweep_rules: true, repo_trading: true, repo_market_data: true, dual_auth_approvals: true, audit_trail: true, role_management: false, developer_api: true, webhooks: true, sandbox_keys: true, integrations: true, executive_reports: true, ai_concierge: true } },
+  { id: 'enterprise', name: 'Enterprise', feePct: 0.06,
+    features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'],
+    featureFlags: { predictive_forecasting: true, wallet_operations: true, escrow_holds: true, beneficiary_directory: true, fx_quotes: true, alerts_engine: true, cash_position: true, csv_exports: true, sweep_rules: true, repo_trading: true, repo_market_data: true, dual_auth_approvals: true, audit_trail: true, role_management: true, developer_api: true, webhooks: true, sandbox_keys: true, integrations: true, executive_reports: true, ai_concierge: true } },
 ];
 
 export let billing: { planId: Plan['id']; cards: BillingInfo['cards'] } = {
@@ -565,6 +570,60 @@ export const apiKeys: ApiKeyInfo[] = [
 export const webhooks: WebhookInfo[] = [
   { id: 'wh1', url: 'https://myapp.com/sweeppro-webhook', events: ['sweep.completed', 'sweep.failed', 'interest.received'], active: true },
 ];
+
+// ---- Reconciliation exception queue (tamper-evident, resolvable) ----
+
+import { ReconciliationException } from '@sweeppro/shared';
+
+export function seedReconciliationExceptions(): ReconciliationException[] {
+  const mk = (
+    prevHash: string,
+    id: string,
+    userId: string,
+    kind: string,
+    source: string,
+    entity: string,
+    entityId: string,
+    expected: number,
+    actual: number,
+    currency: string,
+    detail: string,
+    history: { status: ReconciliationException['status']; agoHours: number; actorId: string; note?: string }[],
+  ): ReconciliationException => {
+    const variance = Math.round((actual - expected) * 100) / 100;
+    const createdAt = iso(daysAgo(history[0].agoHours));
+    const last = history[history.length - 1];
+    const hash = sha(`${prevHash}|${id}|${last.status}|${createdAt}`);
+    return {
+      id, userId, kind, source, entity, entityId, expected, actual, variance,
+      currency, detail, status: last.status,
+      statusHistory: history.map(h => ({
+        status: h.status, at: iso(daysAgo(h.agoHours)), actorId: h.actorId, ...(h.note ? { note: h.note } : {}),
+      })),
+      createdAt, updatedAt: iso(daysAgo(last.agoHours)), hash, prevHash,
+    };
+  };
+
+  const e1 = mk(
+    '0'.repeat(32), 'rcx1', 'u1', 'balance_variance', 'bank_statement', 'bank_account', 'ba1',
+    2_450_000, 2_447_312.4, 'USD',
+    'camt.053 closing balance differs from the aggregator balance by −2,687.60 USD',
+    [{ status: 'open', agoHours: 3.2, actorId: 'system', note: 'Variance detected at statement import' }],
+  );
+  const e2 = mk(
+    e1.hash, 'rcx2', 'u1', 'wallet_escrow', 'wallet_ledger', 'wallet', 'w2',
+    180_000, 179_250, 'USD',
+    'Escrow release credited −750.00 USD to the wallet ledger',
+    [
+      { status: 'open', agoHours: 6, actorId: 'system', note: 'Variance detected at escrow release' },
+      { status: 'in_review', agoHours: 4.5, actorId: 'u1', note: 'Comparing escrow contract terms' },
+      { status: 'resolved', agoHours: 2, actorId: 'system', note: 'Auto-resolved — release fee posting arrived late' },
+    ],
+  );
+  return [e1, e2];
+}
+
+export const reconciliationExceptions: ReconciliationException[] = seedReconciliationExceptions();
 
 export function seedUserAudit(): AuditEvent[] {
   const events: { actorId: string; action: string; entity: string; entityId: string; category: AuditEvent['category']; ip: string; status: AuditEvent['status']; detail?: string }[] = [

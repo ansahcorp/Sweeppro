@@ -136,8 +136,3 @@ export async function kvPatch<T extends object>(key: string, patch: Partial<T>):
   await kvSet(key, next);
   return next;
 }
-
-/** Invalidate a cached value (e.g. after external mutation). */
-export function kvInvalidate(key: string): void {
-  cache.delete(key);
-}

@@ -45,10 +45,14 @@ model User {
   generatedReports GeneratedReport[]
   alertRules       AlertRule[]
   beneficiaries    Beneficiary[]
+  goals            Goal[]
+  pushSubscriptions PushSubscription[]
   authTokens       AuthToken[]
   emailState       UserEmailState?
   billingCustomer  BillingCustomer?
   sandboxKeys      SandboxKey[]
+  escrowHolds      EscrowHold[]
+  bankStatements   BankStatement[]
 
   @@index([email])
 }
@@ -169,6 +173,8 @@ model SweepRule {
   threshold        Decimal  @db.Decimal(18, 2)
   schedule         String   @default("daily") @db.VarChar(20)
   timeOfDay        String   @default("18:00") @db.VarChar(5)
+  cutoffTime       String   @default("14:00") @db.VarChar(5)   // sweep cutoff — same-day after this -> next business day
+  fallbackPortfolioId String? @db.VarChar(40)                  // self-healing reroute when primary portfolio is full
   active           Boolean  @default(true)
   autoCompound     Boolean  @default(false)
   minBalance       Decimal? @db.Decimal(18, 2)
@@ -177,6 +183,8 @@ model SweepRule {
   riskTolerance    String?  @db.VarChar(20)
   allocations      Json?
   triggerType      String   @default("threshold") @db.VarChar(20)
+  targetBalance    Decimal? @db.Decimal(18, 2)  // target-band mode: automatic floor (pull-back to)
+  maxBalance       Decimal? @db.Decimal(18, 2)  // target-band mode: automatic ceiling (sweep-out above)
   weekdaysOnly     Boolean  @default(true)
   lastRunAt        DateTime?
   nextRunAt        DateTime?
@@ -223,6 +231,7 @@ enum SweepStatus {
   returned
   earned
   failed
+  cancelled
 }
 
 // ── Wallets ───────────────────────────────────────────────────────────────────
@@ -264,6 +273,7 @@ model AuditEntry {
   action     String   @db.VarChar(80)
   entityType String   @db.VarChar(40)
   entityId   String   @db.VarChar(40)
+  detail     String?  @db.VarChar(255)
   ipAddress  String?  @db.VarChar(45)
   hash       String?  @db.Char(64)
   prevHash   String?  @db.Char(64)
@@ -335,6 +345,7 @@ model Notification {
   type      String   @db.VarChar(40)
   title     String   @db.VarChar(200)
   detail    String   @db.VarChar(500)
+  link      String   @db.VarChar(200) @default("")   // in-app deep link (SPA route), '' = none
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -569,6 +580,45 @@ model ApprovalRequest {
 }
 
 /// Beneficiary address book for wallet sends.
+/// Savings/investment goal (P1 roadmap) — a target amount by a target date
+/// with an optional funding account, and a monthly-contribution plan the
+/// progress bar is computed from. Progress is always derived from live wallet
+/// balances (never denormalized), so the widget can't drift from reality.
+model Goal {
+  id            String   @id @default(cuid())
+  userId        String
+  name          String   @db.VarChar(120)
+  currency      String   @db.VarChar(3)
+  targetAmount  Decimal  @db.Decimal(18, 2)
+  targetDate    DateTime?
+  accountId     String?                    // funding wallet/account id (optional)
+  monthlyPlanned Decimal  @db.Decimal(18, 2) @default(0)
+  note          String?  @db.VarChar(500)
+  archived      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, archived])
+}
+
+/// Browser/web-push subscription (P1 roadmap) — one row per endpoint per user;
+/// unique on the endpoint so re-subscribing updates instead of duplicating.
+model PushSubscription {
+  id          String   @id @default(cuid())
+  userId      String
+  endpoint    String   @db.VarChar(500) @unique
+  p256dh      String   @db.VarChar(200)
+  auth        String   @db.VarChar(200)
+  userAgent   String?  @db.VarChar(200)
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
 model Beneficiary {
   id          String   @id @default(cuid())
   userId      String
@@ -617,6 +667,9 @@ model BillingCustomer {
   stripeCustomerId String? @db.VarChar(120)
   paymentMethodBrand String? @db.VarChar(20)
   paymentMethodLast4 String? @db.VarChar(4)
+  /// The plan this user is entitled to. Platform `billing.planId` is only
+  /// the default for users who have never chosen one.
+  planId           String  @default("professional") @db.VarChar(20)
   demoMode         Boolean @default(true)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -635,4 +688,50 @@ model SandboxKey {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// Escrow holds — per-hold ledger with condition states (mirrors onto
+/// wallet.escrowBalance as the sum of active holds for compatibility).
+model EscrowHold {
+  id          String   @id @default(cuid())
+  walletId    String   @db.VarChar(64)
+  userId      String
+  currency    String   @db.VarChar(3)
+  amount      Decimal  @db.Decimal(18, 2)      // remaining amount (sum of milestones not yet released)
+  state       String   @default("held") @db.VarChar(20)  // held | partially_released | released | disputed | expired
+  conditions  Json?                             // release conditions / terms disclosure
+  milestones  Json?                             // [{ label, amount, releasedAt? }]
+  counterparty String? @db.VarChar(120)
+  reversaledNote String? @db.VarChar(300)
+  releasedTotal Decimal @default(0) @db.Decimal(18, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  releasedAt  DateTime?
+  expiresAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([walletId])
+  @@index([userId])
+}
+
+/// Bank statements — camt.053 (statement) / camt.052 (intrady) ISO 20022 XML uploads.
+model BankStatement {
+  id          String   @id @default(cuid())
+  bankAccountId String @db.VarChar(40)
+  userId      String
+  statementType String @default("camt.053") @db.VarChar(10)
+  periodStart DateTime?
+  periodEnd   DateTime?
+  entryCount  Int      @default(0)
+  openingBalance Decimal @db.Decimal(18, 2)
+  closingBalance Decimal @db.Decimal(18, 2)
+  iban        String?  @db.VarChar(40)
+  rawXml      String   @db.Text
+  entries     Json?                             // normalized statement entries
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, bankAccountId])
 }

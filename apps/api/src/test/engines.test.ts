@@ -35,6 +35,41 @@ describe('forecast engine', () => {
     expect(today.value).toBe(150);
   });
 
+  it('drops non-finite observations instead of poisoning every field with NaN', () => {
+    // One corrupt row (Decimal as object / bad record) must not turn the whole
+    // forecast into '$NaN' on the Insights chart.
+    const poisoned = [
+      ...series(40, 100, 1),
+      { date: '2099-01-01', value: Number.NaN },
+      { date: '2099-01-02', value: Number.POSITIVE_INFINITY },
+    ];
+    const out = forecast(poisoned, 7);
+    expect(out.points.length).toBe(7);
+    for (const p of out.points) {
+      expect(Number.isFinite(p.projectedBalance)).toBe(true);
+      expect(Number.isFinite(p.lower)).toBe(true);
+      expect(Number.isFinite(p.upper)).toBe(true);
+      expect(Number.isFinite(p.inflow)).toBe(true);
+      expect(Number.isFinite(p.outflow)).toBe(true);
+      expect(p.lower).toBeLessThanOrEqual(p.projectedBalance);
+      expect(p.upper).toBeGreaterThanOrEqual(p.projectedBalance);
+    }
+    expect(Number.isFinite(out.mae)).toBe(true);
+    expect(Number.isFinite(out.residualStd)).toBe(true);
+    expect(Number.isFinite(out.trendPerDay)).toBe(true);
+  });
+
+  it('degrades to an honest flat $0 forecast when NO observation is usable', () => {
+    const out = forecast(series(30)!.map(p => ({ ...p, value: Number.NaN })), 5);
+    expect(out.points.length).toBe(5);
+    for (const p of out.points) {
+      expect(p.projectedBalance).toBe(0);
+      expect(p.lower).toBe(0);
+      expect(p.upper).toBe(0);
+    }
+    expect(out.method).toContain('no usable daily observations');
+  });
+
   it('forecast tracks an upward trend with confidence bands', () => {
     const out = forecast(series(60, 100, 5), 7);
     expect(out.points.length).toBe(7);

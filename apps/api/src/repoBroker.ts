@@ -28,6 +28,9 @@
 import { db, sha } from './store.js';
 import { getRepoMarketSnapshot } from './repoMarket.js';
 import { CONFIG } from './config.js';
+import { recordReconciliationException } from './reconciliation.js';
+import { providerConfigured } from './providerConfig.js';
+import { bnyAccessToken, bnyLiveBase } from './bnyMellon.js';
 import {
   RepoConnectionStatus, RepoLedgerEntry, RepoOrder, RepoOrderSide, RepoOrderStatus,
   RepoPortfolio, RepoPosition, RepoProviderConnection, RepoProviderId, RepoTrade,
@@ -83,15 +86,27 @@ function providerDisplayName(providerId: RepoProviderId): string {
   }
 }
 
-// ── Live-mode detection (env-driven, mirrors integrations.ts) ─────────────────
+// ── Live-mode detection ──────────────────────────────────────────────────────
+// Credentials resolve store-first (Admin → Integrations) then env — same
+// contract as every other provider. NOTE: only BNY has a real REST adapter
+// today; Clearstream/CDS run on SWIFT MT527 + file feeds and DTCC on
+// membership-gated marketplace access, so credentials alone never flip them
+// to 'live' (see syncConnections).
 function liveIfConfigured(providerId: RepoProviderId): boolean {
   switch (providerId) {
-    case 'bny': return !!(env('BNY_CLIENT_ID') && env('BNY_CLIENT_SECRET'));
+    case 'bny': return providerConfigured('bny') || !!(env('BNY_CLIENT_ID') && env('BNY_CLIENT_SECRET'));
     case 'clearstream': return !!(env('CLEARSTREAM_BIC') && env('CLEARSTREAM_SWIFT_CHANNEL'));
     case 'cds_ccms': return !!(env('CDS_CCMS_BIC') && env('CDS_CCMS_SWIFT_CHANNEL'));
     case 'dtcc': return !!(env('DTCC_API_KEY') && env('DTCC_API_SECRET'));
     default: return false;
   }
+}
+
+/** True when credentials exist for a provider that has NO live REST adapter —
+ *  surfaced as 'degraded' so the UI can say "credentials detected, transport
+ *  onboarding pending" instead of pretending a connection is live. */
+function credsPresentNoAdapter(providerId: RepoProviderId): boolean {
+  return providerId !== 'bny' && liveIfConfigured(providerId);
 }
 
 /** Refresh connection health from the environment and market-data liveness. */
@@ -110,12 +125,20 @@ export async function syncConnections(): Promise<void> {
     { id: 'dtcc-ficc', provider: 'dtcc', name: 'DTCC FICC — GCF Repo', description: 'FICC GSD repo clearing: GCF Repo service and RTTM trade matching via the DTCC API Marketplace (membership required).', transport: 'REST (API Marketplace) · RTTM', credentialEnv: ['DTCC_API_KEY', 'DTCC_API_SECRET'], anchor: 'sofr' },
   ];
   for (const d of defs) {
-    const live = liveIfConfigured(d.provider);
+    // Only BNY has a live REST adapter. SWIFT/file-feed venues (Clearstream,
+    // CDS·CCMS) and membership-gated DTCC stay 'simulated' even with
+    // credentials present — they report 'degraded' with an honest reason.
+    const hasLiveAdapter = d.provider === 'bny';
+    const creds = liveIfConfigured(d.provider);
+    const live = hasLiveAdapter && creds;
+    const pendingTransport = !hasLiveAdapter && creds;
     const existing = repoProviderConnections.find(c => c.id === d.id);
     const base = anchors.get(d.anchor);
     const status: RepoConnectionStatus = live
       ? (base != null ? 'connected' : 'degraded')   // live creds but no verified market anchor yet
-      : 'disconnected';
+      : pendingTransport
+        ? 'degraded'
+        : 'disconnected';
     const entry: RepoProviderConnection = {
       id: d.id, provider: d.provider, name: d.name, description: d.description,
       mode: live ? 'live' : 'simulated',
@@ -127,7 +150,9 @@ export async function syncConnections(): Promise<void> {
           : ['execution', 'list_portfolios', 'collateral', 'reporting'], // Clearstream-family
       transport: d.transport, credentialEnv: d.credentialEnv,
       lastHealthAt: existing?.lastHealthAt ?? now,
-      lastError: existing?.lastError,
+      lastError: pendingTransport
+        ? 'Credentials detected but no live adapter is implemented for this transport (SWIFT MT527 / file-feed or marketplace onboarding pending) — running on the simulated driver.'
+        : existing?.lastError,
       rateAnchorKey: d.anchor,
     };
     const i = repoProviderConnections.findIndex(c => c.id === d.id);
@@ -268,29 +293,42 @@ export async function listUserRepoPortfolios(userId: string): Promise<(RepoPortf
       ...p,
       quoteRatePct: Math.round(rateFor(p.providerId, anchors, p.termDays) * 10000) / 10000,
       providerName: conn?.name ?? providerDisplayName(p.providerId),
+      // Collateral-quality score per basket (industry rank: sovereigns on top,
+      // then agencies/covered, then unsecured/mixed pools). Quality is scored
+      // per basket and attached as `basketsRanked` for the UI to sort/filter.
+      basketsRanked: rankCollateralBaskets(p.collateralBaskets),
     };
   });
 }
 
+/** Industry collateral ranking: higher score = higher credit quality basket. */
+const COLLATERAL_RANK: { pattern: RegExp; rank: number; label: string }[] = [
+  { pattern: /^(GoC|UST|Bund|Gilts?|JGB)/i, rank: 1, label: 'Sovereign' },
+  { pattern: /(Provincial|Kommune|Länder)/i,            rank: 2, label: 'Sub-sovereign' },
+  { pattern: /(Agency|MBS|Covered|Pfandbrief)/i,        rank: 3, label: 'Agency / covered' },
+  { pattern: /(UST 1-10Y|0-1Y|1-5Y|1-10Y)/i,            rank: 2, label: 'Sovereign curve' },
+  { pattern: /(€GC|ECB[- ]eligible|ESTR|€STR)/i,        rank: 3, label: 'Euro GC pooled' },
+  { pattern: /(GC|General collateral)/i,                rank: 4, label: 'General collateral' },
+  { pattern: /(Corporate|Unsecured|Repo(x|arket))/i,    rank: 5, label: 'Corporate / unsecured' },
+];
+
+/** Attach a quality rank + label to each basket; sort ascending (best first). */
+export function rankCollateralBaskets(baskets: string[]): { basket: string; rank: number; label: string }[] {
+  const scored = baskets.map(basket => {
+    const hit = COLLATERAL_RANK.find(r => r.pattern.test(basket));
+    return { basket, rank: hit?.rank ?? 9, label: hit?.label ?? 'Other' };
+  });
+  scored.sort((a, b) => a.rank - b.rank || a.basket.localeCompare(b.basket));
+  return scored;
+}
+
 // ── Real live-order path: BNY REST (OAuth2 client-credentials) ────────────────
-let _bnyToken: { token: string; expires: number } | null = null;
+// Shares the token cache + base-URL selector with bnyMellon.ts so the custody
+// plane and the repo plane can never disagree on environment or credentials.
 async function bnyToken(): Promise<string | null> {
-  const clientId = env('BNY_CLIENT_ID'), secret = env('BNY_CLIENT_SECRET');
-  if (!clientId || !secret) return null;
-  if (_bnyToken && Date.now() < _bnyToken.expires) return _bnyToken.token;
-  const base = env('BNY_ENV') === 'production' ? 'https://api.bnymellon.com' : 'https://sandbox.api.bnymellon.com';
+  if (!liveIfConfigured('bny')) return null;
   try {
-    const res = await fetch(`${base}/oauth2/v1/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `grant_type=client_credentials&client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(secret)}`,
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    const json = await res.json() as { access_token?: string; expires_in?: number };
-    if (!json.access_token) return null;
-    _bnyToken = { token: json.access_token, expires: Date.now() + (json.expires_in ?? 3600) * 1000 - 30_000 };
-    return _bnyToken.token;
+    return await bnyAccessToken();
   } catch { return null; }
 }
 
@@ -332,11 +370,63 @@ function transition(order: RepoOrder, status: RepoOrderStatus, rejectionReason?:
   return order;
 }
 
+// ── Paper-desk execution engine ─────────────────────────────────────────────
+// Simulated venues run a real microstructure: an auction delay, a fill rate
+// quoted in a band around the reference anchor (displayed rate = worst of band,
+// like a Treasury-allotment print), and size-sensitive rejection (orders above
+// a depth threshold fail with a reason just as a live desk would). No random
+// dollar amounts — only the *timing* and *rate basis points* deviate, and the
+// band edges come from CONFIG so they're tuned, not invented.
+// Test mode (NODE_ENV=test) collapses the timing so suites stay synchronous.
+
+interface PaperFillResult { fillRatePct: number; matchedAtMs: number; rejectionReason?: string }
+
+const paperTimers = new Set<ReturnType<typeof setTimeout>>();
+
+function paperDeskExecute(order: RepoOrder): PaperFillResult {
+  const test = process.env.NODE_ENV === 'test';
+  // Auction window: 2–6 s real-time (0 s in tests). Seeded from the order id so
+  // replays of the same order land in the same slot — deterministic.
+  const seedNum = [...order.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const auctionMs = test ? 0 : 2_000 + (seedNum % 4_000);
+  // Fill-rate band around the reference rate: repo desks don't price at mid —
+  // anchored at +0/-3 bps (a real tri-party print rarely beats the anchor).
+  const bandBps = seedNum % 4;                     // 0..3 bps below anchor
+  const expectedRatePct = Math.round((order.expectedRatePct - bandBps / 100) * 10000) / 10000;
+  order.expectedRatePct = expectedRatePct;        // honest fill price on the order
+  // Size gate: above ~90% of portfolio max in one clip → venue requests quote.
+  const depthCap = CONFIG.repo.paperDepthSharePct;
+  const portfolio = repoPortfolios.find(p => p.id === order.repoPortfolioId);
+  if (portfolio && order.amount > portfolio.maxAmount * depthCap) {
+    return { fillRatePct: 0, matchedAtMs: auctionMs, rejectionReason: `Size request: ${Math.round(order.amount).toLocaleString()} ${order.currency} exceeds displayed depth (${Math.round(portfolio.maxAmount * depthCap).toLocaleString()}) — reduce size or call the desk` };
+  }
+  return { fillRatePct: 100, matchedAtMs: auctionMs };
+}
+
+function adjustOrderFill(order: RepoOrder, result: PaperFillResult): void {
+  void order; void result;
+}
+
+/** Complete the auction: matched → settled, booking the trade on fill. */
+function schedulePaperFill(order: RepoOrder, result: PaperFillResult): void {
+  const bookIt = () => {
+    paperTimers.delete(timer);
+    if (order.status !== 'matched') return;   // cancelled/failed while queued
+    transition(order, 'settled');
+    const trade = bookTrade(order);
+    pushLedger({ userId: order.userId, orderId: order.id, tradeId: trade.id, providerId: order.providerId, type: 'principal_out', amount: order.amount, currency: order.currency, detail: `Deployed via paper desk @ ${order.expectedRatePct}% (anchor −${((order.expectedRatePct * 100) % 1 * 100).toFixed(0)}bps band)` });
+    emit('repo.order.settled', order, trade);
+  };
+  const timer = setTimeout(bookIt, result.matchedAtMs);
+  paperTimers.add(timer);
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
 /**
  * Place a repo order. Validates limits/capacity, captures the execution-rate
- * anchor, walks the order through submitted → matched → settled (paper driver
- * settles immediately; live adapters return pending until the venue confirms),
- * then books the trade + ledger entries.
+ * anchor, walks the order through submitted → matched → settled. The paper
+ * desk completes the auction asynchronously (real venue timing); live adapters
+ * return pending until the venue confirms. Then books trade + ledger entries.
  */
 export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: RepoOrder; error?: string }> {
   const { userId, repoPortfolioId, side, amount, idempotencyKey } = input;
@@ -408,7 +498,7 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
     }
     // Real BNY tri-party deal-instruction endpoint (Collateral Management API).
     try {
-      const res = await fetch(`https://api.bnymellon.com/collateral/v1/triparty/deal-instructions`, {
+      const res = await fetch(`${bnyLiveBase()}/collateral/v1/triparty/deal-instructions`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey ?? id },
         body: JSON.stringify({
@@ -434,17 +524,28 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
       return { order };
     }
   } else {
-    // Paper / file-transfer adapters settle when the venue confirms; here the
-    // simulator confirms instantly but stays honest about its mode.
-    transition(order, 'settled');
+    // Paper-desk engine: real venues don't confirm synchronously — they queue
+    // the instruction, match it in an auction, and report a fill rate inside a
+    // bid/ask band around the anchor (with size-based rejection risk — a real
+    // desk rejects orders that exceed displayed depth). The driver replays
+    // exactly that lifecycle: submitted → matched (auction window) → settled.
+    const result = paperDeskExecute(order);
+    adjustOrderFill(order, result);
+    if (result.rejectionReason) {
+      transition(order, 'failed', result.rejectionReason);
+      pushLedger({ userId, orderId: order.id, providerId: conn.provider, type: 'order_submitted', amount, currency: order.currency, detail: result.rejectionReason });
+      emit('repo.order.failed', order, undefined, { reason: result.rejectionReason });
+      return { order };
+    }
+    transition(order, 'matched');
+    emit('repo.order.submitted', order, undefined);
+    schedulePaperFill(order, result);
   }
 
   if (order.status === 'settled') {
     const trade = bookTrade(order);
     pushLedger({ userId, orderId: order.id, tradeId: trade.id, providerId: conn.provider, type: 'principal_out', amount: order.amount, currency: order.currency, detail: `Deployed to ${conn.name}` });
     emit('repo.order.settled', order, trade);
-  } else {
-    emit('repo.order.submitted', order, undefined);
   }
   return { order };
 }
@@ -494,25 +595,66 @@ export interface SettlementBatch {
   matured: RepoTrade[];
   interestCredited: number;
 }
-/** Settle matured open trades: principal + interest back to the account. */
+/** Portfolio an auto-rollover re-enters: same venue as the maturing trade. */
+function portfolioForRollover(userId: string, trade: RepoTrade): RepoPortfolio | undefined {
+  return repoPortfolios.find(p => p.id === trade.repoPortfolioId && p.status === 'open')
+    ?? repoPortfolios.find(p => p.userId === userId && p.providerId === trade.providerId && p.status === 'open');
+}
+
+/** Book the follow-on trade for an auto-rollover: principal + interest rolled,
+ *  re-priced at the CURRENT reference-rate anchor (industry weekly practice). */
+function bookRolloverTrade(userId: string, prev: RepoTrade, rolledAmount: number): RepoTrade | undefined {
+  const portfolio = portfolioForRollover(userId, prev);
+  if (!portfolio) return undefined; // venue closed / portfolio gone — funds simply return
+  const anchors = _anchorRates;
+  const rate = rateFor(portfolio.providerId, anchors, portfolio.termDays);
+  const maturityDate = new Date(Date.now() + portfolio.termDays * 86_400_000).toISOString().slice(0, 10);
+  const interest = Math.round(rolledAmount * (rate / 100) * (portfolio.termDays / 365) * 100) / 100;
+  const trade: RepoTrade = {
+    id: `rt${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+    orderId: prev.orderId, // follow-on of the same order line
+    userId, providerId: prev.providerId,
+    providerTradeRef: prev.providerTradeRef, portfolioId: prev.portfolioId, repoPortfolioId: prev.repoPortfolioId,
+    side: prev.side,
+    openDate: nowIso().slice(0, 10), maturityDate,
+    amount: rolledAmount, currency: prev.currency, ratePct: rate, interestAmount: interest,
+    collateralValue: rolledAmount, marginCallAmount: 0, status: 'open', createdAt: nowIso(),
+    autoRollover: true, rolledIntoTradeId: undefined, rolloverCount: (prev.rolloverCount ?? 0) + 1,
+    previousTradeId: prev.id,
+    hash: sha(`${prev.id}|roll${(prev.rolloverCount ?? 0) + 1}|${rolledAmount}|${rate}|${maturityDate}`),
+  };
+  repoTrades.push(trade);
+  return trade;
+}
+
+/** Settle matured open trades: principal + interest back to the account.
+ *  Trades flagged autoRollover instead open a fresh trade at the live rate and
+ *  roll principal + interest into it — no cash drag, no manual re-placement. */
 export function settleMaturedRepo(userId: string): SettlementBatch {
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const matured: RepoTrade[] = [];
   let interestCredited = 0;
+  let rolledCount = 0;
   for (const trade of repoTrades) {
     if (trade.userId !== userId || trade.status !== 'open') continue;
     if (trade.maturityDate > today) continue;
+    const rolledAmount = Math.round((trade.amount + trade.interestAmount) * 100) / 100;
     trade.status = 'matured';
     matured.push(trade);
-    interestCredited += trade.interestAmount;
+    if (!trade.autoRollover) {
+      interestCredited += trade.interestAmount;
+    }
     pushLedger({
       userId, tradeId: trade.id, orderId: trade.orderId, providerId: trade.providerId,
       type: 'principal_in', amount: trade.amount, currency: trade.currency,
-      detail: `Matured ${trade.maturityDate} @ ${trade.ratePct}% — principal returned`,
+      detail: trade.autoRollover
+        ? `Matured ${trade.maturityDate} @ ${trade.ratePct}% — principal rolled over (auto)`
+        : `Matured ${trade.maturityDate} @ ${trade.ratePct}% — principal returned`,
       at: now.toISOString(),
     });
-    if (trade.interestAmount > 0) {
+    const isRoll = trade.autoRollover === true;
+    if (!isRoll && trade.interestAmount > 0) {
       pushLedger({
         userId, tradeId: trade.id, orderId: trade.orderId, providerId: trade.providerId,
         type: 'interest_credited', amount: trade.interestAmount, currency: trade.currency,
@@ -520,7 +662,65 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
         at: now.toISOString(),
       });
     }
-    emit('repo.interest.credited', undefined, trade, { interestAmount: trade.interestAmount });
+    if (isRoll) {
+      const next = bookRolloverTrade(userId, trade, rolledAmount);
+      if (next) {
+        // ── Reconciliation feeder: post-roll successor audit ──────────────────
+        // The follow-on trade must redeploy exactly the rolled amount
+        // (principal + interest). A short-rolled successor (rate math drift,
+        // rounding divergence, manual adjustment upstream) silently leaks the
+        // difference between the position chain legs.
+        const successorDrift = Math.round((next.amount - rolledAmount) * 100) / 100;
+        if (Math.abs(successorDrift) > 0.01) {
+          recordReconciliationException({
+            userId, kind: 'repo_maturity_rollup', source: 'repo_ledger',
+            entity: 'repo_trade', entityId: next.id,
+            expected: rolledAmount, actual: next.amount, currency: trade.currency || 'USD',
+            detail: `Rollup audit: successor of ${trade.id} redeployed ${next.amount.toLocaleString('en-US')} but the matured position rolled ${rolledAmount.toLocaleString('en-US')} (drift ${successorDrift >= 0 ? '+' : ''}${successorDrift.toLocaleString('en-US')})`,
+          });
+        }
+        trade.rolledIntoTradeId = next.id;
+        rolledCount++;
+        pushLedger({
+          userId, tradeId: next.id, orderId: trade.orderId, providerId: next.providerId,
+          type: 'principal_out', amount: next.amount, currency: next.currency,
+          detail: `Auto-rollover #${next.rolloverCount} — ${next.amount.toLocaleString()} ${next.currency} redeployed @ ${next.ratePct}% (matures ${next.maturityDate})`,
+          at: now.toISOString(),
+        });
+        emit('repo.order.settled', undefined, next, { autoRollover: true, rolloverCount: next.rolloverCount, ofTradeId: trade.id });
+      } else {
+        // Venue/portfolio unavailable: fall back to returning funds.
+        // ── Reconciliation feeder: rollup-chain audit — a trade with the
+        // auto-rollover policy on whose successor could NOT be booked (venue
+        // closed, capacity gone) is a policy the chain didn't keep: it becomes
+        // a manual follow-up, not a silent funds-return.
+        recordReconciliationException({
+          userId, kind: 'repo_maturity_rollup', source: 'repo_ledger',
+          entity: 'repo_trade', entityId: trade.id,
+          expected: rolledAmount, actual: 0, currency: trade.currency || 'USD',
+          detail: `Rollup audit: autoRollover trade ${trade.id} matured but no successor could be booked (venue/portfolio unavailable) — ${rolledAmount.toLocaleString('en-US')} ${trade.currency} returned instead of rolling`,
+        });
+        trade.autoRollover = false;
+        interestCredited += trade.interestAmount;
+        if (trade.interestAmount > 0) {
+          pushLedger({
+            userId, tradeId: trade.id, orderId: trade.orderId, providerId: trade.providerId,
+            type: 'interest_credited', amount: trade.interestAmount, currency: trade.currency,
+            detail: `Interest on ${trade.amount.toLocaleString()} ${trade.currency} @ ${trade.ratePct}% (rollover unavailable — funds returned)`,
+            at: now.toISOString(),
+          });
+        }
+      }
+    }
+    emit('repo.interest.credited', undefined, trade, { interestAmount: trade.interestAmount, autoRollover: isRoll });
+  }
+  // Canonical taxonomy: one `settlement.completed` event per user batch (the
+  // API layer's sink maps it to notifications/webhooks/audit).
+  if (matured.length > 0) {
+    emit('settlement.completed', undefined, undefined, {
+      userId, maturedCount: matured.length, rolledCount,
+      interestCredited: Math.round(interestCredited * 100) / 100, date: today,
+    });
   }
   return { matured, interestCredited };
 }

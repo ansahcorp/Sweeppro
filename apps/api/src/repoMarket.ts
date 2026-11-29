@@ -26,7 +26,7 @@
 import type { RepoMarketSnapshot, RepoOperation, RepoRateSeries } from '@sweeppro/shared';
 import { CONFIG } from './config.js';
 
-export type { RepoMarketSnapshot, RepoOperation, RepoRateSeries };
+export type { RepoMarketSnapshot };
 
 // ── Tunables ──────────────────────────────────────────────────────────────────
 

@@ -9,20 +9,34 @@ import crypto from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { logger } from './logger.js';
+import { getCredential } from './providerConfig.js';
 import type { DiditDecisionSummary, DiditSessionDto, DiditStatus } from '@sweeppro/shared';
+import {
+  DIDIT_COMPLETED_STATUSES, DIDIT_OUTCOME_FOR, DIDIT_VERIFIED_STATUSES, diditLifecycle,
+  type DiditEvent, type DiditOutcome,
+} from '@sweeppro/shared';
 
 const VERIFY_BASE = 'https://verification.didit.me';
 
 const UNFINISHED: DiditStatus[] = ['Not Started', 'In Progress', 'Awaiting User', 'Resubmitted'];
 const ACTIVE_OR_UNFINISHED: DiditStatus[] = [...UNFINISHED, 'In Review'];
 
+// Credential resolution: the admin Integrations store takes precedence;
+// DIDIT_* env vars remain the fallback (existing deployments keep working).
+// getCredential(providerConfig.ts) implements exactly that store-first,
+// <PROVIDER>_<FIELD>-env-fallback contract for the id 'didit'.
+export function apiKey(): string {
+  return getCredential('didit', 'api_key') ?? '';
+}
+
 export function diditConfigured(): boolean {
-  return !!process.env.DIDIT_API_KEY;
+  return !!apiKey();
 }
 
 function workflowId(kind: 'kyc' | 'kyb'): string {
-  const id = kind === 'kyb' ? process.env.DIDIT_KYB_WORKFLOW_ID : process.env.DIDIT_KYC_WORKFLOW_ID;
-  if (!process.env.DIDIT_API_KEY || !id) throw new DiditError(503, 'Identity verification is not configured');
+  const id = getCredential('didit', kind === 'kyb' ? 'kyb_workflow_id' : 'kyc_workflow_id')
+    ?? process.env[kind === 'kyb' ? 'DIDIT_KYB_WORKFLOW_ID' : 'DIDIT_KYC_WORKFLOW_ID'];
+  if (!apiKey() || !id) throw new DiditError(503, 'Identity verification is not configured');
   return id;
 }
 
@@ -36,7 +50,7 @@ export class DiditError extends Error {
 }
 
 function headers(): Record<string, string> {
-  const key = process.env.DIDIT_API_KEY;
+  const key = apiKey();
   if (!key) throw new DiditError(503, 'Identity verification is not configured');
   return { 'x-api-key': key, 'Content-Type': 'application/json' };
 }
@@ -227,14 +241,28 @@ export async function getStatusForUser(userId: string): Promise<{
   return {
     session: toDto(row),
     decision: summarizeDecision(row.decision),
-    verified: row.status === 'Approved',
+    // Derived from the shared constant, never a local literal: adding a verified
+    // vendor status must only require editing DIDIT_VERIFIED_STATUSES.
+    verified: DIDIT_VERIFIED_STATUSES.includes(row.status as DiditStatus),
     configured,
   };
 }
 
 // ── Webhooks (V3 envelope, X-Signature-V2) ────────────────────────────────────
 
-const TERMINAL: DiditStatus[] = ['Approved', 'Declined', 'In Review', 'Abandoned', 'Expired', 'Kyc Expired'];
+/** Vendor status → lifecycle event, so the shared table decides legality. */
+const DIDIT_EVENT_FOR: Record<DiditStatus, DiditEvent> = {
+  'Not Started': 'start',
+  'In Progress': 'progress',
+  'Awaiting User': 'await_user',
+  'In Review': 'review',
+  Approved: 'approve',
+  Declined: 'decline',
+  Resubmitted: 'resubmit',
+  Abandoned: 'abandon',
+  Expired: 'expire',
+  'Kyc Expired': 'kyc_expire',
+};
 
 // Canonicalization helpers — MUST match Didit's spec exactly:
 // shortenFloats (whole-number floats → integers) → sortKeys (recursive,
@@ -275,7 +303,7 @@ export function verifyWebhookSignature(
   signatureHex: string,
   timestampSec: number,
 ): WebhookVerifyResult {
-  const secret = process.env.DIDIT_WEBHOOK_SECRET;
+  const secret = process.env.DIDIT_WEBHOOK_SECRET ?? getCredential('didit', 'webhook_secret') ?? '';
   if (!secret) return { ok: false, reason: 'no-secret' };
   if (!Number.isFinite(timestampSec) || Math.abs(Date.now() / 1000 - timestampSec) > 300) {
     return { ok: false, reason: 'stale' };
@@ -324,7 +352,9 @@ export interface DiditWebhookEvent {
 export interface WebhookOutcome {
   handled: boolean;
   duplicate?: boolean;
-  action?: 'approved' | 'declined' | 'review' | 'resubmit' | 'expired' | 'progress';
+  /** Received, acknowledged, and deliberately not applied (illegal transition). */
+  ignored?: boolean;
+  action?: DiditOutcome;
   userId?: string;
   status?: DiditStatus;
   decision?: DiditDecisionSummary | null;
@@ -340,19 +370,27 @@ async function applySessionUpdate(
   if (alreadyProcessed(dedupeKey)) return { handled: true, duplicate: true };
   markProcessed(dedupeKey);
 
+  // Late or out-of-order vendor events must not downgrade a verified session:
+  // `Approved` is final (identity expiry aside), so the shared lifecycle table
+  // decides whether this event may be applied at all. The event is still
+  // acknowledged so the vendor stops retrying it.
+  const lifecycleEvent = DIDIT_EVENT_FOR[status];
+  if (!diditLifecycle.can(row.status, lifecycleEvent)) {
+    logger.warn(
+      { sessionId: row.id, from: row.status, to: status, event: lifecycleEvent },
+      'Didit webhook ignored — illegal session transition',
+    );
+    return { handled: true, ignored: true, userId: row.userId, status: row.status as DiditStatus };
+  }
+
   const data: { status: string; completedAt?: Date; decision?: Prisma.InputJsonValue } = { status };
-  if (TERMINAL.includes(status)) data.completedAt = new Date();
+  if (DIDIT_COMPLETED_STATUSES.includes(status)) data.completedAt = new Date();
   if (decision) data.decision = decision as Prisma.InputJsonValue;
   await prisma.diditSession.update({ where: { id: row.id }, data });
 
   const summary = decision ? summarizeDecision(decision) : null;
-  const action: WebhookOutcome['action'] =
-    status === 'Approved' ? 'approved'
-    : status === 'Declined' ? 'declined'
-    : status === 'In Review' ? 'review'
-    : status === 'Resubmitted' ? 'resubmit'
-    : (status === 'Expired' || status === 'Kyc Expired' || status === 'Abandoned') ? 'expired'
-    : 'progress';
+  // Decided by the transition the table applied, not by a status literal.
+  const action: DiditOutcome = DIDIT_OUTCOME_FOR[lifecycleEvent];
 
   logger.info({ sessionId: row.id, status, action, userId: row.userId }, 'Didit verification status applied');
   return { handled: true, action, userId: row.userId, status, decision: summary };

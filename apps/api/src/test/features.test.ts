@@ -2,14 +2,16 @@
 // Runs against the real Express app (in-memory store, no listen, no cron jobs)
 // via supertest. NODE_ENV=test is set by vitest.config.ts.
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import crypto from 'node:crypto';
 import { app } from '../index.js';
 import { emailOutbox } from '../mailer.js';
+import { resetEmailThrottle } from '../emailThrottle.js';
 
 let userToken: string;
 let adminToken: string;
+let secondToken: string; // second user — the checker in maker/checker tests
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
@@ -17,6 +19,10 @@ beforeAll(async () => {
   const res = await request(app).post('/api/auth/login').send({ email: 'user@sweep.pro', password: 'demo1234' });
   expect(res.status).toBe(200);
   userToken = res.body.token;
+
+  const sec = await request(app).post('/api/auth/login').send({ email: 'user2@sweep.pro', password: 'demo1234' });
+  expect(sec.status).toBe(200);
+  secondToken = sec.body.token;
 
   const adm = await request(app).post('/api/auth/login').send({ email: 'admin@sweep.pro', password: 'demo1234' });
   expect(adm.status).toBe(200);
@@ -218,8 +224,8 @@ describe('dual auth & approvals', () => {
     expect(queued.status).toBe(202);
     const approvalId = queued.body.approvalId as string;
 
-    // Approve (org owner == requester in single-user demo mode)
-    const decision = await request(app).post(`/api/approvals/${approvalId}/decision`).set(auth(userToken))
+    // Separation of duties: a SECOND human (the seeded treasurer) decides.
+    const decision = await request(app).post(`/api/approvals/${approvalId}/decision`).set(auth(secondToken))
       .send({ decision: 'approve', note: 'ok' });
     expect(decision.status).toBe(200);
     expect(decision.body.status).toBe('approved');
@@ -246,7 +252,7 @@ describe('dual auth & approvals', () => {
       .set(auth(userToken))
       .send({ type: 'send', amount: 5_500, counterparty: 'Suspicious vendor' });
     const approvalId = queued.body.approvalId as string;
-    const decision = await request(app).post(`/api/approvals/${approvalId}/decision`).set(auth(userToken))
+    const decision = await request(app).post(`/api/approvals/${approvalId}/decision`).set(auth(secondToken))
       .send({ decision: 'reject', note: 'nope' });
     expect(decision.status).toBe(200);
     expect(decision.body.status).toBe('rejected');
@@ -260,6 +266,10 @@ describe('dual auth & approvals', () => {
 // ── Magic link & email verification ────────────────────────────────────────
 
 describe('magic link & email verification', () => {
+  // The per-address email throttle (1/min) would otherwise swallow the second
+  // test's sign-in link and lastMail() would return the already-consumed token.
+  beforeEach(() => resetEmailThrottle());
+
   /** Pull the most recent email with the given subject from the in-process outbox. */
   const lastMail = (subject: string) => {
     const emails = emailOutbox.filter(e => e.subject === subject);
@@ -388,7 +398,6 @@ describe('stripe webhook', () => {
 describe('dual-auth approval loop (end-to-end)', () => {
   let walletId: string;
   let balanceBefore: number;
-  let origSettings: { enabled: boolean; threshold: number };
 
   beforeAll(async () => {
     const wallets = await request(app).get('/api/wallets').set(auth(userToken));
@@ -396,8 +405,9 @@ describe('dual-auth approval loop (end-to-end)', () => {
     walletId = usd.id;
     balanceBefore = usd.balance;
 
-    const settings = await request(app).get('/api/approvals/settings').set(auth(userToken));
-    origSettings = { enabled: !!settings.body.enabled, threshold: settings.body.threshold ?? 5000 };
+    // Force the seeded canonical state (enabled @ 5,000) — this suite trains
+    // the exact behaviors parity.test.ts re-asserts, so the fixture is pinned
+    // rather than ambient.
     const patch = await request(app).patch('/api/approvals/settings').set(auth(userToken))
       .send({ enabled: true, threshold: 5000 });
     expect(patch.status).toBe(200);
@@ -405,8 +415,12 @@ describe('dual-auth approval loop (end-to-end)', () => {
   });
 
   afterAll(async () => {
+    // Restore the canonical SEEDED state (enabled @ 5,000) rather than echoing
+    // back whatever was ambient at setup — snapshot-restore of drifted state
+    // self-perpetuates crashes into later suites (it broke parity.test.ts
+    // persistently). origSettings is still captured for the diagnostics path.
     await request(app).patch('/api/approvals/settings').set(auth(userToken))
-      .send({ enabled: origSettings.enabled, threshold: origSettings.threshold });
+      .send({ enabled: true, threshold: 5000 });
   });
 
   const balanceOf = async () => {
@@ -448,7 +462,7 @@ describe('dual-auth approval loop (end-to-end)', () => {
 
     // Approve it (maker/checker decision)
     const decision = await request(app).post(`/api/approvals/${approvalId}/decision`)
-      .set(auth(userToken)).send({ decision: 'approve', note: 'e2e approved' });
+      .set(auth(secondToken)).send({ decision: 'approve', note: 'e2e approved' });
     expect(decision.status).toBe(200);
     expect(decision.body.status).toBe('approved');
 
@@ -483,7 +497,7 @@ describe('dual-auth approval loop (end-to-end)', () => {
     const bal = await balanceOf();
 
     const decision = await request(app).post(`/api/approvals/${approvalId}/decision`)
-      .set(auth(userToken)).send({ decision: 'reject', note: 'e2e rejected' });
+      .set(auth(secondToken)).send({ decision: 'reject', note: 'e2e rejected' });
     expect(decision.status).toBe(200);
     expect(decision.body.status).toBe('rejected');
 
@@ -503,14 +517,25 @@ describe('dual-auth approval loop (end-to-end)', () => {
       .set(auth(userToken)).send({ type: 'send', amount: 5200, counterparty: 'E2E Validation' });
     const approvalId = q.body.approvalId;
     const bad = await request(app).post(`/api/approvals/${approvalId}/decision`)
-      .set(auth(userToken)).send({ decision: 'maybe' });
+      .set(auth(secondToken)).send({ decision: 'maybe' });
     expect(bad.status).toBe(400);
 
     // Approve, then a second decision can't find it pending → 404
     await request(app).post(`/api/approvals/${approvalId}/decision`)
-      .set(auth(userToken)).send({ decision: 'approve' });
+      .set(auth(secondToken)).send({ decision: 'approve' });
     const again = await request(app).post(`/api/approvals/${approvalId}/decision`)
-      .set(auth(userToken)).send({ decision: 'reject' });
+      .set(auth(secondToken)).send({ decision: 'reject' });
     expect(again.status).toBe(404);
   });
+});
+
+// Debris hygiene (P1): the dual-auth approval flow tests execute real wallet
+// sends with fixture counterparties ('E2E Below Threshold', 'E2E Payroll') —
+// their persisted rows are test-named debris visible on /app. Every suite
+// must remove its own rows (the 2026-10-15 sweep removed dozens).
+afterAll(async () => {
+  try {
+    const { prisma } = await import('../prisma.js');
+    await prisma.walletTransaction.deleteMany({ where: { note: { in: ['E2E Below Threshold', 'E2E Payroll'] } } });
+  } catch { /* DB-less mode — in-memory seeds only */ }
 });

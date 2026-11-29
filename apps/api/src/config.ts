@@ -67,6 +67,9 @@ export const CONFIG = {
     reportDailyLookbackDays: 1,
     reportWeeklyLookbackDays: 7,
     reportMonthlyLookbackDays: 30,
+    reportRetryMaxAttempts: 3,                      // total send attempts per report before retries stop (1 scheduled + 2 backoff retries)
+    reconcileMinVariance: 1.0,                      // absolute drift floor (currency units)
+    reconcileVariancePct: 0.0005,                   // + 0.05% of expected balance (relative gate)
   },
 
   // ── Repo broker (repoBroker.ts) ───────────────────────────────────────────
@@ -77,6 +80,7 @@ export const CONFIG = {
     fallbackSofr: 3.6,
     fallbackCorra: 2.3,
     anchorCacheMs: 60_000,                          // rate-anchor refresh window
+    paperDepthSharePct: 0.9,                        // paper desk rejects clips above 90% of displayed max
   },
 
   // ── Repo market data (repoMarket.ts) ──────────────────────────────────────
@@ -143,11 +147,3 @@ export const CONFIG = {
     testTimeoutMs: 8_000,
   },
 } as const;
-
-/** Read a numeric env var with a fallback (used for deploy-time tuning). */
-export function envNum(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const n = Number.parseFloat(raw);
-  return Number.isFinite(n) ? n : fallback;
-}

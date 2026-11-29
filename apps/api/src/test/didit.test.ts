@@ -148,11 +148,17 @@ describe('didit webhook event processing', () => {
     expect(row?.status).toBe('Approved'); // unchanged
   });
 
-  it('maps Declined / In Review / Expired to the right actions', async () => {
+  it('Approved is final — Declined/In Review replays are ignored, Expired still applies', async () => {
+    // The session is Approved at this point: out-of-order vendor replays must
+    // never downgrade a verified identity (diditLifecycle makes Approved final).
     const declined = await processWebhookEvent(envelope({ event_id: 'evt-dec', session_id: sessionId, status: 'Declined' }));
-    expect(declined.action).toBe('declined');
+    expect(declined.handled).toBe(true);
+    expect(declined.ignored).toBe(true);
+    expect(declined.action).toBeUndefined();
     const review = await processWebhookEvent(envelope({ event_id: 'evt-rev', session_id: sessionId, status: 'In Review' }));
-    expect(review.action).toBe('review');
+    expect(review.ignored).toBe(true);
+    expect(review.action).toBeUndefined();
+    // Identity expiry is the one legitimate post-approval move (FROM_ANY).
     const expired = await processWebhookEvent(envelope({ event_id: 'evt-exp', session_id: sessionId, status: 'Expired' }));
     expect(expired.action).toBe('expired');
     const row = await prisma.diditSession.findUnique({ where: { id: sessionId } });

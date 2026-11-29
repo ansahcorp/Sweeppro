@@ -80,6 +80,12 @@ afterAll(async () => {
   }
   const wi = db.walletTransactions.findIndex(t => t.id === `${RUN_ID}-wt`);
   if (wi !== -1) db.walletTransactions.splice(wi, 1);
+  // Debris hygiene (P1): the wallet-operation mirror test above posts a
+  // 'Mirror Test' send — the historic source of test-named wallet debris that
+  // leaked into the dev DB (visible on /app). Remove every row this smell.
+  await prisma.walletTransaction.deleteMany({ where: { note: 'Mirror Test' } }).catch(() => {});
+  const mirror = db.walletTransactions.findIndex(t => t.counterparty === 'Mirror Test');
+  if (mirror !== -1) db.walletTransactions.splice(mirror, 1);
   await cleanupDbRows();
 });
 
@@ -163,7 +169,7 @@ describe('dataLayer: route/mirror consistency', () => {
     // Pick an account that can actually fund the sweep (min sweep is 5,000).
     const accountsRes = await request(app).get('/api/accounts').set(auth(userToken));
     expect(accountsRes.status).toBe(200);
-    const fundable = (accountsRes.body as { id: string; balance: number }[])
+    const fundable = (accountsRes.body as { data: { id: string; balance: number }[] }).data
       .find(a => a.balance >= 50_000);
     expect(fundable, 'no account with sufficient balance for the sweep test').toBeTruthy();
     const amount = 25_000;
