@@ -3,268 +3,496 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SweepPro — Portal Trust Theme Mock</title>
+<title>SweepPro — Portal Mock (Trust Theme)</title>
 <style>
-  /* ── Page chrome (neutral, outside both mocks) ─────────────────────────── */
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, "Segoe UI", Inter, Roboto, sans-serif; background: #eceeed; color: #1c2420; padding: 40px 24px 80px; }
-  .page-head { max-width: 1280px; margin: 0 auto 28px; }
-  .page-head h1 { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
-  .page-head p { margin-top: 6px; font-size: 13.5px; color: #5b6b63; max-width: 760px; line-height: 1.55; }
-  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; max-width: 1280px; margin: 0 auto; align-items: start; }
-  @media (max-width: 1100px) { .compare { grid-template-columns: 1fr; } }
-  .col-label { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; padding: 0 4px; }
-  .col-label h2 { font-size: 15px; font-weight: 650; }
-  .col-label span { font-size: 12px; color: #7a8a81; }
-  .frame { border-radius: 14px; overflow: hidden; border: 1px solid rgba(0,0,0,.08); box-shadow: 0 12px 40px rgba(11,61,46,.08); }
+  /* ── Trust tokens (matches apps/web/src/index.css) ─────────────────────── */
+  :root {
+    --bg:#f6f7f5; --surface:#ffffff; --raised:#f0f2ef; --border:#e2e6e1;
+    --border-strong:#cfd6cf; --text:#14201a; --muted:#5f6f66; --faint:#8a9a90;
+    --brand:#0f5132; --brand-ink:#0b3d2e; --accent:#1d7a4f; --accent-soft:#e4f2ea;
+    --ok:#177245; --ok-bg:#e2f4e9; --warn:#9a6206; --warn-bg:#faf0dc;
+    --bad:#b3261e; --bad-bg:#fbe9e7; --info:#1d5fa8; --info-bg:#e3eefb;
+    --shadow:0 1px 2px rgba(16,42,30,.05);
+  }
+  html.dark {
+    --bg:#090d09; --surface:#111a15; --raised:#18251e; --border:#26362c;
+    --border-strong:#35493c; --text:#e2ece6; --muted:#94a69c; --faint:#6d7f73;
+    --brand:#34a86b; --brand-ink:#4cbb84; --accent:#3eb655; --accent-soft:#14301f;
+    --ok:#4cc17e; --ok-bg:#12301f; --warn:#d9a441; --warn-bg:#33270f;
+    --bad:#f07068; --bad-bg:#3a1714; --info:#6ea8e8; --info-bg:#12263a;
+    --shadow:0 1px 2px rgba(0,0,0,.3);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,"Segoe UI",Inter,Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+  button { font:inherit; cursor:pointer; }
+  a { color:inherit; }
 
-  /* ════════════════════════════════════════════════════════════════════════
-     CURRENT — energetic glass/neon portal aesthetic
-     ════════════════════════════════════════════════════════════════════════ */
-  .cur { --bg:#0b1512; --surface:rgba(20,40,32,.72); --raised:#132a20; --border:rgba(124,255,178,.14);
-         --text:#e9f5ee; --muted:#8aa69b; --accent:#3eb655; --neon:#7cffb2; --danger:#ff7a7a; }
-  .cur { background: var(--bg); color: var(--text); font-size: 13px; }
-  .cur .app { display: grid; grid-template-columns: 200px 1fr; min-height: 560px; }
-  .cur .side { border-right: 1px solid var(--border); padding: 18px 12px; background: linear-gradient(180deg, rgba(10,25,19,.9), rgba(7,21,15,.9)); }
-  .cur .logo { display:flex; align-items:center; gap:8px; padding: 4px 10px 18px; font-weight:700; font-size:14px; }
-  .cur .logo i { width:22px; height:22px; border-radius:7px; background:linear-gradient(135deg,#3eb655,#7cffb2); box-shadow:0 0 12px rgba(124,255,178,.5); }
-  .cur .navsec { font-size:10px; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); padding:14px 10px 6px; }
-  .cur .nav a { display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:10px; color:var(--muted); text-decoration:none; font-size:12.5px; margin-bottom:2px; position:relative; }
-  .cur .nav a.on { background:rgba(62,182,85,.14); color:var(--text); }
-  .cur .nav a.on::before { content:""; position:absolute; left:-12px; top:20%; bottom:20%; width:3px; border-radius:2px; background:var(--neon); box-shadow:0 0 8px var(--neon); }
-  .cur .nav a .dot { width:6px; height:6px; border-radius:50%; background:var(--neon); box-shadow:0 0 6px var(--neon); margin-left:auto; }
-  .cur .main { padding: 20px 22px; }
-  .cur .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
-  .cur .crumb { font-size:12px; color:var(--muted); } .cur .crumb b { color:var(--text); }
-  .cur .live { display:inline-flex; align-items:center; gap:7px; font-size:11px; padding:5px 11px; border-radius:999px; border:1px solid var(--border); background:var(--surface); backdrop-filter:blur(8px); }
-  .cur .live i { width:7px; height:7px; border-radius:50%; background:var(--neon); box-shadow:0 0 8px var(--neon); animation:pulse 2s infinite; }
-  @keyframes pulse { 50% { opacity:.4; } }
-  .cur .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:18px; }
-  .cur .kpi { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px 18px; backdrop-filter:blur(10px); position:relative; overflow:hidden; }
-  .cur .kpi::after { content:""; position:absolute; inset:auto -30% -60% auto; width:140px; height:140px; border-radius:50%; background:radial-gradient(circle, rgba(124,255,178,.10), transparent 70%); }
-  .cur .kpi .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
-  .cur .kpi .val { font-size:24px; font-weight:700; margin-top:6px; font-variant-numeric:tabular-nums; }
-  .cur .kpi .delta { font-size:11.5px; color:var(--neon); margin-top:4px; }
-  .cur .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:18px; backdrop-filter:blur(10px); }
-  .cur .card h3 { font-size:13px; font-weight:600; margin-bottom:12px; display:flex; justify-content:space-between; }
-  .cur table { width:100%; border-collapse:collapse; font-size:12.5px; }
-  .cur th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); padding:8px 10px; border-bottom:1px solid var(--border); }
-  .cur td { padding:11px 10px; border-bottom:1px solid rgba(124,255,178,.07); }
-  .cur tr:hover td { background:rgba(124,255,178,.04); }
-  .cur .num { text-align:right; font-variant-numeric:tabular-nums; }
-  .cur .pill { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:600; }
-  .cur .pill.ok { background:rgba(124,255,178,.12); color:var(--neon); box-shadow:0 0 10px rgba(124,255,178,.15) inset; }
-  .cur .pill.warn { background:rgba(255,200,87,.12); color:#ffd479; }
-  .cur .btn { display:inline-flex; align-items:center; gap:6px; padding:9px 16px; border-radius:12px; font-size:12.5px; font-weight:600; border:none; cursor:pointer; }
-  .cur .btn.pri { background:linear-gradient(135deg,#3eb655,#2ea34a); color:#fff; box-shadow:0 4px 18px rgba(62,182,85,.4); }
-  .cur .btn.sec { background:var(--raised); color:var(--text); border:1px solid var(--border); }
-  .cur .chart { display:flex; align-items:flex-end; gap:8px; height:110px; padding-top:8px; }
-  .cur .chart i { flex:1; border-radius:6px 6px 3px 3px; background:linear-gradient(180deg, rgba(124,255,178,.85), rgba(62,182,85,.35)); box-shadow:0 0 14px rgba(124,255,178,.18); }
-  .cur .tabs { display:flex; gap:6px; margin-bottom:16px; }
-  .cur .tabs a { font-size:11.5px; padding:6px 12px; border-radius:999px; border:1px solid var(--border); color:var(--muted); text-decoration:none; }
-  .cur .tabs a.on { background:rgba(62,182,85,.16); color:var(--text); border-color:rgba(62,182,85,.4); }
+  /* ── Top bar ───────────────────────────────────────────────────────────── */
+  .topbar { position:sticky; top:0; z-index:30; display:flex; align-items:center; gap:16px;
+    padding:10px 20px; background:var(--surface); border-bottom:1px solid var(--border); }
+  .brand { display:flex; align-items:center; gap:9px; font-weight:700; font-size:14px; color:var(--brand-ink); white-space:nowrap; }
+  .brand i { width:24px; height:24px; border-radius:6px; background:var(--brand-ink); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:12px; font-style:normal; }
+  html.dark .brand i { background:var(--brand); color:#08130d; }
+  .portal-switch { display:flex; gap:4px; background:var(--raised); border:1px solid var(--border); border-radius:8px; padding:3px; }
+  .portal-switch button { border:none; background:transparent; color:var(--muted); font-size:12px; font-weight:600;
+    padding:6px 14px; border-radius:6px; }
+  .portal-switch button.on { background:var(--surface); color:var(--text); box-shadow:var(--shadow); }
+  .topbar .spacer { flex:1; }
+  .env { display:inline-flex; align-items:center; gap:7px; font-size:11px; font-weight:600;
+    padding:4px 10px; border-radius:6px; border:1px solid var(--border); color:var(--muted); }
+  .env i { width:7px; height:7px; border-radius:50%; background:var(--ok); }
+  .mocktag { font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--warn); background:var(--warn-bg); padding:4px 9px; border-radius:5px; }
 
-  /* ════════════════════════════════════════════════════════════════════════
-     PROPOSED — "Trust" treatment for authenticated portals
-     calm surfaces · deep green brand · hairlines · tabular data · no glow
-     ════════════════════════════════════════════════════════════════════════ */
-  .trust { --bg:#f6f7f5; --surface:#ffffff; --raised:#f0f2ef; --border:#e2e6e1;
-           --border-strong:#cfd6cf; --text:#14201a; --muted:#5f6f66; --faint:#8a9a90;
-           --brand:#0f5132; --brand-ink:#0b3d2e; --accent:#1d7a4f; --accent-soft:#e4f2ea;
-           --ok:#177245; --ok-bg:#e2f4e9; --warn:#9a6206; --warn-bg:#faf0dc; --bad:#b3261e; --bad-bg:#fbe9e7;
-           --shadow:0 1px 2px rgba(16,42,30,.05); }
-  .trust { background: var(--bg); color: var(--text); font-size: 13px; }
-  .trust .app { display: grid; grid-template-columns: 216px 1fr; min-height: 560px; }
-  .trust .side { background: var(--surface); border-right: 1px solid var(--border); padding: 16px 12px; }
-  .trust .logo { display:flex; align-items:center; gap:9px; padding: 4px 10px 16px; font-weight:650; font-size:14px; color:var(--brand-ink); }
-  .trust .logo i { width:24px; height:24px; border-radius:6px; background:var(--brand-ink); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; font-style:normal; }
-  .trust .navsec { font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.09em; color:var(--faint); padding:14px 10px 6px; }
-  .trust .nav a { display:flex; align-items:center; gap:9px; padding:7px 10px; border-radius:7px; color:var(--muted); text-decoration:none; font-size:12.5px; margin-bottom:1px; }
-  .trust .nav a:hover { background:var(--raised); color:var(--text); }
-  .trust .nav a.on { background:var(--accent-soft); color:var(--brand); font-weight:600; }
-  .trust .nav a svg { width:14px; height:14px; opacity:.75; }
-  .trust .main { padding: 20px 24px; }
-  .trust .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
-  .trust .crumb { font-size:12.5px; color:var(--muted); } .trust .crumb b { color:var(--text); font-weight:600; }
-  .trust .env { display:inline-flex; align-items:center; gap:7px; font-size:11px; font-weight:600; padding:4px 10px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--muted); }
-  .trust .env i { width:7px; height:7px; border-radius:50%; background:var(--ok); }
-  .trust .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:18px; }
-  .trust .kpi { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 18px; box-shadow:var(--shadow); }
-  .trust .kpi .lbl { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.07em; }
-  .trust .kpi .val { font-size:23px; font-weight:650; margin-top:6px; font-variant-numeric:tabular-nums; letter-spacing:-0.01em; color:var(--brand-ink); }
-  .trust .kpi .delta { font-size:11.5px; margin-top:4px; font-variant-numeric:tabular-nums; }
-  .trust .delta.up { color:var(--ok); } .trust .delta.down { color:var(--bad); }
-  .trust .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:18px 20px; box-shadow:var(--shadow); }
-  .trust .card h3 { font-size:13px; font-weight:650; margin-bottom:4px; color:var(--brand-ink); }
-  .trust .card .sub { font-size:11.5px; color:var(--muted); margin-bottom:14px; }
-  .trust table { width:100%; border-collapse:collapse; font-size:12.5px; }
-  .trust th { text-align:left; font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.07em; color:var(--faint); padding:9px 12px; border-bottom:1px solid var(--border-strong); }
-  .trust td { padding:10px 12px; border-bottom:1px solid var(--border); }
-  .trust tbody tr:last-child td { border-bottom:none; }
-  .trust tbody tr:hover { background:#fafbfa; }
-  .trust .num { text-align:right; font-variant-numeric:tabular-nums; }
-  .trust .pill { display:inline-block; padding:2px 9px; border-radius:5px; font-size:11px; font-weight:600; }
-  .trust .pill.ok { background:var(--ok-bg); color:var(--ok); }
-  .trust .pill.warn { background:var(--warn-bg); color:var(--warn); }
-  .trust .pill.bad { background:var(--bad-bg); color:var(--bad); }
-  .trust .btn { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:7px; font-size:12.5px; font-weight:600; border:1px solid transparent; cursor:pointer; }
-  .trust .btn.pri { background:var(--brand); color:#fff; }
-  .trust .btn.pri:hover { background:var(--brand-ink); }
-  .trust .btn.sec { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
-  .trust .btn.sec:hover { border-color:var(--brand); color:var(--brand); }
-  .trust .chart { display:flex; align-items:flex-end; gap:6px; height:110px; padding-top:10px; }
-  .trust .chart i { flex:1; border-radius:3px 3px 0 0; background:var(--accent-soft); border-top:2px solid var(--accent); }
-  .trust .chart i.hi { background:var(--accent); }
-  .trust .pager { display:flex; align-items:center; justify-content:space-between; margin-top:12px; font-size:11.5px; color:var(--muted); }
-  .trust .pager button { font:inherit; font-size:11.5px; padding:5px 11px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--muted); cursor:pointer; }
-  .trust .pager button:hover { border-color:var(--border-strong); color:var(--text); }
-  .trust .tabs { display:flex; gap:4px; margin-bottom:16px; border:1px solid var(--border); border-radius:8px; background:var(--surface); padding:3px; width:max-content; box-shadow:var(--shadow); }
-  .trust .tabs a { font-size:11.5px; font-weight:600; padding:6px 12px; border-radius:6px; color:var(--muted); text-decoration:none; }
-  .trust .tabs a.on { background:var(--accent-soft); color:var(--brand); }
+  /* ── Layout ────────────────────────────────────────────────────────────── */
+  .app { display:grid; grid-template-columns:232px 1fr; min-height:calc(100vh - 49px); }
+  @media (max-width:900px){ .app{grid-template-columns:1fr} .side{display:none} }
+  .side { background:var(--surface); border-right:1px solid var(--border); padding:14px 12px; overflow-y:auto; }
+  .navsec { font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.09em;
+    color:var(--faint); padding:12px 10px 5px; }
+  .nav a { display:flex; align-items:center; gap:9px; padding:7px 10px; border-radius:7px;
+    color:var(--muted); text-decoration:none; font-size:12.5px; margin-bottom:1px; }
+  .nav a:hover { background:var(--raised); color:var(--text); }
+  .nav a.on { background:var(--accent-soft); color:var(--brand); font-weight:600; }
+  .nav a .cnt { margin-left:auto; font-size:10px; font-weight:700; color:var(--faint);
+    background:var(--raised); border-radius:4px; padding:1px 6px; }
+  .nav a.on .cnt { color:var(--brand); }
 
-  /* ── Token table ─────────────────────────────────────────────────────── */
-  .tokens { max-width:1280px; margin:36px auto 0; background:#fff; border:1px solid #e2e6e1; border-radius:12px; padding:22px 24px; }
-  .tokens h2 { font-size:14px; font-weight:650; margin-bottom:14px; }
-  .tokens table { width:100%; border-collapse:collapse; font-size:12px; }
-  .tokens th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:#8a9a90; padding:6px 10px; border-bottom:1px solid #e8ece8; }
-  .tokens td { padding:8px 10px; border-bottom:1px solid #f0f3f0; font-variant-numeric:tabular-nums; }
-  .tokens .sw { display:inline-block; width:14px; height:14px; border-radius:4px; border:1px solid rgba(0,0,0,.08); vertical-align:-2px; margin-right:8px; }
+  .main { padding:20px 26px 60px; min-width:0; }
+  .crumb { font-size:12.5px; color:var(--muted); margin-bottom:4px; }
+  .crumb b { color:var(--text); font-weight:600; }
+  .pagehead { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:18px; flex-wrap:wrap; }
+  .pagehead h1 { font-size:19px; font-weight:700; letter-spacing:-0.01em; }
+  .pagehead p { font-size:12px; color:var(--muted); margin-top:3px; }
+
+  .tabs { display:flex; gap:4px; margin-bottom:18px; border:1px solid var(--border); border-radius:8px;
+    background:var(--surface); padding:3px; width:max-content; max-width:100%; overflow-x:auto; box-shadow:var(--shadow); }
+  .tabs button { border:none; background:transparent; font-size:11.5px; font-weight:600; color:var(--muted);
+    padding:6px 12px; border-radius:6px; white-space:nowrap; }
+  .tabs button.on { background:var(--accent-soft); color:var(--brand); }
+  .tabs button:hover:not(.on) { color:var(--text); }
+
+  /* ── Components ────────────────────────────────────────────────────────── */
+  .grid { display:grid; gap:14px; }
+  .kpis { grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); margin-bottom:18px; }
+  .kpi { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 18px; box-shadow:var(--shadow); }
+  .kpi .lbl { font-size:10.5px; font-weight:650; color:var(--muted); text-transform:uppercase; letter-spacing:.07em; }
+  .kpi .val { font-size:22px; font-weight:700; margin-top:5px; font-variant-numeric:tabular-nums; letter-spacing:-0.01em; color:var(--brand-ink); }
+  .kpi .delta { font-size:11.5px; margin-top:4px; font-variant-numeric:tabular-nums; color:var(--muted); }
+  .delta.up { color:var(--ok); } .delta.down { color:var(--bad); }
+
+  .cols { display:grid; grid-template-columns:2fr 1fr; gap:14px; align-items:start; }
+  @media (max-width:1100px){ .cols{grid-template-columns:1fr} }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px 18px; box-shadow:var(--shadow); }
+  .card h3 { font-size:13px; font-weight:650; color:var(--brand-ink); margin-bottom:3px; }
+  .card .sub { font-size:11.5px; color:var(--muted); margin-bottom:12px; }
+  .wide { grid-column:1 / -1; }
+
+  table { width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums; }
+  th { text-align:left; font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.07em;
+    color:var(--faint); padding:9px 12px; border-bottom:1px solid var(--border-strong); }
+  td { padding:10px 12px; border-bottom:1px solid var(--border); }
+  tbody tr:last-child td { border-bottom:none; }
+  tbody tr:hover { background:#fafbfa; }
+  html.dark tbody tr:hover { background:#141d17; }
+  .num { text-align:right; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:5px; font-size:11px; font-weight:600; }
+  .pill.ok { background:var(--ok-bg); color:var(--ok); }
+  .pill.warn { background:var(--warn-bg); color:var(--warn); }
+  .pill.bad { background:var(--bad-bg); color:var(--bad); }
+  .pill.info { background:var(--info-bg); color:var(--info); }
+  .btn { display:inline-flex; align-items:center; gap:6px; padding:7px 13px; border-radius:7px;
+    font-size:12px; font-weight:600; border:1px solid transparent; }
+  .btn.pri { background:var(--brand); color:#fff; }
+  .btn.sec { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
+  .btn.ghost { background:transparent; color:var(--muted); border-color:transparent; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+
+  .chart { display:flex; align-items:flex-end; gap:5px; height:120px; padding-top:10px; }
+  .chart i { flex:1; border-radius:3px 3px 0 0; background:var(--accent-soft); border-top:2px solid var(--accent); min-height:4%; }
+  .chart i.hi { background:var(--accent); }
+  .donut-wrap { display:flex; align-items:center; gap:18px; }
+  .legend { font-size:11.5px; color:var(--muted); display:flex; flex-direction:column; gap:6px; }
+  .legend b { color:var(--text); font-variant-numeric:tabular-nums; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
+
+  .feed { display:flex; flex-direction:column; }
+  .feed .item { display:flex; gap:10px; padding:9px 0; border-bottom:1px solid var(--border); font-size:12.5px; }
+  .feed .item:last-child { border-bottom:none; }
+  .feed .item .t { color:var(--faint); font-size:11px; white-space:nowrap; padding-top:2px; }
+  .feed .item .m { flex:1; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; font-size:12.5px; }
+  .kv dt { color:var(--muted); } .kv dd { font-weight:600; font-variant-numeric:tabular-nums; }
+
+  /* ── Landing-style hero strip for portal home ──────────────────────────── */
+  .hero { position:relative; overflow:hidden; border-radius:12px; padding:26px 28px; margin-bottom:18px;
+    background:linear-gradient(120deg,#0b3d2e,#0f5132); color:#e9f5ee; }
+  .hero h2 { font-size:17px; font-weight:700; }
+  .hero p { font-size:12.5px; color:#bcd8c9; margin-top:4px; max-width:560px; }
+  .hero .stats { display:flex; gap:28px; margin-top:16px; flex-wrap:wrap; }
+  .hero .stat .v { font-size:19px; font-weight:750; font-variant-numeric:tabular-nums; }
+  .hero .stat .l { font-size:10.5px; color:#9dc4b0; text-transform:uppercase; letter-spacing:.07em; }
+  html.dark .hero { background:linear-gradient(120deg,#0d241a,#123524); }
+
+  .empty-note { text-align:center; color:var(--faint); font-size:12px; padding:26px 0; }
 </style>
 </head>
 <body>
 
-<div class="page-head">
-  <h1>SweepPro authenticated portals — "Trust" theme proposal</h1>
-  <p>Side-by-side of the current energetic treatment (left) vs the proposed restrained treatment (right). The proposal keeps the green brand family — money, not cyberpunk — but trades glow, glassmorphism and neon for hairlines, calm surfaces, tabular numerals and honest status semantics. Landing/marketing pages keep the current energy; this applies to user, manager and admin portals only.</p>
+<header class="topbar">
+  <div class="brand"><i>S</i>SweepPro</div>
+  <div class="portal-switch" id="portalSwitch"></div>
+  <div class="spacer"></div>
+  <span class="env"><i></i>All systems operational</span>
+  <span class="mocktag">Design mock</span>
+  <button class="btn sec" id="themeBtn" style="padding:5px 11px;font-size:11.5px">◐ Theme</button>
+</header>
+
+<div class="app">
+  <aside class="side"><nav class="nav" id="sideNav"></nav></aside>
+  <main class="main" id="main"></main>
 </div>
 
-<div class="compare">
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   PORTAL STRUCTURE — mirrors apps/web/src/navigation.ts exactly
+   ══════════════════════════════════════════════════════════════════════════ */
+const PORTALS = {
+  u: {
+    key:'u', title:'User Portal', home:'/app',
+    sections:[
+      { title:'Overview', tabs:[['/app','Dashboard'],["/app/fund-flow","Today's Fund Flow"],['/app/settlements','Settlements'],['/app/monitor','Real-Time Monitor'],['/app/insights','Insights']] },
+      { title:'Sweeps', tabs:[['/app/rules','Sweep Rules'],['/app/sweeps','Sweep Status'],['/app/banks','Bank Balances'],['/app/cash-position','Cash Position'],['/app/alerts','Alert Rules']] },
+      { title:'Cash & Investments', tabs:[['/app/wallets','Wallets'],['/app/investments','Investments'],['/app/portfolios','Portfolios'],['/app/repo','Repo Trading'],['/app/analysis','Portfolio Analysis']] },
+      { title:'Reports & Compliance', tabs:[['/app/reports','Executive Reports'],['/app/audit','Audit Trail'],['/app/reconciliation','Reconciliation'],['/app/beneficiaries','Beneficiaries'],['/app/approvals','Approvals'],['/app/verification','Identity Verification'],['/app/onboarding','Compliance KYC/KYB']] },
+      { title:'Workspace', tabs:[['/app/integrations','Integrations'],['/app/messages','Messages'],['/app/team','Team'],['/app/developer','Developer Portal'],['/app/billing','Billing'],['/app/settings','Account Settings']] },
+    ],
+  },
+  m: {
+    key:'m', title:'Manager Portal', home:'/manager',
+    sections:[
+      { title:'Overview', tabs:[['/manager','Dashboard'],['/manager/portfolios','Portfolio Management'],['/manager/allocations','Allocations & Performance']] },
+      { title:'Liquidity', tabs:[['/manager/rates','Interest Rate Config'],['/manager/pools','Liquidity Pools'],['/manager/vesting','Vesting Configuration']] },
+      { title:'Risk & Clients', tabs:[['/manager/risk','Risk Management'],['/manager/clients','Client Management']] },
+      { title:'Developer', tabs:[['/manager/developer','API Keys & Webhooks']] },
+    ],
+  },
+  a: {
+    key:'a', title:'Admin Portal', home:'/admin',
+    sections:[
+      { title:'Overview', tabs:[['/admin','Dashboard'],['/admin/health','System Health'],['/admin/audit','Audit Trail']] },
+      { title:'Governance', tabs:[['/admin/users','User Management'],['/admin/roles','Roles & Permissions'],['/admin/settings','Global Settings']] },
+      { title:'Compliance', tabs:[['/admin/onboarding','Onboarding KYC Queue'],['/admin/compliance','Compliance']] },
+      { title:'Operations', tabs:[['/admin/config','System Configuration'],['/admin/integrations','Integrations'],['/admin/ai','AI Administrator']] },
+    ],
+  },
+};
 
-  <!-- ═══════════ CURRENT ═══════════ -->
-  <div>
-    <div class="col-label"><h2>Current</h2><span>glass · neon glow · dark surfaces</span></div>
-    <div class="frame cur">
-      <div class="app">
-        <aside class="side">
-          <div class="logo"><i></i>SweepPro</div>
-          <div class="navsec">Menu</div>
-          <nav class="nav">
-            <a href="#" class="on">Overview</a>
-            <a href="#">Sweeps</a>
-            <a href="#">Cash &amp; Investments</a>
-            <a href="#">Reports &amp; Compliance</a>
-            <a href="#">Workspace</a>
-          </nav>
-        </aside>
-        <main class="main">
-          <div class="topbar">
-            <div class="crumb">Dashboard / <b>Overview</b></div>
-            <div class="live"><i></i>Live engine connected</div>
-          </div>
-          <div class="tabs"><a href="#" class="on">Dashboard</a><a href="#">Fund Flow</a><a href="#">Settlements</a><a href="#">Monitor</a><a href="#">Insights</a></div>
-          <div class="kpis">
-            <div class="kpi"><div class="lbl">Total Swept</div><div class="val">$1,284,930</div><div class="delta">▲ 12.4% vs last month</div></div>
-            <div class="kpi"><div class="lbl">Idle Cash</div><div class="val">$42,180</div><div class="delta">▼ 3.1% vs last month</div></div>
-            <div class="kpi"><div class="lbl">Est. Interest</div><div class="val">$8,412</div><div class="delta">▲ 8.9% vs last month</div></div>
-          </div>
-          <div class="card">
-            <h3>Sweep activity <span style="color:var(--neon);font-size:11px">View all →</span></h3>
-            <table>
-              <thead><tr><th>Account</th><th>Portfolio</th><th class="num">Amount</th><th>Status</th></tr></thead>
-              <tbody>
-                <tr><td>Operating — Chase</td><td>Overnight Repo</td><td class="num">$250,000.00</td><td><span class="pill ok">Settled</span></td></tr>
-                <tr><td>Payroll — BofA</td><td>T-Bill Ladder</td><td class="num">$84,500.00</td><td><span class="pill ok">Settled</span></td></tr>
-                <tr><td>Reserve — Wells</td><td>Money Market</td><td class="num">$12,000.00</td><td><span class="pill warn">Pending</span></td></tr>
-                <tr><td>Collections — Citi</td><td>Overnight Repo</td><td class="num">$45,200.00</td><td><span class="pill warn">Pending</span></td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div style="display:flex;gap:10px;margin-top:14px">
-            <button class="btn pri">＋ New sweep</button>
-            <button class="btn sec">Export report</button>
-          </div>
-        </main>
-      </div>
-    </div>
-  </div>
+/* ══════════════════════════════════════════════════════════════════════════
+   PAGE CONTENT — custom specs for key pages; genericPage() covers the rest
+   ══════════════════════════════════════════════════════════════════════════ */
+const PAGES = {
+  '/app': {
+    hero:['Good morning, Amara','Northwind Trading Co. · 4 bank connections · 3 active portfolios · next sweep tonight 18:00'],
+    kpis:[['Total swept','$4,170,000','▲ 12.4% vs last month','up'],['Interest MTD','$24','YTD $4,525','up'],['Active portfolios','3','80 active rules',''],['Idle cash','$735,938','deployable now','down']],
+    chart:{type:'bar',title:'Sweep volume — last 14 days',sub:'USD · settled & pending'},
+    table:{title:'Recent sweep activity',head:['Account','Portfolio','Amount','Status'],rows:[
+      ['First Republic ••4471','Liquid Alpha MMF','$120,000.00',['ok','Settled']],
+      ['GTBank ••9012','Overnight Repo','$33,400.00',['ok','Settled']],
+      ['Chase ••2210','T-Bill Ladder','$84,500.00',['warn','Pending']],
+      ['Wells Fargo ••7712','Money Market','$12,000.00',['warn','Pending']],
+    ]},
+    side:{title:'Alerts',items:[
+      ['Live portfolio rates','Top open portfolio Short Duration Credit targets 6.80% APY.','10:58 PM'],
+      ['Idle cash detected','$735,938 USD un-invested — create or run a sweep rule.','10:58 PM'],
+      ['Interest earned','$4,525 to date — $24 this month.','9:20 PM'],
+    ]},
+  },
+  '/app/sweeps': {
+    kpis:[['Completed today','14','▲ 3 vs yesterday','up'],['Pending','2','settling tonight',''],['Failed','0','last 7 days','up'],['Volume today','$291,400','across 6 accounts','up']],
+    chart:{type:'line',title:'Sweep success rate — 30 days',sub:'% of sweeps settled by 06:00'},
+    table:{title:'Sweep transactions',head:['ID','Account','Amount','Status','Time'],rows:[
+      ['sw_8f21a','First Republic ••4471','$120,000.00',['ok','Settled'],'18:02'],
+      ['sw_8f20c','GTBank ••9012','$33,400.00',['ok','Settled'],'18:02'],
+      ['sw_8f1ff','Chase ••2210','$84,500.00',['warn','Pending'],'18:01'],
+      ['sw_8f1e8','Wells Fargo ••7712','$12,000.00',['warn','Pending'],'18:01'],
+      ['sw_8f1d2','Citi ••3388','$45,200.00',['ok','Settled'],'17:58'],
+      ['sw_8f1b9','BofA ••0934','$67,800.00',['bad','Failed'],'17:55'],
+    ]},
+  },
+  '/app/banks': {
+    kpis:[['Connected accounts','4','2 live · 2 simulated',''],['Total balances','$103,485,996','across all accounts','up'],['Sync health','2 need attention','last pull 2h ago','down'],['Providers','Plaid · Mono','Salt Edge pending','']],
+    table:{title:'Bank connections',head:['Institution','Account','Provider','Balance','Health'],rows:[
+      ['First Republic','Operating ••4471','Plaid · live','$420,938.12',['ok','Healthy']],
+      ['GTBank','Payroll ••9012','Mono · live','$33,412.90',['ok','Healthy']],
+      ['Chase','Reserve ••2210','Plaid · live','attention',['warn','Degraded']],
+      ['Wells Fargo','Collections ••7712','Simulated','$88,104.55',['info','Simulated']],
+    ]},
+  },
+  '/app/rules': {
+    kpis:[['Active rules','80','across 4 accounts','up'],['Triggered today','14','100% success','up'],['Avg sweep size','$20,812','per rule per day',''],['Next run','18:00 UTC','in 6h 12m','']],
+    table:{title:'Sweep rules',head:['Rule','Account','Trigger','Schedule','Status'],rows:[
+      ['Nightly excess','First Republic ••4471','Threshold $50k','Daily 18:00',['ok','Active']],
+      ['Payroll buffer','GTBank ••9012','Target band','Daily 18:00',['ok','Active']],
+      ['Reserve sweep','Chase ••2210','Threshold $25k','Weekdays',['warn','Paused']],
+      ['Collections','Citi ••3388','Hybrid','Daily 17:30',['ok','Active']],
+    ]},
+  },
+  '/app/reports': {
+    kpis:[['Reports generated','47','all-time','up'],['Scheduled','3','weekly · monthly · tax',''],['Last generated','2h ago','weekly digest',''],['Delivery','Email + PDF','100% success','up']],
+    table:{title:'Report history',head:['Template','Window','Generated','Size',''],rows:[
+      ['Weekly Digest','Nov 22 – Nov 28','2h ago','1.2 MB','Download'],
+      ['Monthly Summary','Oct 2026','Nov 1','3.8 MB','Download'],
+      ['Tax Statement','YTD 2026','Nov 5','2.1 MB','Download'],
+      ['Compliance Pack','Nov 2026','Nov 6','5.4 MB','Download'],
+      ['Counterparty Report','Q4 2026','Nov 7','1.9 MB','Download'],
+    ]},
+  },
+  '/app/approvals': {
+    kpis:[['Pending approvals','3','2 money · 1 config','warn'],['Approved (7d)','18','median 4m response','up'],['Auto-expiry','72h','unchanged',''],['Threshold','$10,000','above requires approval','']],
+    table:{title:'Approval queue',head:['Request','Type','Amount','Requested','Status'],rows:[
+      ['Repo rollover — T-Bill Ladder','Money movement','$250,000.00','Amara O. · 1h ago',['warn','Pending']],
+      ['New sweep rule — Reserve','Config change','—','System · 3h ago',['warn','Pending']],
+      ['Wallet send — vendor payout','Money movement','$4,200.00','Daniel R. · 5h ago',['warn','Pending']],
+      ['Beneficiary add — Acme GmbH','Config change','—','Amara O. · yesterday',['ok','Approved']],
+    ]},
+  },
+  '/app/verification': {
+    kpis:[['Verification status','Approved','Didit · Nov 12','up'],['Documents on file','4','passport · proof of address',''],['Next review','Annual','due Aug 2027',''],['Risk tier','Tier 2','standard limits','']],
+    table:{title:'Verification records',head:['Check','Provider','Result','Date'],rows:[
+      ['Identity (KYC)','Didit','Approved','Nov 12, 2026'],
+      ['Proof of address','Didit','Approved','Nov 12, 2026'],
+      ['Business registry','Manual','Verified','Nov 13, 2026'],
+      ['Sanctions screening','Internal','Clear','Nov 13, 2026'],
+    ]},
+  },
+  '/manager': {
+    hero:['Liquidity desk — Monday, Nov 29','12 clients · $84.2M AUM · 96.4% pool utilization · 3 items need attention'],
+    kpis:[['AUM','$84.2M','▲ 4.1% MoM','up'],['Pool utilization','96.4%','soft close at 98%','warn'],['Active clients','12','2 onboarding',''],['Avg blended APY','5.42%','vs 5.1% target','up']],
+    chart:{type:'bar',title:'Deployments by portfolio — this week',sub:'USD millions'},
+    table:{title:'Client activity — last 24h',head:['Client','Action','Volume','Status'],rows:[
+      ['Northwind Trading','Sweep batch executed','$4.17M',['ok','Complete']],
+      ['Helios Manufacturing','Rate config updated','—',['info','Config']],
+      ['Atlas Logistics','New allocation request','$1.2M',['warn','Pending']],
+      ['Meridian Foods','Vesting release','$380K',['ok','Complete']],
+    ]},
+    side:{title:'Needs attention',items:[
+      ['Atlas Logistics','Allocation request pending review — $1.2M.','12m ago'],
+      ['Pool capacity','US Overnight MMF at 96.4% — soft close approaching.','1h ago'],
+      ['Rate drift','Short Duration Credit drifting +8bps vs target.','3h ago'],
+    ]},
+  },
+  '/manager/clients': {
+    kpis:[['Total clients','12','2 in onboarding',''],['Active','10','suspended: 0','up'],['Enterprise tier','4','33% of book',''],['Churn (90d)','0','retention 100%','up']],
+    table:{title:'Client book',head:['Client','Tier','AUM','Status','Manager'],rows:[
+      ['Northwind Trading Co.','Enterprise','$32.4M',['ok','Active'],'You'],
+      ['Helios Manufacturing','Premium','$18.7M',['ok','Active'],'You'],
+      ['Atlas Logistics','Standard','$12.1M',['warn','Onboarding'],'You'],
+      ['Meridian Foods','Standard','$9.8M',['ok','Active'],'S. Adeyemi'],
+      ['BlueRidge Retail','Premium','$7.3M',['ok','Active'],'S. Adeyemi'],
+      ['Cascade Energy','Enterprise','$4.9M',['warn','Review'],'You'],
+    ]},
+  },
+  '/manager/pools': {
+    kpis:[['Open pools','6','2 near soft-close',''],['Total capacity','$120M','committed $115.6M',''],['Weighted APY','5.42%','target 5.1%','up'],['Matured (30d)','$8.4M','rolled at +12bps','up']],
+    table:{title:'Liquidity pools',head:['Pool','Capacity','Committed','APY','Status'],rows:[
+      ['US Overnight MMF','$50M','$48.2M','4.85%',['warn','96% full']],
+      ['Short Duration Credit','$30M','$28.9M','6.80%',['ok','Open']],
+      ['T-Bill Ladder 13w','$25M','$24.1M','5.20%',['ok','Open']],
+      [' Govt Money Market','$15M','$14.4M','4.60%',['ok','Open']],
+    ]},
+  },
+  '/admin': {
+    hero:['Platform control — Admin','SweepPro production · v1.0.0 · all systems operational · AI admin running policy engine'],
+    kpis:[['Total users','1,284','▲ 38 this week','up'],['Sweeps today','4,182','99.97% success','up'],['Volume today','$96.4M','across 312 orgs','up'],['Open incidents','0','last 30d: 2','up']],
+    chart:{type:'line',title:'Platform sweep volume — 30 days',sub:'USD millions · all tenants'},
+    table:{title:'Recent admin actions',head:['Actor','Action','Target','When'],rows:[
+      ['ai-admin','Proposed sweep retry','sw_8f1b9 · Northwind','12m ago'],
+      ['admin@sweep.pro','Approved KYC','Helios Manufacturing','1h ago'],
+      ['system','Rate refresh','6 portfolios','2h ago'],
+      ['admin@sweep.pro','Rotated BNY token','bny-mellon','yesterday'],
+      ['ai-admin','Flagged idle cash','Meridian Foods','yesterday'],
+    ]},
+    side:{title:'AI administrator',items:[
+      ['Policy engine','3 proposals awaiting approval in queue.','now'],
+      ['Reconciliation','Nightly run clean — 0 breaks.','07:30'],
+      ['Outreach','2 onboarding nudges sent (Atlas, Cascade).','09:12'],
+    ]},
+  },
+  '/admin/onboarding': {
+    kpis:[['Queue depth','7','3 high priority','warn'],['Approved (7d)','14','median 1.8 days','up'],['EDD cases','2','enhanced due diligence','warn'],['Auto-screen pass rate','86%','rules engine','up']],
+    table:{title:'KYC/KYB review queue',head:['Entity','Type','Risk','Docs','Submitted'],rows:[
+      ['Atlas Logistics Ltd.','Corporate','Tier 3 · High','5/6',['warn','Pending review']],
+      ['Cascade Energy GmbH','Corporate','Tier 2 · Medium','4/4',['warn','Pending review']],
+      ['Okonkwo Holdings','Trust','Tier 3 · High','3/5',['bad','Docs missing']],
+      ['BluePeak Ventures','Corporate','Tier 1 · Low','4/4',['ok','Approved']],
+      ['Sunrise Trading','Individual','Tier 1 · Low','3/3',['ok','Approved']],
+    ]},
+  },
+  '/admin/ai': {
+    kpis:[['Pending approvals','3','money movement gated','warn'],['Actions (24h)','17','12 reads · 5 writes',''],['Executions (7d)','9','all human-approved','up'],['Brain','Policy engine','LLM planner idle','']],
+    table:{title:'AI approval queue',head:['Action','Tool','Args','Requested','Status'],rows:[
+      ['Retry failed sweep','sweep_retry','sw_8f1b9 · $45,200','policy-engine · 12m',['warn','Pending']],
+      ['Nudge onboarding','notify_client','Atlas Logistics','policy-engine · 1h',['warn','Pending']],
+      ['Adjust rate config','rates_update','Short Duration +8bps','policy-engine · 3h',['warn','Pending']],
+      ['Weekly summary','report_generate','all tenants','policy-engine · Mon',['ok','Executed']],
+    ]},
+  },
+  '/admin/users': {
+    kpis:[['Total users','1,284','312 organizations','up'],['Active (30d)','1,096','85% monthly active','up'],['New this week','38','onboarding flow','up'],['Suspended','4','compliance holds','']],
+    table:{title:'Users',head:['Name','Email','Role','Org','Status'],rows:[
+      ['Amara Okafor','amara@northwind.com','User','Northwind Trading','Active'],
+      ['Daniel Reyes','daniel@helios.com','User','Helios Manufacturing','Active'],
+      ['Fatima Al-Sayed','fatima@atlas.com','User','Atlas Logistics','Pending verify'],
+      ['Tom Becker','tom@meridian.com','User','Meridian Foods','Active'],
+      ['Priya Nair','priya@sweep.pro','Admin','SweepPro','Active'],
+    ]},
+  },
+};
 
-  <!-- ═══════════ PROPOSED ═══════════ -->
-  <div>
-    <div class="col-label"><h2>Proposed — Trust</h2><span>hairlines · calm · dense data</span></div>
-    <div class="frame trust">
-      <div class="app">
-        <aside class="side">
-          <div class="logo"><i>S</i>SweepPro</div>
-          <div class="navsec">Menu</div>
-          <nav class="nav">
-            <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Overview</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>Sweeps</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M2 10h20"/></svg>Cash &amp; Investments</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Reports &amp; Compliance</a>
-            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/></svg>Workspace</a>
-          </nav>
-        </aside>
-        <main class="main">
-          <div class="topbar">
-            <div class="crumb">Dashboard / <b>Overview</b></div>
-            <div class="env"><i></i>All systems operational</div>
-          </div>
-          <div class="tabs"><a href="#" class="on">Dashboard</a><a href="#">Fund Flow</a><a href="#">Settlements</a><a href="#">Monitor</a><a href="#">Insights</a></div>
-          <div class="kpis">
-            <div class="kpi"><div class="lbl">Total swept</div><div class="val">$1,284,930</div><div class="delta up">▲ 12.4% vs last month</div></div>
-            <div class="kpi"><div class="lbl">Idle cash</div><div class="val">$42,180</div><div class="delta down">▼ 3.1% vs last month</div></div>
-            <div class="kpi"><div class="lbl">Est. interest</div><div class="val">$8,412</div><div class="delta up">▲ 8.9% vs last month</div></div>
-          </div>
-          <div class="card">
-            <h3>Sweep activity</h3>
-            <div class="sub">Last 14 days · USD · settled &amp; pending</div>
-            <div class="chart">
-              <i style="height:38%"></i><i style="height:52%"></i><i style="height:44%"></i><i style="height:61%"></i><i style="height:57%"></i><i style="height:72%"></i><i class="hi" style="height:88%"></i><i style="height:66%"></i><i style="height:74%"></i><i style="height:81%"></i><i class="hi" style="height:95%"></i><i style="height:70%"></i><i style="height:78%"></i><i style="height:85%"></i>
-            </div>
-          </div>
-          <div class="card" style="margin-top:14px;padding:0">
-            <table>
-              <thead><tr><th>Account</th><th>Portfolio</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                <tr><td><b style="font-weight:600">Operating — Chase</b><br><span style="color:var(--faint);font-size:11px">ba_8841 ····2210</span></td><td>Overnight Repo</td><td class="num">$250,000.00</td><td><span class="pill ok">Settled</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
-                <tr><td><b style="font-weight:600">Payroll — BofA</b><br><span style="color:var(--faint);font-size:11px">ba_2210 ····0934</span></td><td>T-Bill Ladder</td><td class="num">$84,500.00</td><td><span class="pill ok">Settled</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
-                <tr><td><b style="font-weight:600">Reserve — Wells</b><br><span style="color:var(--faint);font-size:11px">ba_5527 ····7712</span></td><td>Money Market</td><td class="num">$12,000.00</td><td><span class="pill warn">Pending</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
-                <tr><td><b style="font-weight:600">Collections — Citi</b><br><span style="color:var(--faint);font-size:11px">ba_9904 ····3388</span></td><td>Overnight Repo</td><td class="num">$45,200.00</td><td><span class="pill warn">Pending</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
-              </tbody>
-            </table>
-            <div class="pager" style="padding:0 20px 14px">
-              <span>Showing 1–4 of 38</span>
-              <span><button>← Prev</button> <button>Next →</button></span>
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;margin-top:14px">
-            <button class="btn pri">New sweep</button>
-            <button class="btn sec">Export report</button>
-          </div>
-        </main>
-      </div>
-    </div>
-  </div>
-</div>
+/* Generic page generator — deterministic per-route so it looks real */
+function hashStr(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
+function pick(arr,h){return arr[h%arr.length]}
+function genericPage(to,label){
+  const h=hashStr(to);
+  const moneyish=/wallet|invest|portf|repo|cash|fund|settle|bank|sweep|billing|rates|pools|vesting|alloc/i.test(to);
+  const peopleish=/user|client|team|member|beneficiar|message/i.test(to);
+  const docish=/report|audit|reconcil|compliance|legal|setting|config|integration|developer|alert|verif|onboard|kyc/i.test(to);
+  const kpiSets=[
+    [['Total records',(800+h%900).toLocaleString(),'all-time','up'],['Active this week',String(40+h%200),'vs last week','up'],['Pending review',String(h%9),'needs attention','warn'],['Processed today',String(120+h%400),'automated','up']],
+    [['Items tracked',(2000+h%3000).toLocaleString(),'across all tenants',''],['Exceptions',(h%7),'open items','warn'],['Sync status','Healthy','last run < 5m ago','up'],['Coverage','99.98%','of expected records','up']],
+  ];
+  const kpis=kpiSets[h%2];
+  const rows=[];
+  const cols=moneyish?['Account / Item','Detail','Amount','Status']:peopleish?['Name','Contact / Org','Role','Status']:['Reference','Type','Detail','Status'];
+  const statuses=[['ok','Active'],['ok','Complete'],['info','In progress'],['warn','Pending'],['bad','Failed']];
+  for(let i=0;i<6;i++){
+    const hh=h+i*97;
+    const st=pick(statuses,hh);
+    if(moneyish) rows.push([pick(['First Republic ••4471','GTBank ••9012','Chase ••2210','Citi ••3388','BofA ••0934'],hh),pick(['Overnight Repo','T-Bill Ladder','Money Market','Short Duration'],hh),'$'+(1+((hh*7919)%98000)/100).toLocaleString('en-US',{minimumFractionDigits:2}),'',st]);
+    else if(peopleish) rows.push(['User '+(1000+hh%9000),pick(['client@firm.com','ops@corp.io','treasury@co.com'],hh),pick(['User','Manager','Admin','Viewer'],hh),'','',st]);
+    else rows.push(['REC-'+(10000+hh%89999),pick(['Sweep','Report','Alert','Webhook','Approval'],hh),pick(['Auto-generated','Scheduled','Manual','System'],hh),'','',st]);
+  }
+  const types=['bar','line','donut'];
+  const heads={moneyish:['Item','Portfolio','Amount','Status'],peopleish:['Name','Contact','Role','Status'],docish:['Reference','Type','Detail','Status']}[moneyish?'moneyish':peopleish?'peopleish':'docish'];
+  // merge status pill into last col
+  const tableRows=rows.map(r=>{const rr=r.slice();rr[rr.length-1]=r[r.length-1]||'';return [r[0],r[1],r[2],r[4]||r[3]]});
+  return {
+    kpis,
+    chart:{type:types[h%3],title:label+' — activity',sub:'Last 30 days · UTC'},
+    table:{title:label+' records',head:heads,rows:tableRows},
+    note:'Auto-generated mock content — replace with real page spec when this tab gets a bespoke design.',
+  };
+}
 
-<!-- ═══════════ TOKENS ═══════════ -->
-<div class="tokens">
-  <h2>Proposed token mapping (applies to authenticated portals only)</h2>
-  <table>
-    <thead><tr><th>Token</th><th>Current</th><th>Proposed</th><th>Rationale</th></tr></thead>
-    <tbody>
-      <tr><td>Page background</td><td><span class="sw" style="background:#f6faf7"></span>#F6FAF7 (light) / deep green (dark)</td><td><span class="sw" style="background:#f6f7f5"></span>#F6F7F5 neutral-warm gray</td><td>Desaturated canvas; surfaces carry the brand, not the background</td></tr>
-      <tr><td>Surface / card</td><td>white + glass blur</td><td>#FFFFFF, 1px #E2E6E1 hairline, 10px radius, 1px shadow</td><td>Opaque, crisp edges — reads as ledger paper, not a demo</td></tr>
-      <tr><td>Brand / primary action</td><td>#3EB655 bright green CTA</td><td>#0F5132 deep green (hover #0B3D2E)</td><td>Deep green = institution, not startup; bright green reserved for data</td></tr>
-      <tr><td>Accent in data</td><td>#3EB655 + neon #7CFFB2 glows</td><td>#1D7A4F lines/bars; neon removed entirely</td><td>Charts stay in-family but lose the glow</td></tr>
-      <tr><td>Status colors</td><td>neon-tinted pills</td><td>ok #177245/#E2F4E9 · warn #9A6206/#FAF0DC · bad #B3261E/#FBE9E7</td><td>WCAG-safe pairs, meaningful only — no decoration</td></tr>
-      <tr><td>Typography</td><td>current weights</td><td>+ font-variant-numeric: tabular-nums on all money/rate cells</td><td>Columns align like a ledger</td></tr>
-      <tr><td>Density</td><td>16–24px radii, airy padding</td><td>7–10px radii, 10–12px cell padding, 40px rows</td><td>More data per screen — the Bloomberg-lite feel</td></tr>
-      <tr><td>Live indicators</td><td>pulsing neon dots everywhere</td><td>single quiet status chip ("All systems operational")</td><td>One honest signal beats ambient decoration</td></tr>
-      <tr><td>Dark mode</td><td>deep green surfaces</td><td>kept, but desaturated toward neutral charcoal + deep green brand</td><td>Same restraint in both modes</td></tr>
-    </tbody>
-  </table>
-</div>
+/* ══════════════════════════════════════════════════════════════════════════
+   RENDERERS
+   ══════════════════════════════════════════════════════════════════════════ */
+const $=s=>document.querySelector(s);
+let state={portal:'u',section:0,tab:0};
 
+function findTab(portal,to){
+  const p=PORTALS[portal];
+  for(let si=0;si<p.sections.length;si++){
+    const ti=p.sections[si].tabs.findIndex(t=>t[0]===to);
+    if(ti>=0) return {si,ti};
+  }
+  return {si:0,ti:0};
+}
+
+function renderSwitch(){
+  $('#portalSwitch').innerHTML=Object.values(PORTALS).map(p=>
+    `<button class="${p.key===state.portal?'on':''}" data-p="${p.key}">${p.title.replace(' Portal','')}</button>`).join('');
+  [...$('#portalSwitch').children].forEach(b=>b.onclick=()=>{
+    state.portal=b.dataset.p; state.section=0; state.tab=0;
+    location.hash='#/'+state.portal+PORTALS[state.portal].home.slice(1);
+    render();
+  });
+}
+
+function renderNav(){
+  const p=PORTALS[state.portal];
+  $('#sideNav').innerHTML=p.sections.map((s,si)=>{
+    const active=si===state.section;
+    return `<a href="#/${state.portal}${s.tabs[0][0].slice(1)}" data-si="${si}" class="${active?'on':''}">
+      ${s.title}<span class="cnt">${s.tabs.length}</span></a>`;
+  }).join('');
+}
+
+function syncHash(){
+  const p=PORTALS[state.portal];
+  const to=p.sections[state.section].tabs[state.tab][0];
+  location.hash='#/'+state.portal+to.slice(1);
+}
+
+function chartSVG(spec){
+  if(spec.type==='donut'){
+    const segs=[['Overnight Repo',38,'#1d7a4f'],['T-Bill Ladder',27,'#3eb655'],['Money Market',21,'#8fbf9f'],['Credit',14,'#cfd6cf']];
+    let acc=0;const R=34,C=2*Math.PI*R;let circles='';
+    segs.forEach(s=>{const len=s[1]/100*C;circles+=`<circle cx="50" cy="50" r="${R}" fill="none" stroke="${s[2]}" stroke-width="14" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-acc}" transform="rotate(-90 50 50)"/>`;acc+=len;});
+    return `<div class="donut-wrap"><svg width="110" height="110" viewBox="0 0 100 100">${circles}<text x="50" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">$4.17M</text><text x="50" y="60" text-anchor="middle" font-size="8" fill="var(--muted)">deployed</text></svg>
+      <div class="legend">${segs.map(s=>`<span><span class="dot" style="background:${s[2]}"></span>${s[0]} <b>${s[1]}%</b></span>`).join('')}</div></div>`;
+  }
+  const n=spec.type==='line'?24:14;const bars=[];let seed=hashStr(spec.title);
+  for(let i=0;i<n;i++){seed=(seed*1103515245+12345)>>>0;const v=30+((seed>>>8)%70);bars.push(v);}
+  const max=Math.max(...bars);
+  if(spec.type==='line'){
+    const pts=bars.map((v,i)=>`${(i/(n-1)*100).toFixed(1)},${(100-v/max*78+8).toFixed(1)}`).join(' ');
+    return `<svg viewBox="0 0 100 110" preserveAspectRatio="none" style="width:100%;height:120px"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/><polygon points="0,110 ${pts} 100,110" fill="var(--accent-soft)" opacity=".5"/></svg>`;
+  }
+  return `<div class="chart">${bars.map((v,i)=>`<i class="${i===n-1?'hi':''}" style="height:${v}%"></i>`).join('')}</div>`;
+}
+
+function pageHTML(to,label){
+  const spec=PAGES[to]||genericPage(to,label);
+  const kpis=(spec.kpis||[]).map(k=>`<div class="kpi"><div class="lbl">${k[0]}</div><div class="val">${k[1]}</div><div class="delta ${k[3]||''}">${k[2]}</div></div>`).join('');
+  const chart=spec.chart?`<div class="card"><h3>${spec.chart.title}</h3><div class="sub">${spec.chart.sub}</div>${chartSVG(spec.chart)}</div>`:'';
+  const rows=(spec.table?.rows||[]).map(r=>`<tr>${r.map((c,i)=>`<td class="${i===r.length-1&&Array.isArray(c)?'':i>1&&typeof c==='string'&&c.startsWith('$')?'num':''}">${Array.isArray(c)?`<span class="pill ${c[0]}">${c[1]}</span>`:c}</td>`).join('')}</tr>`).join('');
+  const table=spec.table?`<div class="card" style="padding:0"><table><thead><tr>${spec.table.head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`:'';
+  const feed=spec.side?`<div class="card"><h3>${spec.side.title}</h3>${spec.side.items.map(it=>`<div class="feed item" style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px"><div style="flex:1"><b>${it[0]}</b> — ${it[1]}</div><div style="color:var(--faint);font-size:11px;white-space:nowrap">${it[2]}</div></div>`).join('')}</div>`:'';
+  const hero=spec.hero?`<div class="hero"><h2>${spec.hero[0]}</h2><p>${spec.hero[1]}</p><div class="stats">${[['Swept today','$1.24M'],['Success rate','99.97%'],['Active rules','80'],['Next sweep','18:00 UTC']].map(s=>`<div class="stat"><div class="v">${s[1]}</div><div class="l">${s[0]}</div></div>`).join('')}</div></div>`:'';
+  const note=spec.note?`<p class="empty-note" style="text-align:left">${spec.note}</p>`:'';
+  const actions=`<div class="row" style="margin-top:14px"><button class="btn pri">Primary action</button><button class="btn sec">Secondary</button><button class="btn ghost">View details →</button></div>`;
+  return `${hero}<div class="grid kpis">${kpis}</div>
+    <div class="cols">${chart}${feed}</div>
+    <div class="grid" style="margin-top:14px">${table}</div>${actions}${note}`;
+}
+
+function render(){
+  renderSwitch();renderNav();
+  const p=PORTALS[state.portal];
+  const sec=p.sections[state.section];
+  const tab=sec.tabs[state.tab];
+  const to=tab[0],label=tab[1];
+  // breadcrumb + header
+  $('#main').innerHTML=`
+    <div class="crumb">${p.title} · <b>${sec.title}</b> · ${label}</div>
+    <div class="pagehead"><div><h1>${label}</h1><p>${p.title} — ${sec.title} · mock page</p></div></div>
+    <div class="tabs">${sec.tabs.map((t,i)=>`<button class="${i===state.tab?'on':''}" data-i="${i}">${t[1]}</button>`).join('')}</div>
+    <div id="pageBody">${pageHTML(to,label)}</div>`;
+  [...$('#main').querySelectorAll('.tabs button')].forEach(b=>b.onclick=()=>{state.tab=+b.dataset.i;syncHash();render();});
+  // sidebar section click → first tab
+  [...$('#sideNav').children].forEach(el=>{if(el.dataset&&el.dataset.si!==undefined)el.onclick=e=>{e.preventDefault();state.section=+el.dataset.si;state.tab=0;syncHash();render();};});
+}
+
+/* ── Router: #/<portal>/<route…> e.g. #/u/app/sweeps ────────────────────── */
+function route(){
+  const h=(location.hash||'').replace(/^#\/?/,'');
+  const parts=h.split('/');
+  const pk=parts[0]||'u';
+  const path='/'+parts.slice(1).join('/');
+  const portal=PORTALS[pk]?pk:'u';
+  const p=PORTALS[portal];
+  const f=findTab(portal,path);
+  state={portal,section:f.si,tab:f.ti};
+  render();
+}
+window.addEventListener('hashchange',route);
+$('#themeBtn').onclick=()=>{document.documentElement.classList.toggle('dark');};
+// default dark if system prefers
+if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark');
+route();
+</script>
 </body>
 </html>
