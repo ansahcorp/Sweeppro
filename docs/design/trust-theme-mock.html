@@ -236,19 +236,18 @@ const PORTALS = {
 const PAGES = {
   '/app': {
     hero:['Good morning, Amara','Northwind Trading Co. · 4 bank connections · 3 active portfolios · next sweep tonight 18:00'],
-    kpis:[['Total swept','$4,170,000','▲ 12.4% vs last month','up'],['Interest MTD','$24','YTD $4,525','up'],['Active portfolios','3','80 active rules',''],['Idle cash','$735,938','deployable now','down']],
-    chart:{type:'bar',title:'Sweep volume — last 14 days',sub:'USD · settled & pending'},
-    table:{title:'Recent sweep activity',head:['Account','Portfolio','Amount','Status'],rows:[
-      ['First Republic ••4471','Liquid Alpha MMF','$120,000.00',['ok','Settled']],
-      ['GTBank ••9012','Overnight Repo','$33,400.00',['ok','Settled']],
-      ['Chase ••2210','T-Bill Ladder','$84,500.00',['warn','Pending']],
-      ['Wells Fargo ••7712','Money Market','$12,000.00',['warn','Pending']],
-    ]},
-    side:{title:'Alerts',items:[
-      ['Live portfolio rates','Top open portfolio Short Duration Credit targets 6.80% APY.','10:58 PM'],
-      ['Idle cash detected','$735,938 USD un-invested — create or run a sweep rule.','10:58 PM'],
-      ['Interest earned','$4,525 to date — $24 this month.','9:20 PM'],
-    ]},
+    blocks:[
+      {type:'kpis',items:[['Total Funds Swept','$4,170,000','Current cycle','up'],['Interest Earned (MTD)','$24','YTD $4,525','up'],['Active Portfolios','3','80 active rules',''],['Idle Cash','$735,938','deployable now','down']]},
+      {type:'actions',items:[['Initiate Manual Sweep','Sweep funds now','pri'],['Modify Sweep Rules','Adjust thresholds',''],['Generate Report','Export summary',''],['View Settlements','Cleared funds','']]},
+      {type:'cols',left:{chart:{type:'bar',title:'Earnings — last 30 days',sub:'USD · accrued nightly'}},right:{title:'Alerts & Notifications',items:[['Idle cash detected','$735,938 un-invested — create or run a sweep rule.','10:58 PM'],['Live portfolio rates','Short Duration Credit targets 6.80% APY.','10:58 PM'],['Interest earned','$4,525 to date — $24 this month.','9:20 PM']]}},
+      {type:'card',title:'Account Balances',body:`<div class="kv"><dt>First Republic ••4471</dt><dd>$420,938.12</dd><dt>GTBank ••9012</dt><dd>$33,412.90</dd><dt>Chase ••2210</dt><dd>attention</dd><dt>Wells Fargo ••7712</dt><dd>$88,104.55</dd></div>`},
+      {type:'table',title:'Recent sweeps',head:['Account','Portfolio','Amount','Status','Time'],rows:[
+        ['First Republic ••4471','Liquid Alpha MMF','$120,000.00',['ok','Settled'],'18:02'],
+        ['GTBank ••9012','Overnight Repo','$33,400.00',['ok','Settled'],'18:02'],
+        ['Chase ••2210','T-Bill Ladder','$84,500.00',['warn','Pending'],'18:01'],
+        ['Wells Fargo ••7712','Money Market','$12,000.00',['warn','Pending'],'18:01'],
+      ]},
+    ],
   },
   '/app/sweeps': {
     kpis:[['Completed today','14','▲ 3 vs yesterday','up'],['Pending','2','settling tonight',''],['Failed','0','last 7 days','up'],['Volume today','$291,400','across 6 accounts','up']],
@@ -557,8 +556,25 @@ function chartSVG(spec){
   return `<div class="chart">${bars.map((v,i)=>`<i class="${i===n-1?'hi':''}" style="height:${v}%"></i>`).join('')}</div>`;
 }
 
+function tableHTML(t){
+  const rows=(t?.rows||[]).map(r=>`<tr>${r.map((c,i)=>`<td class="${i>1&&typeof c==='string'&&c.startsWith('$')?'num':''}">${Array.isArray(c)?`<span class="pill ${c[0]}">${c[1]}</span>`:c}</td>`).join('')}</tr>`).join('');
+  return t?`<div class="card" style="padding:0"><table><thead><tr>${t.head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`:'';
+}
+function blockHTML(b){
+  if(b.type==='kpis') return `<div class="grid kpis">${b.items.map(k=>`<div class="kpi"><div class="lbl">${k[0]}</div><div class="val">${k[1]}</div><div class="delta ${k[3]||''}">${k[2]}</div></div>`).join('')}</div>`;
+  if(b.type==='actions') return `<div class="card" style="padding:14px 18px"><div class="row">${b.items.map(a=>`<button class="btn ${a[2]==='pri'?'pri':'sec'}">${a[0]}</button>`).join('')}<span style="font-size:11.5px;color:var(--muted);align-self:center">${b.items.map(a=>a[1]).join(' · ')}</span></div></div>`;
+  if(b.type==='cols') return `<div class="cols">${b.left?.chart?`<div class="card"><h3>${b.left.chart.title}</h3><div class="sub">${b.left.chart.sub||''}</div>${chartSVG(b.left.chart)}</div>`:''}${b.right?`<div class="card"><h3>${b.right.title}</h3>${(b.right.items||[]).map(it=>`<div class="feed item" style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px"><div style="flex:1"><b>${it[0]}</b> — ${it[1]}</div><div style="color:var(--faint);font-size:11px;white-space:nowrap">${it[2]}</div></div>`).join('')}</div>`:''}</div>`;
+  if(b.type==='card') return `<div class="card"><h3>${b.title}</h3>${b.body||''}</div>`;
+  if(b.type==='table') return tableHTML(b);
+  return '';
+}
+
 function pageHTML(to,label){
   const spec=PAGES[to]||genericPage(to,label);
+  if(spec.blocks){
+    const hero=spec.hero?`<div class="hero"><h2>${spec.hero[0]}</h2><p>${spec.hero[1]}</p><div class="stats">${[['Swept today','$1.24M'],['Success rate','99.97%'],['Active rules','80'],['Next sweep','18:00 UTC']].map(s=>`<div class="stat"><div class="v">${s[1]}</div><div class="l">${s[0]}</div></div>`).join('')}</div></div>`:'';
+    return hero+spec.blocks.map(blockHTML).join('');
+  }
   const kpis=(spec.kpis||[]).map(k=>`<div class="kpi"><div class="lbl">${k[0]}</div><div class="val">${k[1]}</div><div class="delta ${k[3]||''}">${k[2]}</div></div>`).join('');
   const chart=spec.chart?`<div class="card"><h3>${spec.chart.title}</h3><div class="sub">${spec.chart.sub}</div>${chartSVG(spec.chart)}</div>`:'';
   const rows=(spec.table?.rows||[]).map(r=>`<tr>${r.map((c,i)=>`<td class="${i===r.length-1&&Array.isArray(c)?'':i>1&&typeof c==='string'&&c.startsWith('$')?'num':''}">${Array.isArray(c)?`<span class="pill ${c[0]}">${c[1]}</span>`:c}</td>`).join('')}</tr>`).join('');
