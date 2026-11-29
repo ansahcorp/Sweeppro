@@ -32,8 +32,8 @@ export default {
         greenmid: '#146C43',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        heading: ['Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['-apple-system', 'Segoe UI', 'Inter', 'Roboto', 'sans-serif'],
+        heading: ['-apple-system', 'Segoe UI', 'Inter', 'Roboto', 'sans-serif'],
       },
       boxShadow: {
         card: '0 1px 2px rgb(16 42 30 / 0.05)',

@@ -97,7 +97,7 @@ export default function Layout() {
                 key={item.title}
                 to={item.tabs[0].to}
                 end={item.tabs[0].to === prefix}
-                className={`mb-px flex items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-[12.5px] transition ${
+                className={`mb-px flex items-center gap-[9px] rounded-[7px] px-2.5 py-[7px] text-[12.5px] transition ${
                   isActive ? 'bg-soft font-semibold text-brand' : 'text-muted hover:bg-raised hover:text-text'
                 }`}
               >
@@ -226,7 +226,7 @@ export default function Layout() {
             </button>
           </div>
         </header>
-        <main className="flex-1 p-6">
+        <main className="flex-1 px-[26px] pb-[60px] pt-5">
           <div className="mx-auto max-w-6xl">
             {section ? <GroupTabs section={section} /> : null}
             <ErrorBoundary>

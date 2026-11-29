@@ -142,7 +142,7 @@ export function LoadMoreFooter({ shown, total, hasMore, loading, onLoadMore }: {
 }
 
 export function Td({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <td className={`px-3 py-[10px] align-middle text-[12.5px] ${className}`}>{children}</td>;
+  return <td className={`px-3 py-[10px] align-middle text-[12.5px] tabular-nums ${className}`}>{children}</td>;
 }
 
 /** Row of compact selectable filter pills (status / category filters). */

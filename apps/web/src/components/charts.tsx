@@ -36,7 +36,7 @@ export function GlassChartCard({ title, subtitle, badge, children, className = '
   className?: string;
 }) {
   return (
-    <div className={`rounded-[10px] border border-border bg-surface p-5 ${className}`}>
+    <div className={`rounded-[10px] border border-border bg-surface px-[18px] py-4 ${className}`}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h3 className="text-[13px] font-semibold text-brandink">{title}</h3>
