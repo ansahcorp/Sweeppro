@@ -1,5 +1,31 @@
 // SweepPro shared domain types
 
+/**
+ * Portfolio utilization percentage (0–100, integer-rounded).
+ *
+ * Single source of truth for every utilization bar + percentage label in the
+ * UI (manager Allocations table, manager Portfolios cards + platform-wide
+ * strip, user Portfolios). Previously each call site hand-rolled
+ * `Math.round((utilized / capacity) * 100)` and at least one forgot the
+ * Number() coercion — MySQL DECIMALs arrive as strings, so `string / number`
+ * produced NaN and string-concatenating sums produced 9.8e+21-class garbage.
+ *
+ * Rules:
+ *   • inputs are Number()-coerced, so strings from the API are safe;
+ *   • capacity <= 0 (unconfigured portfolio) → 0, never NaN/Infinity;
+ *   • over-capacity positions clamp to 100 for the BAR, but the raw ratio is
+ *     exposed via `rawPct` so callers can still flag >100% utilization.
+ */
+export function utilizationPct(utilized: number | string, capacity: number | string): { pct: number; rawPct: number } {
+  const u = Number(utilized);
+  const c = Number(capacity);
+  // Unusable denominator or junk input → 0: a bar of 0% is honest, NaN width
+  // ("NaN%") is what the DOM would render without the guard.
+  if (!Number.isFinite(u) || !Number.isFinite(c) || c <= 0) return { pct: 0, rawPct: 0 };
+  const raw = (u / c) * 100;
+  return { pct: Math.min(100, Math.max(0, Math.round(raw))), rawPct: Math.round(raw * 100) / 100 };
+}
+
 export type Role = 'user' | 'liquidity_manager' | 'admin';
 export type UserStatus = 'active' | 'onboarding' | 'suspended' | 'rejected';
 
@@ -13,7 +39,55 @@ export interface User {
   status: UserStatus;
 }
 
-export type Provider = 'plaid' | 'salt_edge' | 'mono' | 'internal';
+/** Admin list row: a User plus the plan that account is entitled to.
+ *  Admin-only data — never returned on self-facing endpoints. */
+export interface AdminUserRow extends User {
+  planId: string;
+  planName: string;
+  /** true = the account has its own billing row; false = platform default. */
+  planExplicit: boolean;
+}
+
+/** One entry of the plan catalog an admin picks from. */
+export interface AdminPlanOption {
+  id: string;
+  name: string;
+  feePct: number;
+}
+
+export type AccountChangeKind = 'plan' | 'role' | 'status';
+
+/** One administrator-issued change to an account, newest first. */
+export interface AccountChangeEntry {
+  at: string;
+  kind: AccountChangeKind;
+  actorId: string;
+  /** Administrator label — never empty, even if their account is gone. */
+  actorName: string;
+  actorEmail: string | null;
+  /** Stored value; null on entries written before the ledger kept it. */
+  from: string | null;
+  to: string | null;
+  /** Display labels resolved server-side (plan name, role, status). */
+  fromLabel: string | null;
+  toLabel: string | null;
+}
+
+/** One account slice of the audit ledger, for the grouped audit page. */
+export interface AccountAuditGroup {
+  userId: string;
+  name: string;
+  email: string | null;
+  /** Entries attributed to this account before the recent-entries cap. */
+  entryCount: number;
+  lastAt: string;
+  /** Plan/role/status changes for this account, newest first. */
+  history: AccountChangeEntry[];
+  /** Newest entries attributed to this account (capped server-side). */
+  entries: AuditEntry[];
+}
+
+export type Provider = 'plaid' | 'salt_edge' | 'mono' | 'mystocks' | 'internal';
 
 export interface BankAccount {
   id: string;
@@ -69,7 +143,13 @@ export interface RuleAllocation {
   percent: number; // 0-100, total must equal 100
 }
 
-export type TriggerType = 'threshold' | 'time' | 'hybrid';
+/**
+ * 'target' = target-band balancing: keep the operating account between
+ * `targetBalance` (floor) and `maxBalance` (ceiling) — excess above the
+ * ceiling sweeps out each night and shortfalls below the floor are
+ * automatically pulled back from matured sweeps (return funds + interest).
+ */
+export type TriggerType = 'threshold' | 'time' | 'hybrid' | 'target';
 
 export interface SweepRule {
   id: string;
@@ -79,6 +159,10 @@ export interface SweepRule {
   portfolioId: string; // primary portfolio (back-compat)
   allocations?: RuleAllocation[];
   triggerType: TriggerType;
+  /** target-band mode: floor the account is automatically restored to. */
+  targetBalance?: number;
+  /** target-band mode: ceiling above which excess sweeps out each night. */
+  maxBalance?: number;
   threshold: number;
   minBalance: number;
   maxSweepAmount: number;
@@ -94,7 +178,7 @@ export interface SweepRule {
   lastRunAt?: string;
 }
 
-export type SweepStatus = 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed';
+export type SweepStatus = 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed' | 'cancelled';
 
 export interface SweepTransaction {
   id: string;
@@ -186,11 +270,13 @@ export interface AuditEntry {
   hash: string;
   prevHash: string;
   createdAt: string;
+  /** Optional explanatory payload (e.g. the plan transition). Never hashed. */
+  detail?: string | null;
 }
 
 export interface IntegrationStatus {
   provider: string;
-  category: 'bank' | 'accounting' | 'market_data' | 'repo_execution' | 'collaboration' | 'kyc' | 'file';
+  category: 'bank' | 'accounting' | 'investment' | 'market_data' | 'repo_execution' | 'collaboration' | 'kyc' | 'file';
   mode: 'live' | 'simulated';
 }
 
@@ -275,6 +361,14 @@ export interface RepoTrade {
   interestAmount: number;
   collateralValue?: number;
   marginCallAmount?: number;
+  /** Auto-rollover policy: at maturity, open a fresh same-amount trade and
+   *  roll principal + interest into it (industry weekly-rollover practice). */
+  autoRollover?: boolean;
+  /** Set when an auto-rollover spawned a follow-on trade. */
+  rolledIntoTradeId?: string;
+  rolloverCount?: number;            // how many consecutive rolls this position has had
+  /** Set on follow-on trades: the matured trade whose funds rolled into this one. */
+  previousTradeId?: string;
   status: 'open' | 'matured' | 'closed' | 'failed';
   createdAt: string;
   hash: string;
@@ -314,6 +408,120 @@ export interface RepoLedgerEntry {
   prevHash: string;
 }
 
+// ---- Reconciliation exception queue ----
+
+export type ReconciliationExceptionStatus = 'open' | 'in_review' | 'resolved' | 'waived';
+
+export interface ReconciliationStatusChange {
+  status: ReconciliationExceptionStatus;
+  at: string;
+  actorId: string;
+  note?: string;
+}
+
+/** One unresolvable-at-import mismatch in the reconciliation queue. Every
+ *  status change appends to statusHistory and extends the tamper-evident hash
+ *  chain (hash of the previous record), platform-wide like the audit ledger. */
+export interface ReconciliationException {
+  id: string;
+  userId: string;
+  kind: string;                       // 'balance_variance' | 'wallet_escrow' | 'repo_maturity' | …
+  source: string;                     // 'bank_statement' | 'wallet_ledger' | 'repo_ledger'
+  entity: string;                     // e.g. 'bank_account' | 'wallet' | 'repo_trade'
+  entityId?: string;
+  expected: number;                   // per the books (aggregator/ledger)
+  actual: number;                     // per the observed record (statement/venue)
+  variance: number;                   // actual − expected (rounded 2dp)
+  currency: string;
+  detail?: string;
+  status: ReconciliationExceptionStatus;
+  statusHistory: ReconciliationStatusChange[];
+  createdAt: string;
+  updatedAt: string;
+  hash: string;                       // hash of this record (chained)
+  prevHash: string;                   // hash of the previous record in the chain
+}
+
+// ---- Daily settlements (Stripe-style daily settlement view) ----
+
+export type SettlementSource = 'sweep' | 'wallet' | 'repo';
+
+export interface SettlementLineItem {
+  id: string;
+  source: SettlementSource;
+  type: string;                       // 'sweep_settlement' | 'sweep_interest' | 'sweep_deploy' | 'wallet_send' | …
+  description: string;
+  direction: 'credit' | 'debit';
+  gross: number;                      // item currency
+  fees: number;                       // item currency (plan fee on sweep principal settlements)
+  net: number;                        // gross − fees (item currency)
+  currency: string;
+  fxRate: number;                     // currency → USD mid used for the translation
+  netUsd: number;                     // base-currency net
+  fxImpact: number;                   // FX translation effect in USD (0 for USD items)
+  at: string;
+  refs?: {
+    sweepId?: string;
+    walletTransactionId?: string;
+    repoTradeId?: string;
+    accountId?: string;
+    portfolioId?: string;
+  };
+}
+
+export interface DailySettlementSummary {
+  gross: number;                      // USD-normalized gross across items
+  fees: number;                       // USD
+  fx: number;                         // USD FX translation effect (may be negative)
+  net: number;                        // gross − fees + fx  (= Σ netUsd)
+  credits: number;                    // USD-normalized gross credits
+  debits: number;                     // USD-normalized gross debits
+  itemCounts: { sweep: number; wallet: number; repo: number; total: number };
+  /** USD-normalized gross split by source — chart stacking feed. */
+  bySource?: { sweep: number; wallet: number; repo: number };
+}
+
+export interface DailySettlementReport {
+  date: string;                       // settlement date (YYYY-MM-DD, UTC)
+  generatedAt: string;
+  baseCurrency: 'USD';
+  summary: DailySettlementSummary;    // always over the FULL day (independent of pagination)
+  items: SettlementLineItem[];        // newest first, paginated via nextCursor when present
+  itemCap: number;                    // page size applied to this response
+  /** Total line items in the day (may exceed items.length when pages remain). */
+  itemTotal: number;
+  /** Opaque cursor for the next page; absent when everything is returned. */
+  nextCursor?: string;
+  fx: { source: 'live' | 'baseline'; fetchedAt: string; provider: string };
+}
+
+/** Per-day rollup of the daily settlements aggregate (empty days still appear, zeroed).
+ *  Days with `projected: true` are forward-looking maturity forecasts, not
+ *  cleared history — their summaries come from pending sweeps/repo positions. */
+export interface SettlementRangeDay {
+  date: string;
+  summary: DailySettlementSummary;
+  projected?: boolean;
+}
+
+/**
+ * Multi-day settlements view for charting (week/month): one rollup per UTC
+ * day in range plus the range totals. Item-level pages live on the daily
+ * endpoint; this one is summary-only so it stays cheap.
+ */
+export interface SettlementRangeReport {
+  from: string;                       // YYYY-MM-DD, UTC, inclusive
+  to: string;                         // YYYY-MM-DD, UTC, inclusive
+  generatedAt: string;
+  baseCurrency: 'USD';
+  days: SettlementRangeDay[];         // ascending, one per day (inclusive); projected days append AFTER `to`
+  totals: DailySettlementSummary;     // Σ actual (cleared) days — identity holds: net = gross − fees + fx
+  /** Σ projected days (present only when the range included projections). */
+  projectedTotals?: DailySettlementSummary;
+  maxDays: number;                    // the server-side range cap that was applied/enforced
+  fx: { source: 'live' | 'baseline'; fetchedAt: string; provider: string };
+}
+
 export interface RepoProviderRiskSummary {
   providerId: RepoProviderId;
   mode: 'live' | 'simulated';
@@ -343,6 +551,40 @@ export interface PlatformSettings {
   defaultReturnTime: string;
   maintenanceWindow: string;
   allowWeekendSweeps: boolean;
+}
+
+// ---- 13-week cash-flow report (GET /api/reports/cashflow-13w) ----
+
+/** One ISO-week bucket for one account: flows within the week and the
+ *  running balance at week end. Buckets run oldest → newest; the LAST bucket
+ *  is the current week (the window is trailing, not forward-looking). */
+export interface CashflowWeek {
+  week: number;       // 1..13, oldest = 1
+  weekStart: string;  // YYYY-MM-DD (Monday)
+  inflow: number;     // sweeps returned / credited during the week
+  outflow: number;    // sweeps swept out during the week
+  ending: number;     // running balance at end of week (opening + Σinflow − Σoutflow)
+}
+
+/** Per-account 13-week series. Non-USD accounts are listed but excluded from
+ *  `totals` (currencies are never unit-summed); see `nonUsdAccounts`. */
+export interface CashflowAccount {
+  accountId: string;
+  name: string;       // accountName
+  currency: string;
+  beginning: number;  // balance at the start of week 1 (derived from current balance − window flows)
+  weeks: CashflowWeek[]; // always length 13
+}
+
+/** Envelope of GET /api/reports/cashflow-13w. */
+export interface Cashflow13wReport {
+  generatedAt: string;
+  currency: 'USD';    // totals are USD-normalized
+  weeks: 13;
+  weekStarts: string[];                       // 13 × YYYY-MM-DD, oldest → newest
+  accounts: CashflowAccount[];
+  totals: { beginning: number; ending: number; inflow: number; outflow: number }; // USD accounts only
+  nonUsdAccounts: { accountId: string; currency: string; name: string }[];
 }
 
 // ---- Real-time monitor ----
@@ -441,11 +683,32 @@ export interface Plan {
 /** Enforceable, plan-gated platform features. Toggles live in Admin → Global
  *  Settings → Pricing and are enforced by requireFeature() middleware. */
 export type PlanFeatureKey =
+  // — Core treasury —
   | 'predictive_forecasting'   // /api/ai/forecast (Insights forecast + suggestions)
   | 'wallet_operations'        // wallet send/convert/escrow operations
+  | 'escrow_holds'             // wallet escrow balance freeze/release
+  | 'beneficiary_directory'    // beneficiary address book (
+  | 'fx_quotes'                // transparent, quote-locked FX conversions
+  | 'alerts_engine'            // user-configurable alert rules
+  | 'cash_position'            // consolidated cash snapshot + forecast overlay
+  | 'csv_exports'              // CSV exports of core datasets
+  | 'sweep_rules'              // creating/editing sweep rules
+  // — Investment —
   | 'repo_trading'             // repo order placement
+  | 'repo_market_data'         // live repo market data feeds
+  // — Control & governance —
   | 'dual_auth_approvals'      // creating maker/checker approval requests
-  | 'developer_api';           // sandbox API keys
+  | 'audit_trail'              // hash-chained tamper-evident audit ledger
+  | 'role_management'          // organization roles & delegation (admin)
+  // — Developer platform —
+  | 'developer_api'            // sandbox API keys
+  | 'webhooks'                 // outbound event webhooks
+  | 'sandbox_keys'             // sk_test_ keys (subset of developer_api)
+  // — Platform —
+  | 'integrations'             // bank integrations (Plaid / Salt Edge / Mono)
+  | 'executive_reports'        // scheduled + on-demand reports
+  | 'goals'                    // savings goals engine (client engagement)
+  | 'ai_concierge';            // ALIC chat assistant
 
 export interface PlanFeatureDef {
   key: PlanFeatureKey;
@@ -456,9 +719,25 @@ export interface PlanFeatureDef {
 export const PLAN_FEATURES: PlanFeatureDef[] = [
   { key: 'predictive_forecasting', label: 'Predictive forecasting', description: 'Liquidity forecast, threshold optimizer & AI suggestions' },
   { key: 'wallet_operations', label: 'Wallet operations', description: 'Send, convert, and escrow wallet transactions' },
+  { key: 'escrow_holds', label: 'Escrow holds', description: 'Freeze and release wallet funds under escrow conditions' },
+  { key: 'beneficiary_directory', label: 'Beneficiary directory', description: 'Address book for payment counterparties' },
+  { key: 'fx_quotes', label: 'FX quotes & conversions', description: 'Transparent, quote-locked FX conversions with disclosed spread' },
+  { key: 'alerts_engine', label: 'Alert rules engine', description: 'User-configurable balance, rate and transaction alerts' },
+  { key: 'cash_position', label: 'Consolidated cash position', description: 'Real-time bank+wallet+portfolio+repo cash snapshot with forecast overlay' },
+  { key: 'csv_exports', label: 'CSV exports', description: 'Download transactions, sweeps, audit and ledger data' },
+  { key: 'sweep_rules', label: 'Sweep rules', description: 'Create and automate overnight sweep rules' },
   { key: 'repo_trading', label: 'Repo trading', description: 'Place and manage repo orders with providers' },
+  { key: 'repo_market_data', label: 'Repo market data', description: 'Live SOFR / EFFR / repo benchmark feeds' },
   { key: 'dual_auth_approvals', label: 'Dual-authorization approvals', description: 'Maker/checker queue for high-value operations' },
+  { key: 'audit_trail', label: 'Audit trail', description: 'Hash-chained tamper-evident ledger of every operation' },
+  { key: 'role_management', label: 'Role management', description: 'Organization roles, delegation and access control' },
   { key: 'developer_api', label: 'Developer API', description: 'Create and manage sandbox API keys' },
+  { key: 'webhooks', label: 'Webhooks', description: 'Event-driven HTTP push with HMAC-SHA256 signing and retries' },
+  { key: 'sandbox_keys', label: 'Sandbox keys', description: 'Isolated test keys against sandbox data' },
+  { key: 'integrations', label: 'Bank integrations', description: 'Plaid, Salt Edge and Mono bank links' },
+  { key: 'executive_reports', label: 'Executive reports', description: 'Scheduled and on-demand executive treasury reports' },
+  { key: 'goals', label: 'Savings goals', description: 'Goal-based saving and funding progress tracking' },
+  { key: 'ai_concierge', label: 'ALIC AI concierge', description: 'AI liquidity assistant with natural-language queries' },
 ];
 
 export interface FeatureStatus {
@@ -526,6 +805,46 @@ export interface DeliverySettings {
   frequency: 'daily' | 'weekly' | 'monthly';
   includeCharts: boolean;
   recipients: string[];
+  /** Optional user-chosen report template for scheduled deliveries; empty/
+   *  unknown falls back to the frequency-matched default template. */
+  templateId?: string;
+}
+
+/** One scheduled-report delivery attempt (jobs.ts runReportDelivery). */
+/** Effective SMTP transport health for the admin Health panel — mirrors
+ *  mailer.smtpHealth(): named provider, endpoint, credential PRESENCE (never
+ *  values) and the last verify handshake result. */
+export interface SmtpMailHealth {
+  provider: string;
+  host: string;
+  port: number;
+  secure: boolean;                 // implicit TLS when true, STARTTLS when false
+  configured: boolean;             // endpoint resolvable from env/preset
+  credsPresent: boolean;           // SMTP_USER + SMTP_PASS present (boolean only)
+  transportReady: boolean;         // live transport resolved in-process
+  lastVerifyAt?: string;           // absent until the first verify handshake ran
+  lastVerifyOk?: boolean;
+  lastVerifyError?: string;
+}
+
+export interface ReportDeliveryRecord {
+  at: string;          // ISO timestamp of the delivery attempt
+  frequency: 'daily' | 'weekly' | 'monthly';
+  template: string;    // report template name as titled in the email
+  recipients: string[]; // primary recipient + every extra recipient actually emailed
+  pdfSizeBytes: number;
+  status: 'sent' | 'failed';
+  error?: string;      // set when status === 'failed' (trimmed)
+}
+
+/** Per-user report-delivery overview for the admin panel. */
+export interface ReportDeliveryAccountOverview {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  deliveryEnabled: boolean;
+  frequency: DeliverySettings['frequency'] | null;
+  history: ReportDeliveryRecord[]; // latest first, bounded
 }
 
 // ---- Account settings ----
@@ -795,6 +1114,8 @@ export interface UserActivity {
   sweeps30d: number;
   volume30d: number;
   events: { action: string; at: string; ip: string }[];
+  /** Plan, role and status changes made by administrators, newest first. */
+  history: AccountChangeEntry[];
 }
 
 // ---- Global settings (platform-wide configuration) ----
@@ -812,6 +1133,47 @@ export interface BrandingSettings {
   customDomainVerified: boolean;
 }
 
+// ---- Savings goals (P1 roadmap) ----
+/** A client goal: target amount/currency by target date, optional funding
+ *  account and monthly contribution plan. `progress`/`funded`/`onTrack` come
+ *  from the API derived from live balances — never sent by the client. */
+export interface Goal {
+  id: string;
+  userId: string;
+  name: string;
+  currency: string;
+  targetAmount: number;
+  targetDate?: string;          // ISO date
+  accountId?: string;           // funding wallet/account id
+  monthlyPlanned: number;
+  note?: string;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Goal + server-derived progress for the Dashboard widget. */
+export interface GoalProgress extends Goal {
+  funded: number;               // current balance of the funding account (0 if none)
+  progressPct: number;          // 0–100, clamped
+  monthsLeft: number | null;    // from targetDate when set
+  onTrack: boolean;             // monthlyPlanned × monthsLeft ≥ remaining (heuristic)
+}
+
+/** Public projection of branding — safe to serve unauthenticated (no secrets,
+ *  no URLs beyond the uploaded logo/favicon). Consumed by the auth pages so
+ *  the login hero headline and wordmark follow Admin → Global Settings →
+ *  Branding instead of hardcoded copy. */
+export interface PublicBranding {
+  platformName: string;
+  tagline: string;
+  logoUrl: string;
+  faviconUrl: string;
+  primaryColor: string;
+  accentColor: string;
+  loginHeroHeadline: string;
+}
+
 export interface LocalizationSettings {
   defaultLanguage: string;
   enabledLanguages: string[];
@@ -824,7 +1186,7 @@ export interface LocalizationSettings {
 
 export interface EmailSettings {
   enabled: boolean;
-  provider: 'smtp' | 'sendgrid' | 'postmark' | 'ses';
+  provider: 'smtp' | 'sendgrid' | 'postmark' | 'ses' | 'maildog';
   smtpHost: string;
   smtpPort: number;
   smtpUser: string;
@@ -946,12 +1308,22 @@ export interface ChatThreadInfo {
   updatedAt: string;
 }
 
+/** Live snapshot served on SSE connect and after each balance-moving event. */
+export interface RealtimeSnapshot {
+  totalBalance: number;
+  accounts: number;
+  timestamp: string;
+}
+
 export interface AppNotification {
   id: string;
   userId: string;
   kind: 'sweep' | 'alert' | 'chat' | 'team' | 'billing' | 'security' | 'compliance' | 'repo';
   title: string;
   detail: string;
+  /** In-app deep link (SPA route, e.g. /wallets). Clicking the notification
+   *  navigates here; empty string = no destination (bell stays on read-toggle). */
+  link: string;
   at: string;
   read: boolean;
 }
@@ -980,6 +1352,10 @@ export interface ApiKeyInfo {
   id: string;
   name: string;
   maskedKey: string;
+  /** 'live' keys get the 1000 req/min tier and full endpoint access;
+   *  'test' keys (sk_test_…) are rate-limited to 100 req/min and hard-blocked
+   *  from every money-moving endpoint. */
+  mode?: 'live' | 'test';
   permissions: string[];
   createdAt: string;
   lastUsedAt?: string;
@@ -1019,6 +1395,11 @@ export type OnboardingStatus =
 export type OnboardingRiskTier = 1 | 2 | 3;
 export type OnboardingCheckStatus = 'pending' | 'passed' | 'flagged' | 'failed';
 
+export type OnboardingDocumentCategory =
+  | 'government_id' | 'selfie' | 'proof_of_address'
+  | 'incorporation' | 'ownership' | 'authority' | 'financials'
+  | 'bank_letter' | 'source_of_wealth';
+
 export interface OnboardingCheck {
   id: string;
   stage: number;
@@ -1030,7 +1411,7 @@ export interface OnboardingCheck {
 
 export interface OnboardingDocument {
   id: string;
-  category: 'government_id' | 'selfie' | 'proof_of_address' | 'incorporation' | 'ownership' | 'authority' | 'financials';
+  category: OnboardingDocumentCategory;
   name: string;
   size: number;
   uploadedAt: string;
@@ -1075,6 +1456,82 @@ export interface CorporateKybData {
   boardResolutionConfirmed: boolean;
 }
 
+/** Dynamic risk-assessment questionnaire answers (scored server-side into
+ *  the 1/2/3 risk tier and EDD requirement). */
+export interface OnboardingRiskAnswers {
+  industry: string;
+  expectedMonthlyVolumeUsd: number;
+  /** Free-text jurisdictions the entity operates in / serves. */
+  operatingJurisdictions: string[];
+  sourceOfFunds: string;
+  cryptoExposure: 'none' | 'occasional' | 'frequent';
+  pepExposure: 'none' | 'self' | 'family_member' | 'close_associate';
+  cashIntensive: boolean;
+}
+
+/** Watchlist a screening hit came from (rules-based engine — no external API). */
+export type ScreeningListId =
+  | 'ofac_sdn' | 'un_sc_sanctions' | 'eu_sanctions' | 'peps'
+  | 'adverse_media' | 'fatf_high_risk';
+
+export interface OnboardingScreeningHit {
+  list: ScreeningListId;
+  listLabel: string;
+  /** The name/entity that was screened. */
+  subject: string;
+  subjectRole: string;
+  /** Watchlist entry or keyword that produced the hit. */
+  matchedEntry: string;
+  /** Fuzzy-match confidence 0..1 (1 = exact normalized match). */
+  score: number;
+  decision: 'match' | 'possible';
+  detail: string;
+}
+
+/** Result of the rules-based AML/sanctions screening pass stored on the
+ *  application. Re-runnable by compliance via the admin rescreen endpoint. */
+export interface OnboardingScreening {
+  engine: 'rules';
+  screenedAt: string;
+  subjects: { name: string; role: string }[];
+  listsChecked: ScreeningListId[];
+  hits: OnboardingScreeningHit[];
+  clear: boolean;
+}
+
+/** Versioned consent/terms acceptance recorded at submission. */
+export interface OnboardingConsent {
+  id: string;
+  document: 'terms' | 'privacy' | 'aml' | 'data_processing';
+  version: string;
+  acceptedAt: string;
+}
+
+export type OnboardingBankVerifyStatus = 'pending' | 'verified' | 'flagged';
+export type OnboardingBankVerifyMethod = 'account_link' | 'micro_deposit' | 'admin_confirm' | 'name_match';
+
+export interface OnboardingBankVerification {
+  status: OnboardingBankVerifyStatus;
+  method: OnboardingBankVerifyMethod;
+  bankAccountId?: string;
+  accountHolder: string;
+  /** Simulated micro-deposit amounts in cents the applicant must echo back.
+   *  Only ever returned to the account owner (this is their own application);
+   *  admins see status, not the amounts. */
+  depositAmounts?: number[];
+  attempts: number;
+  createdAt: string;
+  verifiedAt?: string;
+  confirmedBy?: string;
+}
+
+/** One round of the requested-information loop (admin → applicant). */
+export interface OnboardingInfoRequest {
+  note: string;
+  at: string;
+  by: string;
+}
+
 export interface OnboardingApplication {
   id: string;
   userId: string;
@@ -1090,6 +1547,23 @@ export interface OnboardingApplication {
   requiresEdd: boolean;
   bankAccountHolder?: string;
   bankVerified: boolean;
+  /** Bank-source verification state (micro-deposit / admin confirm). */
+  bankVerification?: OnboardingBankVerification;
+  /** Risk questionnaire answers captured during the wizard. */
+  questionnaire?: OnboardingRiskAnswers;
+  /** Rules-based AML/sanctions screening result (re-runnable by compliance). */
+  screening?: OnboardingScreening;
+  /** Versioned consent records captured at submission. */
+  consents?: OnboardingConsent[];
+  /** Extra document categories required because EDD was triggered. */
+  eddDocuments?: OnboardingDocumentCategory[];
+  /** Requested-information loop log (admin notes to the applicant). */
+  infoRequests?: OnboardingInfoRequest[];
+  /** Wizard step the draft autosave last parked on (resume hint). */
+  draftStep?: number;
+  /** Default per-account transfer limits implied by the assigned risk tier,
+   *  applied to the applicant's bank accounts at approval. */
+  transferLimits?: { daily: number; monthly: number; single: number };
   submittedAt?: string;
   reviewedBy?: string;
   reviewedAt?: string;
@@ -1104,12 +1578,44 @@ export interface OnboardingSubmitInput {
   country: string;
   personal?: PersonalKycData;
   corporate?: CorporateKybData;
-  documents: { category: OnboardingDocument['category']; name: string; size: number }[];
+  documents: { category: OnboardingDocumentCategory; name: string; size: number }[];
   declarations: {
     accurate: boolean;
     sanctions: boolean;
     beneficialOwnership: boolean;
   };
+  /** Dynamic risk questionnaire answers (optional for API compatibility —
+   *  the wizard always sends them). */
+  questionnaire?: OnboardingRiskAnswers;
+  /** Versioned consent acceptances (terms/privacy/aml/data_processing). */
+  consents?: { document: OnboardingConsent['document']; version: string }[];
+}
+
+/** Autosave payload for the onboarding wizard draft (all fields optional). */
+export interface OnboardingDraftInput {
+  entityType?: KycEntityType;
+  country?: string;
+  personal?: PersonalKycData;
+  corporate?: CorporateKybData;
+  draftStep?: number;
+}
+
+/** Bank-source verification during onboarding: declare/link the account,
+ *  then confirm the simulated micro-deposit amounts (or let compliance
+ *  confirm manually for higher-risk files). */
+export interface OnboardingBankVerificationInput {
+  accountHolder: string;
+  /** Existing bank account id (must belong to the applicant). */
+  bankAccountId?: string;
+  /** Or declare a new account to be created unverified. */
+  bank?: {
+    institutionName: string;
+    accountName: string;
+    mask?: string;
+    currency?: string;
+  };
+  /** Micro-deposit confirmation: the amounts (cents) shown to the applicant. */
+  depositAmounts?: number[];
 }
 
 export interface OnboardingCase extends OnboardingApplication {
@@ -1213,6 +1719,7 @@ export interface Beneficiary {
 
 /** FX quote with transparent rate + spread disclosure. */
 export interface FxQuote {
+  id: string;                      // opaque quote id — submit on convert to consume
   fromCurrency: string;
   toCurrency: string;
   midRate: number;                 // market mid rate
@@ -1221,6 +1728,7 @@ export interface FxQuote {
   fromAmount: number;
   toAmount: number;                // fromAmount × clientRate
   expiresAt: string;               // quote lock expiry (5 min)
+  consumedAt?: string;             // set once executed (single-use, idempotent)
   source: string;                  // rate source disclosure
 }
 
@@ -1275,8 +1783,39 @@ export interface TodayFundFlow {
   totalVolume: number;
   targetAccounts: { id: string; name: string; type: string; currency: string; balance: number }[];
   violations: FundFlowViolation[]; // currently-firing alert rules
-  recent: { id: string; description: string; amount: number; status: 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed'; at: string }[];
+  recent: { id: string; description: string; amount: number; status: 'pending' | 'swept_out' | 'returned' | 'earned' | 'failed' | 'cancelled'; at: string }[];
   generatedAt: string;
+}
+
+// ── Repo auto-rollover events ──────────────────────────────────────
+
+/** One upcoming auto-rollover: an open trade with the policy on. */
+export interface UpcomingRollover {
+  tradeId: string;
+  providerId: string;
+  currency: string;
+  amount: number;
+  ratePct: number;
+  interestAmount: number;
+  /** Amount that will roll: principal + accrued interest. */
+  rolledAmount: number;
+  maturityDate: string;   // YYYY-MM-DD
+  /** Calendar days until maturity (floored at 0). */
+  daysUntil: number;
+  /** Chain depth already behind this trade (0 = first leg). */
+  rolloverCount: number;
+  openDate: string;
+}
+
+/** Envelope of GET /api/repo/rollovers/upcoming. */
+export interface UpcomingRolloversResponse {
+  asOf: string;
+  upcoming: UpcomingRollover[];
+  totals: {
+    count: number;
+    nextMaturityDate?: string;
+    nextMaturityAmount?: number;
+  };
 }
 
 // ── Didit identity verification ───────────────────────────────────────────────
@@ -1357,3 +1896,8 @@ export interface SystemStatusReport {
   /** Most recent sweep execution, when any exists. */
   lastSweepAt?: string;
 }
+
+// ── Lifecycle registry ───────────────────────────────────────────────────────
+// Every stateful record's states + legal transitions, declared once. API guards,
+// UI badges/actions and GET /api/meta/lifecycles all read this table.
+export * from './lifecycle.js';
