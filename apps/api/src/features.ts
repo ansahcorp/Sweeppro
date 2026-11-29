@@ -1306,6 +1306,13 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-11.4', date: '2026-12-01', title: 'Repo venues as sweep-rule allocation targets',
+    changes: [
+      { type: 'added', text: 'Sweep-rule allocations can now target repo portfolios: the "Portfolio allocation" picker in Create/Edit sweep rule lists every open fund portfolio AND the user\'s repo venues (live quote rate, provider, currency, term). A repo allocation deploys nightly as a repo `sweep_in` order through the same venue pipeline as manual repo orders — order minimums, venue maxAmount headroom (net of open trades and pending orders), currency match, and the plan\'s `repo_trading` feature gate all apply. Placement is async; rejected/failed orders simply don\'t count as placed and the self-healing pass reroutes the remainder to other allocations. Repo deployments book `repo_out` money events on settlement — no double-counted `sweep_out`.' },
+      { type: 'changed', text: '`SweepRule.portfolioId` / `allocations[].portfolioId` are now soft references (DB foreign key dropped): they may name a fund portfolio or a repo venue id. Engine behavior for fund portfolios is unchanged.' },
+    ],
+  },
+  {
     version: '2026-11.3', date: '2026-12-01', title: 'Security hardening — wallet mint fix, transfer ownership, webhook SSRF guard',
     changes: [
       { type: 'fixed', text: 'Wallet operations no longer accept `receive`: POST /api/wallets/:id/operations previously credited arbitrary balances with no funding source. Inbound funds now arrive only through deposits, partner settlements (MyStocks/BNY), or recorded ledger events — the Wallets page Receive button is removed.' },

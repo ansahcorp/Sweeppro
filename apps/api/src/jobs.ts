@@ -7,7 +7,8 @@ import { db, sha, brandName } from './store.js';
 import { sendEmail, sendNotificationEmail } from './mailer.js';
 import { generateReport } from './reports.js';
 import { kvGet, kvSet } from './kv.js';
-import { settleMaturedRepo, repoOrders } from './repoBroker.js';
+import { settleMaturedRepo, repoOrders, repoTrades, portfolioFor, placeRepoOrder } from './repoBroker.js';
+import { planForUser, featureEnabled } from './planFeatures.js';
 import { syncAllAccounts, recordAccountActivity } from './bankSync.js';
 import { recordReconciliationException } from './reconciliation.js';
 import { CONFIG } from './config.js';
@@ -48,7 +49,10 @@ function emitJobEvent(e: JobEvent): void { jobEventSink?.(e); }
 //     floor is restored. Whole transactions are returned, so returning may
 //     overshoot the floor — bounded by the ceiling, never past maxBalance.
 // `now` is injectable so tests can run the pass deterministically.
-export function runNightlySweeps(now: Date = new Date()): void {
+// Async because repo-venue allocations place real repo orders; rules without
+// repo allocations still complete fully synchronously (no await is reached),
+// so existing synchronous callers/tests are unaffected.
+export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
   const isNow = now;
   const dow = isNow.getUTCDay();                       // 0=Sun .. 6=Sat
   const isWeekend = dow === 0 || dow === 6;
@@ -59,6 +63,8 @@ export function runNightlySweeps(now: Date = new Date()): void {
   const minSweep = db.settings.minSweepAmount ?? CONFIG.platform.manualSweepMinAmount;
 
   let swept = 0, totalAmount = 0;
+  // planForUser hits Prisma — cache the repo_trading gate per user per run.
+  const repoFeatureCache = new Map<string, boolean>();
 
   for (const rule of db.sweepRules) {
     if (!rule.active) continue;
@@ -150,13 +156,71 @@ export function runNightlySweeps(now: Date = new Date()): void {
 
     const tryPlace = (portfolioId: string, amt: number): number => {
       const portfolio = db.portfolios.find(p => p.id === portfolioId);
-      if (!portfolio || portfolio.status !== 'open') return 0;
-      const headroom = Math.max(0, portfolio.capacity - portfolio.utilized);
-      const clientUsed = db.sweepTransactions
-        .filter(t => t.userId === rule.userId && t.portfolioId === portfolio.id && t.status !== 'failed')
-        .reduce((a, t) => a + t.amount, 0);
-      const perClientHeadroom = portfolio.maxPerClient ? Math.max(0, portfolio.maxPerClient - clientUsed) : Infinity;
-      return Math.max(0, Math.min(amt, headroom, perClientHeadroom));
+      if (portfolio) {
+        if (portfolio.status !== 'open') return 0;
+        const headroom = Math.max(0, portfolio.capacity - portfolio.utilized);
+        const clientUsed = db.sweepTransactions
+          .filter(t => t.userId === rule.userId && t.portfolioId === portfolio.id && t.status !== 'failed')
+          .reduce((a, t) => a + t.amount, 0);
+        const perClientHeadroom = portfolio.maxPerClient ? Math.max(0, portfolio.maxPerClient - clientUsed) : Infinity;
+        return Math.max(0, Math.min(amt, headroom, perClientHeadroom));
+      }
+      // Repo venue: sweep allocations may target a repo portfolio. Deployment
+      // becomes a repo order (sweep_in) instead of a fund SweepTransaction —
+      // headroom is the venue max minus this user's open trades AND pending
+      // orders, and the order minimum applies.
+      const repoP = portfolioFor(rule.userId, portfolioId);
+      if (!repoP || repoP.status !== 'open') return 0;
+      if ((repoP.currency || 'USD') !== (account.currency || 'USD')) return 0;
+      if (amt < repoP.minAmount) return 0;
+      const repoDeployed = repoTrades
+        .filter(t => t.userId === rule.userId && t.repoPortfolioId === repoP.id && t.status === 'open')
+        .reduce((a, t) => a + t.amount, 0) +
+        repoOrders
+          .filter(o => o.userId === rule.userId && o.repoPortfolioId === repoP.id && ['drafted', 'submitted', 'matched'].includes(o.status))
+          .reduce((a, o) => a + o.amount, 0);
+      return Math.min(amt, Math.max(0, repoP.maxAmount - repoDeployed));
+    };
+
+    // True when the id is a repo venue (not a SweepPro fund portfolio) — the
+    // async placement path below handles those.
+    const isRepoVenue = (portfolioId: string): boolean =>
+      !db.portfolios.some(p => p.id === portfolioId) && !!portfolioFor(rule.userId, portfolioId);
+
+    // Repo placements are async (venue order lifecycle) — resolved per call so
+    // pass-1 and pass-2 self-healing share the same accounting.
+    const placeRepoAlloc = async (repoPortfolioId: string, amt: number): Promise<void> => {
+      // Same plan gate as POST /api/repo/orders — a sweep must not route
+      // around a disabled repo_trading feature. Cached per user per run.
+      let allowed = repoFeatureCache.get(rule.userId);
+      if (allowed === undefined) {
+        allowed = featureEnabled(await planForUser(rule.userId), 'repo_trading');
+        repoFeatureCache.set(rule.userId, allowed);
+      }
+      if (!allowed) {
+        console.log(`[jobs] Sweep repo allocation skipped — repo_trading disabled for ${rule.userId}`);
+        return;
+      }
+      const { order, error } = await placeRepoOrder({
+        userId: rule.userId, repoPortfolioId, side: 'sweep_in', amount: amt,
+        // Unique per (rule, run, venue, placement): pass-2 may legitimately
+        // place a second order into the same venue for the remainder —
+        // `placed` differs each time. The venue id MUST be in the key:
+        // placeRepoOrder dedups on (userId, idempotencyKey) alone, so two
+        // different venues sharing a key would replay the first order.
+        idempotencyKey: `sweep-${rule.id}-${isNow.toISOString()}-${repoPortfolioId}-${placed}`,
+      });
+      if (error || ['failed', 'rejected', 'cancelled'].includes(order.status)) {
+        console.log(`[jobs] Sweep repo placement refused: ${rule.id} → ${repoPortfolioId} (${error ?? order.rejectionReason ?? order.status})`);
+        return;
+      }
+      recordAccountActivity(account.id, -Math.round(amt * 100));
+      deployed.push({ portfolioId: repoPortfolioId, amount: amt });
+      placed += amt;
+      totalAmount += amt;
+      swept++;
+      // No sweep_out money event here: bookTrade() emits repo_out when the
+      // order settles — emitting both would double-count the same movement.
     };
 
     const place = (portfolioId: string, amt: number): void => {
@@ -195,10 +259,16 @@ export function runNightlySweeps(now: Date = new Date()): void {
     };
 
     // Pass 1: allocation-tree shares (primary first), clipping to capacity.
+    // Repo venues take the async order path; fund portfolios stay synchronous
+    // — a rule with only fund allocations completes with no await at all, so
+    // synchronous callers/tests observe the same behavior as before.
     for (const alloc of allocs.slice().sort((a, b) => b.percent - a.percent)) {
       const share = Math.round(amount * (alloc.percent / 100));
       const take = tryPlace(alloc.portfolioId, Math.min(share, amount - placed));
-      if (take >= minSweep) place(alloc.portfolioId, take);
+      if (take >= minSweep) {
+        if (isRepoVenue(alloc.portfolioId)) await placeRepoAlloc(alloc.portfolioId, take);
+        else place(alloc.portfolioId, take);
+      }
     }
     // Pass 2 (self-healing): overflow into the fallback portfolio, then any
     // allocation with remaining capacity — keeps idle cash from staying put
@@ -207,12 +277,18 @@ export function runNightlySweeps(now: Date = new Date()): void {
       const overflow = amount - placed;
       if (fallbackId && fallbackId !== allocs.find(a => a.percent === Math.max(...allocs.map(x => x.percent)))?.portfolioId) {
         const take = tryPlace(fallbackId, overflow);
-        if (take >= minSweep) place(fallbackId, take);
+        if (take >= minSweep) {
+          if (isRepoVenue(fallbackId)) await placeRepoAlloc(fallbackId, take);
+          else place(fallbackId, take);
+        }
       }
       for (const alloc of allocs.slice().sort((a, b) => b.percent - a.percent)) {
         if (amount - placed < minSweep) break;
         const take = tryPlace(alloc.portfolioId, amount - placed);
-        if (take >= minSweep) place(alloc.portfolioId, take);
+        if (take >= minSweep) {
+          if (isRepoVenue(alloc.portfolioId)) await placeRepoAlloc(alloc.portfolioId, take);
+          else place(alloc.portfolioId, take);
+        }
       }
       // Pass 3 (last resort): refund the still-unplaceable remainder by NOT
       // debiting it from the account — the account debit below uses `placed`.
@@ -740,7 +816,7 @@ function fireRuleLastRun(ruleId: string, at: string): void {
 
 export function startJobs(): void {
   // Nightly sweeps at 18:00 UTC
-  cron.schedule('0 18 * * *', () => { try { runNightlySweeps(); } catch (e) { console.error('[jobs] Nightly sweep error:', e); } }, { timezone: 'UTC' });
+  cron.schedule('0 18 * * *', () => { void runNightlySweeps().catch(e => console.error('[jobs] Nightly sweep error:', e)); }, { timezone: 'UTC' });
 
   // Interest credit at 06:00 UTC
   cron.schedule('0 6 * * *', () => { try { runInterestCredit(); } catch (e) { console.error('[jobs] Interest credit error:', e); } }, { timezone: 'UTC' });

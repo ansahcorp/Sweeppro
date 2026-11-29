@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
-import type { BankAccount, Portfolio, SweepRule, TriggerType } from '@sweeppro/shared';
+import type { BankAccount, Portfolio, RepoPortfolio, SweepRule, TriggerType } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { Badge, EmptyState, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtMoney, usePagedRows } from '../../components/ui';
@@ -15,6 +15,8 @@ interface FormState {
   riskTolerance: SweepRule['riskTolerance'];
 }
 
+type RepoPortfolioQuote = RepoPortfolio & { quoteRatePct: number; providerName: string };
+
 export default function SweepRules() {
   const qc = useQueryClient();
   const { data: rules, isLoading } = useQuery({ queryKey: ['rules'], queryFn: () => api.get<SweepRule[]>('/rules') });
@@ -22,6 +24,17 @@ export default function SweepRules() {
   const { data: accountsPage } = useQuery({ queryKey: ['accounts'], queryFn: () => api.get<{ data: BankAccount[] }>('/accounts?limit=100') });
   const accounts = accountsPage?.data;
   const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: () => api.get<Portfolio[]>('/portfolios') });
+  // Repo venues are sweep-allocation targets too — a repo allocation deploys
+  // as a repo order instead of a fund SweepTransaction. Tolerate failure
+  // (feature off / not provisioned): the picker simply shows fund portfolios.
+  const { data: repoPortfolios } = useQuery({
+    queryKey: ['repo-portfolios'],
+    queryFn: async (): Promise<RepoPortfolioQuote[]> => {
+      try { return await api.get<RepoPortfolioQuote[]>('/repo/portfolios'); }
+      catch { return []; }
+    },
+    retry: false,
+  });
 
   const [modal, setModal] = useState(false);
   const [review, setReview] = useState(false);
@@ -40,6 +53,19 @@ export default function SweepRules() {
   }
 
   const allocTotal = useMemo(() => form.allocations.reduce((a, x) => a + (Number(x.percent) || 0), 0), [form.allocations]);
+
+  // Every investable venue: open fund portfolios plus the user's repo venues
+  // (repo rows carry a live quote rate + provider instead of targetApy).
+  const allocOptions = useMemo(() => [
+    ...(portfolios ?? []).filter(p => p.status === 'open').map(p => ({
+      value: p.id, label: p.name,
+      hint: `${(p.targetApy * 100).toFixed(1)}% APY`, keywords: `${p.riskLevel} ${p.type} fund`,
+    })),
+    ...(repoPortfolios ?? []).filter(p => p.status === 'open').map(p => ({
+      value: p.id, label: p.name,
+      hint: `${p.quoteRatePct.toFixed(3)}% repo · ${p.currency}`, keywords: `${p.providerName} repo ${p.currency} ${p.termDays}d ${p.rateBasis}`,
+    })),
+  ], [portfolios, repoPortfolios]);
 
   const invalidate = () => { qc.invalidateQueries({ queryKey: ['rules'] }); };
 
@@ -72,7 +98,7 @@ export default function SweepRules() {
 
   const openCreate = () => {
     setEdit(null); setError(''); setReview(false);
-    setForm({ ...defaultForm(), accountId: accounts?.[0]?.id ?? '', allocations: [{ portfolioId: portfolios?.[0]?.id ?? '', percent: 100 }] });
+    setForm({ ...defaultForm(), accountId: accounts?.[0]?.id ?? '', allocations: [{ portfolioId: allocOptions[0]?.value ?? '', percent: 100 }] });
     setModal(true);
   };
 
@@ -104,7 +130,10 @@ export default function SweepRules() {
     const a = accounts?.find(x => x.id === id);
     return a ? `${a.institutionName} ••${a.mask}` : '—';
   };
-  const portName = (id: string) => portfolios?.find(p => p.id === id)?.name ?? '—';
+  const portName = (id: string) =>
+    portfolios?.find(p => p.id === id)?.name
+    ?? repoPortfolios?.find(p => p.id === id)?.name
+    ?? '—';
 
   const ruleRows = usePagedRows(rules ?? [], [rules]);
 
@@ -289,10 +318,7 @@ export default function SweepRules() {
                       value={a.portfolioId}
                       onChange={v => setAlloc(i, { portfolioId: v })}
                       ariaLabel="Allocation portfolio"
-                      options={(portfolios ?? []).filter(p => p.status === 'open').map(p => ({
-                        value: p.id, label: p.name,
-                        hint: `${(p.targetApy * 100).toFixed(1)}%`, keywords: `${p.riskLevel} ${p.type}`,
-                      }))}
+                      options={allocOptions}
                     />
                     <input className="input w-24" type="number" min={0} max={100} value={a.percent}
                       onChange={e => setAlloc(i, { percent: Number(e.target.value) })} />
@@ -306,7 +332,7 @@ export default function SweepRules() {
               </div>
               {form.allocations.length < 4 && (
                 <button type="button" className="mt-2 text-xs font-semibold text-accent hover:underline"
-                  onClick={() => setForm(f => ({ ...f, allocations: [...f.allocations, { portfolioId: portfolios?.[0]?.id ?? '', percent: 0 }] }))}>
+                  onClick={() => setForm(f => ({ ...f, allocations: [...f.allocations, { portfolioId: allocOptions[0]?.value ?? '', percent: 0 }] }))}>
                   + Add portfolio
                 </button>
               )}

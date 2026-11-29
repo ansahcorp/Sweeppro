@@ -161,7 +161,6 @@ model Portfolio {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  sweepRules        SweepRule[]
   sweepTransactions SweepTransaction[]
 }
 
@@ -195,7 +194,8 @@ model SweepRule {
   updatedAt        DateTime @updatedAt
 
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  portfolio    Portfolio         @relation(fields: [portfolioId], references: [id])
+  // portfolioId is a SOFT reference: it may name a fund Portfolio OR a repo
+  // venue (repo portfolios live outside this table), so no FK is possible.
   transactions SweepTransaction[]
 
   @@index([userId])
