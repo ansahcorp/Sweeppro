@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Check, Loader2, X } from 'lucide-react';
 import { api } from '../api';
+import { brandName } from '../branding';
 
 const OAUTH_PROVIDERS = ['quickbooks', 'xero', 'sage', 'freshbooks', 'zoho'];
 
@@ -77,7 +78,7 @@ export default function OAuthCallback() {
       window.opener?.postMessage(result, window.location.origin);
     } catch { /* opener refused — nothing more this page can do */ }
     const t = setTimeout(() => window.close(), 1200);
-    document.title = `SweepPro OAuth — ${result.ok ? 'connected' : 'failed'}`;
+    document.title = `${brandName()} OAuth — ${result.ok ? 'connected' : 'failed'}`;
     return () => clearTimeout(t);
   }, [result]);
 

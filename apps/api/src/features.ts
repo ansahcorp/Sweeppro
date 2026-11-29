@@ -15,7 +15,7 @@ import {
   Goal, GoalProgress,
 } from '@sweeppro/shared';
 import { prisma } from './prisma.js';
-import { db, sha, PLANS } from './store.js';
+import { db, sha, PLANS, brandName } from './store.js';
 import { dailySeries, forecast, optimizeThreshold } from './forecast.js';
 import { repoTrades, repoPositionsFor, repoLedger } from './repoBroker.js';
 import { dispatchWebhook, generateWebhookSecret } from './webhooks.js';
@@ -31,7 +31,8 @@ import type { AppNotification } from '@sweeppro/shared';
 /** Fire-and-forget notification email (branded HTML, graceful on failure). */
 async function notifyEmail(to: string, subject: string, text: string): Promise<void> {
   try {
-    const title = subject.replace(/^SweepPro — /, '');
+    const prefix = `${brandName()} — `;
+    const title = subject.startsWith(prefix) ? subject.slice(prefix.length) : subject;
     await sendNotificationEmail(to, title, text);
   } catch { /* side-effect free when unconfigured */ }
 }
@@ -340,7 +341,7 @@ export async function evaluateAlertRules(userId: string): Promise<number> {
       if (channels.includes('in_app')) notifyFn(userId, 'alert', title, detail);
       if (channels.includes('email')) {
         const user = db.users.find(u => u.id === userId);
-        if (user) void notifyEmail(user.email, `SweepPro alert: ${title}`, `${detail}\n\nManage your alerts in the SweepPro portal.`);
+        if (user) void notifyEmail(user.email, `${brandName()} alert: ${title}`, `${detail}\n\nManage your alerts in the ${brandName()} portal.`);
       }
       dispatchWebhook(allHooksFor(userId) as never, 'platform.alert', { userId, ruleId: rule.id, title, detail });
       pushSse(userId, 'alert', { title, detail });
@@ -1014,8 +1015,8 @@ featureRouter.post('/api/auth/email/verify-request', authOf, async (req: Aug, re
   const url = `${base}/verify-email?token=${raw}`;
   const r = await sendEmail({
     to: user.email,
-    subject: 'SweepPro — Verify your email',
-    text: `Welcome to SweepPro.\n\nConfirm your email address:\n${url}\n\nThe link expires in 24 hours. If you didn't request this, ignore this email.`,
+    subject: `${brandName()} — Verify your email`,
+    text: `Welcome to ${brandName()}.\n\nConfirm your email address:\n${url}\n\nThe link expires in 24 hours. If you didn't request this, ignore this email.`,
     html: authEmailHtml('Verify email', url, 'The link expires in 24 hours and can be used once.'),
   });
   if (!r.ok) {
@@ -1081,9 +1082,9 @@ featureRouter.post('/api/auth/magic-link/request', async (req: Request, res: Res
       // in logs (response stays 200 — never disclose account existence).
       const r = await sendEmail({
         to: user.email,
-        subject: 'SweepPro — Your sign-in link',
+        subject: `${brandName()} — Your sign-in link`,
         text: `Sign in with one click:\n${url}\n\nThe link expires in 15 minutes and can be used once.`,
-        html: authEmailHtml('Sign in to SweepPro', url, 'The link expires in 15 minutes and can be used once.'),
+        html: authEmailHtml(`Sign in to ${brandName()}`, url, 'The link expires in 15 minutes and can be used once.'),
       });
       if (!r.ok) logger.error({ err: r.error }, 'magic-link delivery failed');
     }

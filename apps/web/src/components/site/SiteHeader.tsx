@@ -6,6 +6,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useBranding } from '../../branding';
 
 const FEATURES_MENU: { icon: LucideIcon; title: string; desc: string; to: string }[] = [
   { icon: ArrowLeftRight, title: 'Automated Sweep Rules', desc: 'Thresholds, schedules, and buffers — funds move themselves.', to: '/features#sweeps' },
@@ -67,6 +68,8 @@ export default function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [dark, setDark] = useState(getTheme);
   const navigate = useNavigate();
+  const brand = useBranding();
+  const brandInitial = (brand.platformName || 'S').trim().charAt(0).toUpperCase();
 
   // Navigate to the landing page if needed, then smooth-scroll to a section (#pricing…)
   const gotoSection = (hash: string) => {
@@ -105,8 +108,8 @@ export default function SiteHeader() {
     }`}>
       <div className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
         <Link to="/" className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">S</div>
-          <span className={`font-heading font-bold tracking-tight ${'text-text'}`}>SweepPro</span>
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">{brandInitial}</div>
+          <span className={`font-heading font-bold tracking-tight ${'text-text'}`}>{brand.platformName}</span>
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">

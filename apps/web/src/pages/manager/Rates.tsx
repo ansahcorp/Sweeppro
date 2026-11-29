@@ -7,8 +7,10 @@ import { Badge, Modal, PageHeader, Spinner, TablePager, fmtMoney, usePagedRows }
 import Reveal from '../../components/Reveal';
 import { Bar, BarChart, Line, LineChart, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import { GlassChartCard } from '../../components/charts';
+import { useBranding } from '../../branding';
 
 export default function Rates() {
+  const brand = useBranding();
   const qc = useQueryClient();
   const { data: rates, isLoading } = useQuery({ queryKey: ['manager-rates'], queryFn: () => api.get<PortfolioRate[]>('/manager/rates') });
   const { data: portfolios } = useQuery({ queryKey: ['portfolios'], queryFn: () => api.get<Portfolio[]>('/portfolios') });
@@ -102,7 +104,7 @@ export default function Rates() {
                   <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => `${v}%`} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Bar dataKey="market" fill="rgb(var(--c-info))" radius={[4, 4, 0, 0]} name="Market benchmark" />
-                  <Bar dataKey="ours" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="SweepPro rate" />
+                  <Bar dataKey="ours" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name={`${brand.platformName} rate`} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

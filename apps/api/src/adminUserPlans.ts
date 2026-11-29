@@ -11,7 +11,7 @@
 
 import type { AdminUserRow } from '@sweeppro/shared';
 import { resolvePlan } from './planFeatures.js';
-import { PLANS, billing } from './store.js';
+import { PLANS, billing, brandName } from './store.js';
 
 export type AdminUserSource = {
   id: string;
@@ -70,7 +70,7 @@ export function adminActorLabel(actor: { name?: string | null; email?: string | 
   if (name) return name;
   const email = (actor?.email ?? '').trim();
   if (email) return email;
-  return 'A SweepPro administrator';
+  return `A ${brandName()} administrator`;
 }
 
 /**

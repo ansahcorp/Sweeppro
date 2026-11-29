@@ -6,8 +6,10 @@ import { Hero, PageHeader, Spinner, StatCard, fmtMoney } from '../../components/
 import Reveal from '../../components/Reveal';
 import { Bar, BarChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { GlassChartCard, TrendArea } from '../../components/charts';
+import { useBranding } from '../../branding';
 
 export default function AdminDashboard() {
+  const brand = useBranding();
   const { data: d, isLoading } = useQuery({ queryKey: ['admin-dashboard'], queryFn: () => api.get<AdminDashboardSummary>('/admin/dashboard') });
   if (isLoading || !d) return <Spinner />;
 
@@ -20,7 +22,7 @@ export default function AdminDashboard() {
 
       <Hero
         title="Platform control"
-        subtitle={`SweepPro production · ${d.systemStatus === 'operational' ? 'all systems operational' : `system ${d.systemStatus}`}`}
+        subtitle={`${brand.platformName} production · ${d.systemStatus === 'operational' ? 'all systems operational' : `system ${d.systemStatus}`}`}
         stats={[
           { label: 'Active users', value: String(d.activeUsers) },
           { label: 'New (30d)', value: String(d.newUsers30d) },

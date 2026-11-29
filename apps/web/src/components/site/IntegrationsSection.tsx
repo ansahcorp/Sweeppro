@@ -1,4 +1,5 @@
 import { ArrowLeftRight, Landmark, Settings, TrendingUp, type LucideIcon } from 'lucide-react';
+import { useBranding } from '../../branding';
 import Reveal from '../Reveal';
 
 type IntegrationGroup = {
@@ -90,6 +91,7 @@ function PartnerRow({ items }: { items: string[] }) {
 }
 
 export default function IntegrationsSection() {
+  const name = useBranding().platformName;
   return (
     <section className="relative overflow-hidden border-t border-border">
       <div className="relative mx-auto max-w-6xl px-6 py-20">
@@ -100,7 +102,7 @@ export default function IntegrationsSection() {
           </div>
           <h2 className="h2-section mt-4 font-bold font-heading">Plugs into the stack you already run</h2>
           <p className="mt-3 text-muted">
-            SweepPro speaks native TMS, banking, accounting, and market-data — so sweeps fire on real
+            {name} speaks native TMS, banking, accounting, and market-data — so sweeps fire on real
             positions and every result lands back in your systems of record.
           </p>
         </Reveal>
@@ -126,7 +128,7 @@ export default function IntegrationsSection() {
               <div className="mt-5 rounded-xl border border-border bg-bg/50 p-4">
                 <div className="text-xs font-semibold uppercase tracking-wide text-accent">Featured · {g.feature.name}</div>
                 <div className="mt-1 font-heading font-bold">{g.feature.headline}</div>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{g.feature.desc}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{g.feature.desc.replace(/SweepPro/g, name)}</p>
                 <div className="mt-4">
                   <div className="font-heading text-[22px] font-bold tracking-[-0.01em] text-accent">{g.feature.stat}</div>
                   <div className="text-xs text-muted">{g.feature.statLabel}</div>

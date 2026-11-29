@@ -562,6 +562,18 @@ export const globalSettings: GlobalSettings = {
   },
 };
 
+/** Live platform display name — Admin → Global Settings → Branding. Falls back
+ *  to the product default so emails, PDFs, notifications and UI chrome all
+ *  follow a rename without code changes. */
+export function brandName(): string {
+  return (globalSettings.branding?.platformName as string)?.trim() || 'SweepPro';
+}
+/** Marketing site URL for email footers/links — branding.customDomain wins. */
+export function brandSiteUrl(): string {
+  const d = (globalSettings.branding?.customDomain as string)?.trim();
+  return d ? `https://${d}` : 'https://sweep.pro';
+}
+
 // ---- API access ----
 export const apiKeys: ApiKeyInfo[] = [
   { id: 'k1', name: 'Custom Reporting Tool', maskedKey: 'sk_live_••••••••7f3a', permissions: ['read:accounts', 'read:transactions'], createdAt: iso(daysAgo(80)), lastUsedAt: iso(daysAgo(1)), expiresAt: iso(daysAgo(-285)) },

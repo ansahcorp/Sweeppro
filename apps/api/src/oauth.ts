@@ -12,6 +12,7 @@
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { CONFIG } from './config.js';
+import { brandName } from './store.js';
 
 // ── Client registry (persisted via index.ts) ─────────────────────────────────
 
@@ -238,7 +239,7 @@ export function consentPageHtml(opts: {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Authorize ${opts.clientName} — SweepPro</title>
+<title>Authorize ${opts.clientName} — ${brandName()}</title>
 <style>
   :root { color-scheme: dark; }
   body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background:#0a0e16; color:#e7ecf5; display:grid; place-items:center; min-height:100vh; }
@@ -261,7 +262,7 @@ export function consentPageHtml(opts: {
 <body>
   <form class="card" method="post" action="/oauth/authorize">
     <h1>Authorize ${opts.clientName.replace(/[<>]/g, '')}</h1>
-    <p class="sub">This app is requesting access to your SweepPro account</p>
+    <p class="sub">This app is requesting access to your ${brandName()} account</p>
     <div class="client">
       <div class="dot">${(opts.clientName[0] ?? '?').toUpperCase()}</div>
       <div><div class="name">${opts.clientName.replace(/[<>]/g, '')}</div><div class="uri">${opts.redirectUri.replace(/[<>]/g, '')}</div></div>

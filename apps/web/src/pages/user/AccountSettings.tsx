@@ -25,6 +25,7 @@ function ThemeCombobox() {
   );
 }
 import { useQrMatrix } from '../../hooks/useQrMatrix';
+import { useBranding } from '../../branding';
 
 const NOTIFICATION_OPTIONS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
   { key: 'sweepCompletion', label: 'Sweep completion', hint: 'Confirmations when overnight sweeps return' },
@@ -36,6 +37,7 @@ const NOTIFICATION_OPTIONS: { key: keyof NotificationPrefs; label: string; hint:
 ];
 
 export default function AccountSettingsPage() {
+  const brand = useBranding();
   const qc = useQueryClient();
   const { data: settings, isLoading } = useQuery({ queryKey: ['account-settings'], queryFn: () => api.get<Settings>('/settings/account') });
   const { data: sessions } = useQuery({ queryKey: ['sessions'], queryFn: () => api.get<ActiveSession[]>('/settings/account/sessions') });
@@ -320,7 +322,7 @@ export default function AccountSettingsPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           {([
             ['dataSharing', 'Share anonymized data with liquidity managers', 'Improves portfolio matching and rate offers'],
-            ['productAnalytics', 'Product usage analytics', 'Helps us improve SweepPro features'],
+            ['productAnalytics', 'Product usage analytics', `Helps us improve ${brand.platformName} features`],
             ['marketingEmails', 'Marketing emails', 'Product news and rate updates — never third-party'],
           ] as const).map(([key, label, hint]) => (
             <button key={key} onClick={() => {

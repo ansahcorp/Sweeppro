@@ -3,6 +3,7 @@
 // — including for rows written before the ledger stored the transition.
 import { describe, expect, it } from 'vitest';
 import { accountHistory, changeDetail, groupAuditByAccount, RECENT_ENTRIES_PER_ACCOUNT } from '../accountHistory.js';
+import { brandName } from '../store.js';
 
 const row = (over: Partial<Parameters<typeof accountHistory>[1][number]> = {}) => ({
   actorId: 'a1',
@@ -95,7 +96,7 @@ describe('accountHistory', () => {
 
   it('still labels the actor when the administrator account is gone', () => {
     const [entry] = accountHistory('u1', [row({ actorId: 'deleted' })], actorOf);
-    expect(entry.actorName).toBe('A SweepPro administrator');
+    expect(entry.actorName).toBe(`A ${brandName()} administrator`);
     expect(entry.actorEmail).toBeNull();
   });
 });

@@ -11,6 +11,7 @@
 //   Bloomberg  — market data (BLPAPI); falls back to FRED (St. Louis Fed) when absent
 
 import { IntegrationStatus } from '@sweeppro/shared';
+import { brandName } from './store.js';
 import { repoProviderConnections } from './repoBroker.js';
 import { getCredential, providerConfigured, providerDef } from './providerConfig.js';
 import { ssrfSafeFetch } from './ssrfGuard.js';
@@ -131,7 +132,7 @@ export async function createPlaidLinkToken(userId: string): Promise<string | nul
     body: JSON.stringify({
       client_id: clientId, secret,
       user: { client_user_id: userId },
-      client_name: 'SweepPro',
+      client_name: brandName(),
       products: ['transactions', 'auth'],
       country_codes: ['US', 'GB', 'CA'],
       language: 'en',

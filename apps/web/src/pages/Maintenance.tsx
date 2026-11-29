@@ -3,6 +3,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import { api } from '../api';
 import AuthLayout from '../components/auth/AuthLayout';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { useBranding } from '../branding';
 
 const WHO_WE_NEED = [
   { who: 'Corporate treasurers & finance teams', detail: 'Companies holding operating cash that currently sits idle in low-yield accounts.' },
@@ -25,6 +26,7 @@ const WHAT_YOU_GET = [
  * VITE_MAINTENANCE_MODE is on. Collects waitlist signups via POST /api/waitlist.
  */
 export default function Maintenance() {
+  const brand = useBranding();
   useDocumentMeta('SweepPro — Coming soon', 'SweepPro is in private beta. Join the waitlist for early access to engine-powered overnight liquidity sweeps.');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -52,7 +54,7 @@ export default function Maintenance() {
     <AuthLayout
       wide
       title="We'll be right back"
-      subtitle="SweepPro is in private beta while we onboard our first treasury partners."
+      subtitle={`${brand.platformName} is in private beta while we onboard our first treasury partners.`}
     >
       {done ? (
         <div className="rounded-2xl border border-accent/30 bg-accent/10 p-5 text-center">
@@ -106,7 +108,7 @@ export default function Maintenance() {
         </section>
 
         <section>
-          <h3 className="font-heading text-sm font-bold uppercase tracking-wide text-muted">What SweepPro does for you</h3>
+          <h3 className="font-heading text-sm font-bold uppercase tracking-wide text-muted">What {brand.platformName} does for you</h3>
           <ul className="mt-3 space-y-2.5">
             {WHAT_YOU_GET.map(item => (
               <li key={item} className="flex gap-3 text-sm text-muted">

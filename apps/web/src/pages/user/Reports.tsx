@@ -6,6 +6,7 @@ import { api, getToken } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
 import { Cashflow13wChart } from '../../components/Cashflow13wChart';
+import { brandName } from '../../branding';
 
 function downloadBlob(content: BlobPart, type: string, filename: string) {
   const blob = new Blob([content], { type });
@@ -39,7 +40,7 @@ function printReport(r: GeneratedReport) {
   const w = window.open('', '_blank', 'width=900,height=1000');
   if (!w) return;
   const esc = r.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  w.document.write(`<!doctype html><html><head><title>SweepPro — ${r.name}</title>
+  w.document.write(`<!doctype html><html><head><title>${brandName()} — ${r.name}</title>
 <style>
   body{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#111827;margin:40px auto;max-width:760px;line-height:1.55}
   h1{font-family:system-ui,sans-serif;font-size:20px;margin:0 0 4px}
@@ -47,7 +48,7 @@ function printReport(r: GeneratedReport) {
   pre{white-space:pre-wrap;margin:0}
   @media print{body{margin:16mm}}
 </style></head><body>
-<h1>SweepPro — ${r.name}</h1>
+<h1>${brandName()} — ${r.name}</h1>
 <div class="sub">${r.from} → ${r.to} · generated ${new Date(r.generatedAt).toUTCString()}</div>
 <pre>${esc}</pre>
 <script>window.onload = () => setTimeout(() => window.print(), 150);</script>

@@ -5,10 +5,12 @@ import type { DiditStatusDto } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner } from '../../components/ui';
 import { StateBadge } from '../../components/StateBadge';
+import { useBranding } from '../../branding';
 
 // Status label/tone come from the shared Didit lifecycle (StateBadge).
 
 export default function Verification() {
+  const brand = useBranding();
   const qc = useQueryClient();
   const [consented, setConsented] = useState(false);
 
@@ -32,7 +34,7 @@ export default function Verification() {
   if (status.isError) {
     return (
       <div>
-        <PageHeader title="Identity Verification" subtitle="Confirm your identity to unlock all SweepPro features" />
+        <PageHeader title="Identity Verification" subtitle={`Confirm your identity to unlock all ${brand.platformName} features`} />
         <div className="card p-6 text-sm text-muted">Could not load verification status. Please try again.</div>
       </div>
     );
@@ -105,13 +107,13 @@ export default function Verification() {
           <div className="rounded-lg border p-4 text-xs text-muted">
             <p className="mb-2 font-medium text-foreground">Consent &amp; privacy notice</p>
             <p>
-              By continuing you consent to SweepPro and its verification partner (Didit) collecting and
+              By continuing you consent to {brand.platformName} and its verification partner (Didit) collecting and
               processing your identity-document images, a biometric selfie, and device signals for the sole
               purpose of verifying your identity and screening against sanctions/PEP lists, as required by
               financial regulations. Biometric data is encrypted, used only for this check, and deleted per
               our <a className="text-accent underline" href="/legal/privacy" target="_blank" rel="noreferrer">Privacy Policy</a>.
               Verification is performed over an encrypted connection directly with Didit —
-              your document images are never stored on SweepPro servers.
+              your document images are never stored on {brand.platformName} servers.
             </p>
           </div>
 

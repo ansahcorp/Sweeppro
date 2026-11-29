@@ -15,7 +15,7 @@ import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
   type ScreenSubject,
 } from './amlScreening.js';
-import { db, passwords, sha, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings } from './store.js';
+import { db, passwords, sha, brandName, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings } from './store.js';
 import { bankAccountUpdate } from './bankAccounts.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { canEditPortfolio } from './portfolioAccess.js';
@@ -351,7 +351,7 @@ app.use((req: Request, res: Response, next: () => void) => {
   if (req.method === 'GET' && PUBLIC_MAINTENANCE_ALLOWLIST.has(req.path)) return next();
   if (req.method === 'POST' && req.path === '/api/waitlist') return next();
   return res.status(503).json({
-    error: 'SweepPro is temporarily offline for maintenance. Join the waitlist to be notified at launch.',
+    error: `${brandName()} is temporarily offline for maintenance. Join the waitlist to be notified at launch.`,
     maintenance: true,
   } as object);
 });
@@ -742,8 +742,8 @@ app.get('/api/auth/2fa/setup', auth, async (req: Request, res) => {
   if (!user) return res.status(404).json({ error: 'Not found' });
   const secret = getOrCreateTotpSecret(user.id);
   const b32 = toBase32(secret);
-  const label = encodeURIComponent(`SweepPro:${user.email}`);
-  const uri = `otpauth://totp/${label}?secret=${b32}&issuer=SweepPro&algorithm=SHA1&digits=6&period=30`;
+  const label = encodeURIComponent(`${brandName()}:${user.email}`);
+  const uri = `otpauth://totp/${label}?secret=${b32}&issuer=${encodeURIComponent(brandName())}&algorithm=SHA1&digits=6&period=30`;
   res.json({ uri, secret: b32, enrolledAlready: twoFactorEnabled.has(user.id) });
 });
 
@@ -1113,7 +1113,7 @@ app.post('/api/onboarding/prescreen', auth, requireRole('user'), async (req: Req
     application.reviewNotes = 'Application stopped during pre-screening due to jurisdiction restrictions.';
     user.status = 'rejected';
     appendAudit(req.userId!, 'onboarding.rejected.prescreen', 'onboarding_application', application.id);
-    return res.status(403).json({ error: 'SweepPro cannot onboard applicants from this jurisdiction', application });
+    return res.status(403).json({ error: `${brandName()} cannot onboard applicants from this jurisdiction`, application });
   }
   application.status = 'identity_collection';
   res.json(application);
@@ -1296,7 +1296,7 @@ app.post('/api/admin/onboarding/:id/approve', auth, requireRole('admin'), async 
     application.reviewNotes = `${note} Proceed to bank ownership verification.`;
     application.updatedAt = application.reviewedAt;
     appendAudit(req.userId!, 'onboarding.edd.approved', 'onboarding_application', application.id);
-    notify(application.userId, 'compliance', 'Enhanced due diligence approved', 'Complete bank ownership verification to activate SweepPro.');
+    notify(application.userId, 'compliance', 'Enhanced due diligence approved', `Complete bank ownership verification to activate ${brandName()}.`);
     return res.json(application);
   }
 
@@ -3506,7 +3506,7 @@ app.get('/api/audit', auth, (req: Request, res) => {
 });
 
 app.get('/api/audit/export', auth, (req: Request, res) => {
-  const lines = ['SweepPro Audit Export', `Generated: ${new Date().toISOString()}`, '']
+  const lines = [`${brandName()} Audit Export`, `Generated: ${new Date().toISOString()}`, '']
     .concat([...userAudit].reverse().map(e =>
       `${e.createdAt} | ${e.actorId} | ${e.action} | ${e.entity}:${e.entityId} | ${e.category} | ${e.ip} | ${e.status}${e.detail ? ` | ${e.detail}` : ''}`));
   res.setHeader('Content-Type', 'text/plain');
@@ -4030,7 +4030,7 @@ app.post('/api/webhooks/didit', express.raw({ type: 'application/json' }), async
   if (outcome.action === 'approved' && outcome.userId) {
     await prisma.user.update({ where: { id: outcome.userId }, data: { status: 'active' } }).catch(() => {});
     notify(outcome.userId, 'compliance', 'Identity verified',
-      'Your identity verification was approved. All SweepPro features are now unlocked.');
+      `Your identity verification was approved. All ${brandName()} features are now unlocked.`);
   } else if (outcome.action === 'declined' && outcome.userId) {
     await prisma.user.update({ where: { id: outcome.userId }, data: { status: 'rejected' } }).catch(() => {});
     notify(outcome.userId, 'compliance', 'Identity check failed',
@@ -4108,7 +4108,7 @@ async function applyProviderIdentityVerdict(
   notify(userId, 'compliance',
     verdict === 'approved' ? 'Identity verified' : 'Identity check failed',
     verdict === 'approved'
-      ? 'Your identity verification was approved. All SweepPro features are now unlocked.'
+      ? `Your identity verification was approved. All ${brandName()} features are now unlocked.`
       : 'Your identity verification was not approved. Please contact support if you believe this is an error.');
 }
 
@@ -4236,7 +4236,7 @@ app.post('/api/settings/account/2fa', auth, async (req: Request, res) => {
   const enabled = twoFactorEnabled.has(user.id);
   res.json({ enabled, setupUri: enabled ? null : (await new Promise<string>(resolve => {
     const secret = getOrCreateTotpSecret(user.id);
-    resolve(`otpauth://totp/${encodeURIComponent(`SweepPro:${user.email}`)}?secret=${toBase32(secret)}&issuer=SweepPro&algorithm=SHA1&digits=6&period=30`);
+    resolve(`otpauth://totp/${encodeURIComponent(`${brandName()}:${user.email}`)}?secret=${toBase32(secret)}&issuer=${encodeURIComponent(brandName())}&algorithm=SHA1&digits=6&period=30`);
   })) });
 });
 
@@ -5117,7 +5117,7 @@ app.get('/oauth/authorize', (req: Request, res) => {
   const state = String(req.query.state ?? '');
   const client = oauthClients.find(c => c.id === clientId);
   if (!client) {
-    return res.status(400).send('OAuth error: unknown client_id. Register the app in the SweepPro developer portal.');
+    return res.status(400).send(`OAuth error: unknown client_id. Register the app in the ${brandName()} developer portal.`);
   }
   if (!client.redirectUris.includes(redirectUri)) {
     return res.status(400).send('OAuth error: redirect_uri is not registered for this client.');
@@ -5133,7 +5133,7 @@ app.get('/oauth/authorize', (req: Request, res) => {
     res.send(consentPageHtml({
       clientName: client.name, scopes: requested, redirectUri, authId,
       userEmail: user?.email ?? client.userId,
-      userOrganization: user?.organization ?? 'SweepPro developer',
+      userOrganization: user?.organization ?? `${brandName()} developer`,
     }));
   } catch (e) {
     res.status(400).send(`OAuth error: ${e instanceof Error ? e.message : String(e)}`);
@@ -5364,7 +5364,7 @@ app.post('/sso/acs/:org', (req: Request, res) => {
     cfg.lastLoginEmail = identity.email;
     appendAudit(user.id, 'sso.login.saml', 'user', user.id);
     issueTokenAndRedirect(res, user,
-      `SSO sign-in complete for ${user.email}. You can close this window and return to SweepPro.`);
+      `SSO sign-in complete for ${user.email}. You can close this window and return to ${brandName()}.`);
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'SAML sign-in failed';
     appendAudit('sso', 'sso.login.failed', 'user', `${config.organization}: ${msg.slice(0, 80)}`);
@@ -5400,7 +5400,7 @@ app.get('/sso/callback/:org', async (req: Request, res) => {
     cfg.lastLoginEmail = identity.email;
     appendAudit(user.id, 'sso.login.oidc', 'user', user.id);
     issueTokenAndRedirect(res, user,
-      `SSO sign-in complete for ${user.email}. You can close this window and return to SweepPro.`);
+      `SSO sign-in complete for ${user.email}. You can close this window and return to ${brandName()}.`);
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'OIDC sign-in failed';
     appendAudit('sso', 'sso.login.failed', 'user', `${config.organization}: ${msg.slice(0, 80)}`);
@@ -5413,9 +5413,9 @@ app.get('/sso/callback/:org', async (req: Request, res) => {
 function issueTokenAndRedirect(res: Response, user: User, message: string) {
   const token = issueToken(user, { ip: 'sso' } as Request);
   res.type('html').send([
-    '<!doctype html><html><head><meta charset="utf-8"><title>SSO sign-in — SweepPro</title></head><body>',
+    `<!doctype html><html><head><meta charset="utf-8"><title>SSO sign-in — ${brandName()}</title></head><body>`,
     `<p>${message}</p>`,
-    '<p>Redirecting to SweepPro…</p>',
+    `<p>Redirecting to ${brandName()}…</p>`,
     '<script>',
     `if (window.opener) { try { window.opener.postMessage({ type: 'sweeppro_sso_token', token: ${JSON.stringify(token)} }, '*'); } catch {} }`,
     `location.replace('/sso-complete#token=' + encodeURIComponent(${JSON.stringify(token)}));`,
@@ -5742,7 +5742,7 @@ app.post('/api/integrations/slack/send', auth, async (req: Request, res) => {
 });
 
 app.post('/api/integrations/teams/send', auth, async (req: Request, res) => {
-  const title = String(req.body?.title ?? 'SweepPro update').slice(0, 200);
+  const title = String(req.body?.title ?? `${brandName()} update`).slice(0, 200);
   const text = String(req.body?.text ?? '').slice(0, 4000);
   if (!text.trim()) return res.status(400).json({ error: 'Message text required' });
   try {
@@ -6453,16 +6453,21 @@ process.on('exit', flushUsage);
 // manager endpoints are documented or reachable through it.
 // ── Platform metadata: lifecycle registry (agents + generated docs) ──────────
 // Public like /api/openapi.json: schema metadata only (no users, no balances).
+// Specs are static module constants — rebrand display strings per request so
+// Admin → Global Settings → Branding propagates without a rebuild. The
+// negative lookahead preserves protocol identifiers (X-SweepPro-*, …).
+const brandedSpec = (spec: unknown) =>
+  JSON.parse(JSON.stringify(spec).replace(/SweepPro(?!-)/g, brandName()));
 // Serialised from @sweeppro/shared so the advertised tables can never drift from
 // the guards this process actually enforces.
 app.get('/api/meta/lifecycles', (_req, res) => {
   res.json({ lifecycles: describeLifecycles() });
 });
 
-app.get('/api/openapi.json', (_req, res) => res.json(openApiSpec));
+app.get('/api/openapi.json', (_req, res) => res.json(brandedSpec(openApiSpec)));
 
 // Internal reference — admin role only
-app.get('/api/admin/openapi.json', auth, requireRole('admin'), (_req, res) => res.json(adminOpenApiSpec));
+app.get('/api/admin/openapi.json', auth, requireRole('admin'), (_req, res) => res.json(brandedSpec(adminOpenApiSpec)));
 
 // Internal Scalar reference (admin role) — full admin + manager surface
 app.get('/admin-docs', auth, requireRole('admin'), (_req, res) => {
@@ -6472,7 +6477,7 @@ app.get('/admin-docs', auth, requireRole('admin'), (_req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SweepPro Internal API Reference</title>
+  <title>${brandName()} Internal API Reference</title>
 </head>
 <body>
   <script id="api-reference" data-url="/api/admin/openapi.json" data-configuration='{"theme":"kepler","layout":"sidebar","defaultHttpClient":{"targetKey":"javascript","clientKey":"fetch"},"authentication":{"preferredSecurityScheme":"BearerAuth","apiKey":{"token":""}}}'></script>
@@ -6489,7 +6494,7 @@ app.get('/docs', (_req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SweepPro API Reference</title>
+  <title>${brandName()} API Reference</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><text y='.9em' font-size='90'>📡</text></svg>" />
 </head>
 <body>

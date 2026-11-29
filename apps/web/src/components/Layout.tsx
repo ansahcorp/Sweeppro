@@ -10,6 +10,7 @@ import { Modal } from './ui';
 import ErrorBoundary from './ErrorBoundary';
 import { AccordionItem } from './Accordion';
 import { PORTAL_NAV, activeSection, activeTab, sectionMatches, NavSection } from '../navigation';
+import { useBranding } from '../branding';
 
 function useTheme() {
   const [dark, setDark] = useState(getTheme);
@@ -51,6 +52,8 @@ export default function Layout() {
   // Which sidebar sections the user expanded inside the mobile drawer. The
   // current section is open by default (see the `?? sectionMatches` fallback).
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const brand = useBranding();
+  const brandInitial = (brand.platformName || 'S').trim().charAt(0).toUpperCase();
   const prefix = '/' + (location.pathname.split('/')[1] || 'app');
   const portal = PORTAL_NAV[prefix] ?? PORTAL_NAV['/app'];
   const section = activeSection(portal.sections, location.pathname);
@@ -74,18 +77,18 @@ export default function Layout() {
   // browser history entry) is identifiable from the tab strip.
   useEffect(() => {
     document.title = tab
-      ? `${tab.label} · ${section!.title} — SweepPro`
-      : `${portal.title} — SweepPro`;
-  }, [portal, section, tab]);
+      ? `${tab.label} · ${section!.title} — ${brand.platformName}`
+      : `${portal.title} — ${brand.platformName}`;
+  }, [portal, section, tab, brand.platformName]);
 
   return (
     <div className="flex min-h-screen bg-bg">
       {/* Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[232px] flex-col border-r border-border bg-surface md:flex">
         <div className="flex items-center gap-2.5 px-6 py-6">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">S</div>
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">{brandInitial}</div>
           <div>
-            <div className="text-sm font-bold tracking-tight">SweepPro</div>
+            <div className="text-sm font-bold tracking-tight">{brand.platformName}</div>
             <div className="text-[11px] text-muted">{portal.title}</div>
           </div>
         </div>
@@ -133,9 +136,9 @@ export default function Layout() {
           <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-border bg-surface shadow-2xl">
             <div className="flex items-center justify-between px-6 py-5">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-bold text-white">S</div>
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-bold text-white">{brandInitial}</div>
                 <div>
-                  <div className="text-sm font-bold leading-tight">SweepPro</div>
+                  <div className="text-sm font-bold leading-tight">{brand.platformName}</div>
                   <div className="text-[11px] text-muted">{portal.title}</div>
                 </div>
               </div>
@@ -194,8 +197,8 @@ export default function Layout() {
             <button onClick={() => setNavOpen(true)} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-raised hover:text-text" aria-label="Open navigation">
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-bold text-white">S</div>
-            <span className="text-sm font-bold">SweepPro</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-bold text-white">{brandInitial}</div>
+            <span className="text-sm font-bold">{brand.platformName}</span>
           </div>
           <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-1 items-center gap-1.5 text-sm text-muted md:flex">
             <span className="truncate">{portal.title}</span>

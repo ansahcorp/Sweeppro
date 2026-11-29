@@ -16,7 +16,7 @@
 // Every action — executed, gated, skipped or failed — is written to the
 // ai_admin_actions log visible in the admin portal, plus the audit ledger.
 
-import { db, PLANS, billing, reconciliationExceptions } from './store.js';
+import { db, PLANS, billing, reconciliationExceptions, brandName } from './store.js';
 import { buildSystemStatus } from './systemStatus.js';
 import { mintMcpToken } from './mcp/tokens.js';
 import { listApprovals, recordAiAction, type AiAdminAction } from './mcp/approvals.js';
@@ -201,7 +201,7 @@ async function runLlmPlanner(): Promise<void> {
     staleOnboarding: db.onboardingApplications.filter(a => a.submittedAt && !['approved', 'rejected'].includes(a.status) && Date.now() - Date.parse(a.submittedAt) > STALE_ONBOARDING_HOURS * 3600_000).length,
     plan: billing.planId,
   };
-  const prompt = `You are the AI administrator of SweepPro, a fintech sweep/liquidity platform. ` +
+  const prompt = `You are the AI administrator of ${brandName()}, a fintech sweep/liquidity platform. ` +
     `You may call read/write tools freely; money tools only create approval requests. ` +
     `Current state: ${JSON.stringify(context)}. ` +
     `Respond with ONLY a JSON array of up to ${MAX_LLM_ACTIONS_PER_TICK} objects ` +

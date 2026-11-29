@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { AccordionItem } from '../Accordion';
+import { useBranding } from '../../branding';
 
 type Column = { title: string; links: { label: string; to: string }[] };
 
@@ -49,6 +50,8 @@ const COLUMNS: Column[] = [
 export default function SiteFooter() {
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+  const brand = useBranding();
+  const brandInitial = (brand.platformName || 'S').trim().charAt(0).toUpperCase();
 
   // Housekeeping: drop persisted prefs for columns that no longer exist.
   useEffect(() => { pruneAccordionState(); }, []);
@@ -81,8 +84,8 @@ export default function SiteFooter() {
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-6">
           <div className="sm:col-span-2 lg:col-span-2">
             <Link to="/" className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">S</div>
-              <span className="font-bold tracking-tight">SweepPro</span>
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">{brandInitial}</div>
+              <span className="font-bold tracking-tight">{brand.platformName}</span>
             </Link>
             <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted">
               Engine-powered liquidity management. Idle cash becomes earning assets overnight —
@@ -98,7 +101,7 @@ export default function SiteFooter() {
         </div>
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 text-sm text-muted md:flex-row">
-          <div>© 2026 SweepPro Inc. All rights reserved.</div>
+          <div>© 2026 {brand.platformName} Inc. All rights reserved.</div>
           <div className="flex flex-wrap items-center gap-5">
             <Link to="/legal/terms" className="transition hover:text-text">Terms</Link>
             <Link to="/legal/privacy" className="transition hover:text-text">Privacy</Link>

@@ -13,6 +13,7 @@ import CountUp from '../../components/CountUp';
 import Reveal from '../../components/Reveal';
 import { useRealtime } from '../../hooks/useRealtime';
 import { ArrowRight, ArrowUpRight, Check, Circle, Diamond, Download, RefreshCw, Shapes, Timer, type LucideIcon } from 'lucide-react';
+import { useBranding } from '../../branding';
 
 // Status label/tone come from the shared lifecycle registry (StateBadge).
 const SEV_STYLE = {
@@ -23,6 +24,7 @@ const SEV_STYLE = {
 } as const;
 
 export default function Dashboard() {
+  const brand = useBranding();
   const qc = useQueryClient();
   const { user } = useAuth();
   // Real-time engine feed: SSE stream pushes a fresh balance snapshot on every
@@ -462,7 +464,7 @@ export default function Dashboard() {
               className="btn-primary"
               onClick={() => {
                 const lines = [
-                  'SweepPro Performance Report',
+                  `${brand.platformName} Performance Report`,
                   `Generated: ${new Date().toLocaleString()}`,
                   '',
                   `Total swept (current cycle): ${fmtMoney(summary.totalSwept)}`,

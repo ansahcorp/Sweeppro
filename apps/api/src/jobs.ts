@@ -3,7 +3,7 @@
 // run multiple times. Wire into startup via startJobs().
 
 import cron from 'node-cron';
-import { db, sha } from './store.js';
+import { db, sha, brandName } from './store.js';
 import { sendEmail, sendNotificationEmail } from './mailer.js';
 import { generateReport } from './reports.js';
 import { kvGet, kvSet } from './kv.js';
@@ -407,7 +407,7 @@ async function deliverReport(
     // Branded delivery: the PDF carries the letterhead, logo and footer.
     const primary = await sendEmail({
       to,
-      subject: `Your SweepPro ${freq} report — ${templateName}`,
+      subject: `Your ${brandName()} ${freq} report — ${templateName}`,
       text: summary,
       attachments: [attachment],
     });
@@ -421,7 +421,7 @@ async function deliverReport(
       if (r && r !== to) {
         await sendEmail({
           to: r,
-          subject: `SweepPro ${freq} report — ${u.organization}`,
+          subject: `${brandName()} ${freq} report — ${u.organization}`,
           text: summary,
           attachments: [attachment],
         });

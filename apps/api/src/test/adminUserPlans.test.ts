@@ -3,6 +3,7 @@
 // longer exists in the catalog.
 import { describe, expect, it } from 'vitest';
 import { adminPlanChange, adminUserRow, planChangeNotice, adminActorLabel } from '../adminUserPlans.js';
+import { brandName } from '../store.js';
 
 const base = {
   id: 'u1',
@@ -84,7 +85,7 @@ describe('planChangeNotice', () => {
 
   it('still says who acted when the administrator has no name or email', () => {
     const n = planChangeNotice({ name: 'Core', feePct: 0.15 }, adminActorLabel(null));
-    expect(n.detail).toContain('A SweepPro administrator');
+    expect(n.detail).toContain(`A ${brandName()} administrator`);
     expect(n.detail).toContain('Core');
   });
 });
@@ -99,7 +100,7 @@ describe('adminActorLabel', () => {
   });
 
   it('never returns an empty label', () => {
-    expect(adminActorLabel(null)).toBe('A SweepPro administrator');
-    expect(adminActorLabel({ name: null, email: null })).toBe('A SweepPro administrator');
+    expect(adminActorLabel(null)).toBe(`A ${brandName()} administrator`);
+    expect(adminActorLabel({ name: null, email: null })).toBe(`A ${brandName()} administrator`);
   });
 });

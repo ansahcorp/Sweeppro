@@ -4,6 +4,7 @@ import { api, setToken } from '../api';
 import { useAuth } from '../auth';
 import AuthLayout from '../components/auth/AuthLayout';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { useBranding } from '../branding';
 
 const DEMO = [
   { label: 'User', email: 'user@sweep.pro' },
@@ -15,6 +16,7 @@ const DEMO = [
 const HOME: Record<string, string> = { user: '/app', liquidity_manager: '/manager', admin: '/admin' };
 
 export default function Login() {
+  const brand = useBranding();
   useDocumentMeta('Sign in — SweepPro', 'Sign in to your SweepPro portal for corporate treasurers, liquidity managers, and administrators.', '/login');
   const [email, setEmail] = useState('user@sweep.pro');
   const [password, setPassword] = useState('demo1234');
@@ -68,11 +70,11 @@ export default function Login() {
   return (
     <AuthLayout
       title={challengeId ? 'Two-factor authentication' : 'Sign in'}
-      subtitle={challengeId ? 'Enter the 6-digit code from your authenticator app.' : 'Access your SweepPro portal.'}
+      subtitle={challengeId ? 'Enter the 6-digit code from your authenticator app.' : `Access your ${brand.platformName} portal.`}
       footer={
         challengeId
           ? <>Wrong account? <button className="font-semibold text-accent hover:underline" onClick={() => { setChallengeId(null); setCode(''); setError(''); }}>Back to sign in</button></>
-          : <>New to SweepPro? <Link to="/register" className="font-semibold text-accent hover:underline">Create an account</Link></>
+          : <>New to {brand.platformName}? <Link to="/register" className="font-semibold text-accent hover:underline">Create an account</Link></>
       }
     >
       {challengeId ? (

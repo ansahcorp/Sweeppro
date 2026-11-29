@@ -13,6 +13,7 @@
 
 import { decryptWithRing, decryptSecretStrict as ringDecryptStrict, encryptSecret as ringEncrypt, ringSourceAt, ring as ringEntriesForReport } from './keyRing.js';
 import { CONFIG } from './config.js';
+import { brandName } from './store.js';
 import { ssrfSafeFetch, assertSafeOutboundUrl, SsrfError } from './ssrfGuard.js';
 import { markDirty } from './persist.js';
 
@@ -500,7 +501,7 @@ export async function testProviderConnection(provider: string): Promise<Connecti
         headers: { 'Content-Type': 'application/json', 'PLAID-CLIENT-ID': clientId, 'PLAID-SECRET': secret },
         body: JSON.stringify({
           client_id: clientId, secret,
-          client_name: 'SweepPro', user: { client_user_id: 'sweeppro-connection-test' },
+          client_name: brandName(), user: { client_user_id: 'sweeppro-connection-test' },
           products: ['auth'], country_codes: ['US'], language: 'en',
         }),
       }));
@@ -584,7 +585,7 @@ export async function testProviderConnection(provider: string): Promise<Connecti
       try { safeUrl = await assertSafeOutboundUrl(url); } catch (e) { return { ok: false, latencyMs: 0, detail: `Blocked: ${e instanceof SsrfError ? e.detail : 'invalid URL'}` }; }
       const { res, latencyMs } = await timed(() => ssrfSafeFetch(safeUrl, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: '✅ SweepPro connection test — your Slack channel is wired up.' }),
+        body: JSON.stringify({ text: `✅ ${brandName()} connection test — your Slack channel is wired up.` }),
       }));
       const text = await res.text().catch(() => '');
       if (res.ok && /^ok$/i.test(text.trim())) return { ok: true, latencyMs, detail: 'Test message delivered to the Slack channel.' };
@@ -602,7 +603,7 @@ export async function testProviderConnection(provider: string): Promise<Connecti
           type: 'message',
           attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {
             $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',
-            body: [{ type: 'TextBlock', text: '✅ SweepPro connection test', weight: 'Bolder' }, { type: 'TextBlock', text: 'Your Teams channel is wired up.', wrap: true }],
+            body: [{ type: 'TextBlock', text: `✅ ${brandName()} connection test`, weight: 'Bolder' }, { type: 'TextBlock', text: 'Your Teams channel is wired up.', wrap: true }],
           } }],
         }),
       }));

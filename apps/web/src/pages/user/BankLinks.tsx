@@ -6,6 +6,7 @@ import { api } from '../../api';
 import { useAuth } from '../../auth';
 import { Badge, LoadMoreFooter, Modal, PageHeader, Spinner, fmtDate, fmtMoney } from '../../components/ui';
 import { StateBadge } from '../../components/StateBadge';
+import { useBranding } from '../../branding';
 
 interface LinkableAccount {
   provider: Provider; institutionName: string; accountName: string;
@@ -61,6 +62,7 @@ const PROVIDERS: { id: Provider; name: string; region: string }[] = [
 ];
 
 export default function BankLinks() {
+  const brand = useBranding();
   const qc = useQueryClient();
   const { user } = useAuth();
   // Cursor-paginated connections: 20 per page, Load-more pulls the rest.
@@ -214,7 +216,7 @@ export default function BankLinks() {
       const connect = new ConnectCtor({
         key: provStatus.monoPublicKey,
         scope: 'auth',
-        data: { customer: { name: user?.name ?? 'SweepPro user', email: user?.email ?? '' } },
+        data: { customer: { name: user?.name ?? `${brand.platformName} user`, email: user?.email ?? '' } },
         onSuccess: (result: unknown) => {
           // v2 returns { code }; older builds returned the token string.
           const code = typeof result === 'string' ? result : (result as { code?: string })?.code;
@@ -394,7 +396,7 @@ export default function BankLinks() {
               <>
                 <p className="text-sm text-muted">
                   Opens Plaid Link — pick your institution and account. Credentials stay with
-                  Plaid; SweepPro stores only the access token server-side for balance syncs.
+                  Plaid; {brand.platformName} stores only the access token server-side for balance syncs.
                 </p>
                 <button className="btn-primary w-full" disabled={busy === 'plaid'} onClick={startPlaid}>
                   {busy === 'plaid' ? 'Opening Plaid Link…' : 'Connect with Plaid'}

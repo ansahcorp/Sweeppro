@@ -11,7 +11,7 @@
 
 import { createTransport, type Transporter } from 'nodemailer';
 import { logger } from './logger.js';
-import { globalSettings } from './store.js';
+import { globalSettings, brandName, brandSiteUrl } from './store.js';
 
 // ── Email ─────────────────────────────────────────────────────────────────────
 
@@ -161,7 +161,7 @@ export interface EmailOptions {
 
 // Sender identity: env wins, then Admin → Global Settings → Email, then defaults.
 const fromAddress = () => process.env.EMAIL_FROM ?? ((globalSettings.email?.fromAddress as string) || 'notifications@sweep.pro');
-const fromName = () => process.env.EMAIL_FROM_NAME ?? ((globalSettings.email?.fromName as string) || 'SweepPro');
+const fromName = () => process.env.EMAIL_FROM_NAME ?? ((globalSettings.email?.fromName as string) || brandName());
 const emailEnabled = () => globalSettings.email?.enabled !== false;
 const notifEmailEnabled = () => globalSettings.notifications?.emailEnabled !== false;
 
@@ -195,13 +195,15 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
-/** Wrap content in the SweepPro transactional template. Body must already be HTML-escaped or trusted markup. */
+/** Wrap content in the transactional template. Body must already be HTML-escaped or trusted markup. */
 function wrapHtml(title: string, bodyHtml: string, ctaUrl?: string, ctaLabel?: string): string {
+  const name = esc(brandName());
+  const site = esc(brandSiteUrl());
   return `<!doctype html>
 <html><body style="margin:0;padding:24px;background:#f4f5f7;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
   <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb">
     <tr><td style="background:#0f172a;padding:20px 28px">
-      <span style="color:#38bdf8;font-weight:700;font-size:18px;letter-spacing:0.5px">SweepPro</span>
+      <span style="color:#38bdf8;font-weight:700;font-size:18px;letter-spacing:0.5px">${name}</span>
     </td></tr>
     <tr><td style="padding:28px">
       <h2 style="margin:0 0 16px;font-size:18px;color:#0f172a">${esc(title)}</h2>
@@ -210,7 +212,7 @@ function wrapHtml(title: string, bodyHtml: string, ctaUrl?: string, ctaLabel?: s
       <p style="color:#6b7280;font-size:12px;word-break:break-all">Or paste this link into your browser:<br>${ctaUrl}</p>` : ''}
     </td></tr>
     <tr><td style="padding:16px 28px;border-top:1px solid #e5e7eb;color:#9ca3af;font-size:12px">
-      SweepPro · Automated treasury · <a href="https://sweep.pro" style="color:#6b7280">sweep.pro</a>
+      ${name} · Automated treasury · <a href="${site}" style="color:#6b7280">${site.replace(/^https?:\/\//, '')}</a>
     </td></tr>
   </table>
 </body></html>`;
@@ -234,7 +236,8 @@ export async function sendEmail(opts: EmailOptions): Promise<{ ok: boolean; erro
     logger.info(`[email:dev] To: ${opts.to} | Subject: ${opts.subject}${opts.attachments ? ` | +${opts.attachments.length} attachment(s)` : ''}`);
     return { ok: true, status: 'logged' };
   }
-  const html = opts.html ?? wrapHtml(opts.subject.replace(/^SweepPro — /, ''), textToHtml(opts.text));
+  const subjectPrefix = `${brandName()} — `;
+  const html = opts.html ?? wrapHtml(opts.subject.startsWith(subjectPrefix) ? opts.subject.slice(subjectPrefix.length) : opts.subject, textToHtml(opts.text));
   try {
     await withRetry(() => mailer.sendMail({
       from: `"${fromName()}" <${fromAddress()}>`,
@@ -270,8 +273,8 @@ export async function sendNotificationEmail(to: string, title: string, detail: s
   }
   return sendEmail({
     to,
-    subject: `SweepPro — ${title}`,
-    text: `${title}\n\n${detail}\n\n— SweepPro`,
+    subject: `${brandName()} — ${title}`,
+    text: `${title}\n\n${detail}\n\n— ${brandName()}`,
     html: wrapHtml(title, `<p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6"><strong>${esc(title)}</strong></p><p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6">${esc(detail)}</p>`),
   });
 }
@@ -329,11 +332,12 @@ export async function sendSms(to: string, body: string): Promise<{ ok: boolean; 
 // ── 2FA code delivery ─────────────────────────────────────────────────────────
 
 export async function send2faCode(channel: 'email' | 'sms', destination: string, code: string) {
-  const body = `Your SweepPro verification code is: ${code}\n\nThis code expires in 5 minutes. Do not share it.`;
+  const name = brandName();
+  const body = `Your ${name} verification code is: ${code}\n\nThis code expires in 5 minutes. Do not share it.`;
   if (channel === 'sms') {
-    return sendSms(destination, `SweepPro: Your verification code is ${code}. Expires in 5 min.`);
+    return sendSms(destination, `${name}: Your verification code is ${code}. Expires in 5 min.`);
   }
-  return sendEmail({ to: destination, subject: 'SweepPro — Verification Code', text: body });
+  return sendEmail({ to: destination, subject: `${name} — Verification Code`, text: body });
 }
 
 // ── Email config test (used by admin panel) ───────────────────────────────────
@@ -341,8 +345,8 @@ export async function send2faCode(channel: 'email' | 'sms', destination: string,
 export async function testEmailConfig(to: string): Promise<{ ok: boolean; message: string }> {
   const result = await sendEmail({
     to,
-    subject: 'SweepPro — Email Configuration Test',
-    text: 'This is a test message from SweepPro. If you received this, your SMTP configuration is working correctly.',
+    subject: `${brandName()} — Email Configuration Test`,
+    text: `This is a test message from ${brandName()}. If you received this, your SMTP configuration is working correctly.`,
   });
   return {
     ok: result.ok,
@@ -353,7 +357,7 @@ export async function testEmailConfig(to: string): Promise<{ ok: boolean; messag
 }
 
 export async function testSmsConfig(to: string): Promise<{ ok: boolean; message: string }> {
-  const result = await sendSms(to, 'SweepPro test message — if you received this, SMS delivery is working correctly.');
+  const result = await sendSms(to, `${brandName()} test message — if you received this, SMS delivery is working correctly.`);
   return {
     ok: result.ok,
     message: result.ok

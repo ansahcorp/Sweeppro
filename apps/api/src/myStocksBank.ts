@@ -15,7 +15,7 @@
 //   • unconfigured — MyStocks does not appear as a linkable provider.
 
 import { prisma } from './prisma.js';
-import { db } from './store.js';
+import { db, brandName } from './store.js';
 import {
   myStocksConfigured, autoRegister, getSubAccount, findSubAccountsByExternalId,
   deposit as msDeposit, withdraw as msWithdraw, getBuyingPower, subscribeFund,
@@ -384,7 +384,7 @@ export async function assertMyStocksKycForUser(userId: string, verdict: 'VERIFIE
       status: verdict,
       level: 'FULL',
       reference: `sweeppro-onboarding:${userId}`,
-      ...(verdict === 'REJECTED' ? { reason: 'SweepPro onboarding review did not approve the application' } : {}),
+      ...(verdict === 'REJECTED' ? { reason: `${brandName()} onboarding review did not approve the application` } : {}),
     }, randomIdempotencyKey(verdict === 'VERIFIED' ? 'mskyc-v' : 'mskyc-r'));
     audit(userId, `mystocks.kyc.${verdict.toLowerCase()}`, 'bank_account', row.id);
   } catch { /* partner-side KYC assertion is best-effort; local verdict stands */ }
