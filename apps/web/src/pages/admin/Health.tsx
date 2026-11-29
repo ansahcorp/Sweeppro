@@ -52,19 +52,19 @@ function ProviderKeyStatePanel() {
         </div>
       </div>
       <div className="grid gap-3 px-5 py-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-        <div className="rounded-xl bg-raised px-3 py-2">
+        <div className="rounded-[10px] bg-raised px-3 py-2">
           <div className="text-[10px] uppercase tracking-wide text-muted">Current master</div>
           <div className="mt-0.5 font-semibold">{KEY_LABEL[data.primary] ?? data.primary}</div>
         </div>
-        <div className="rounded-xl bg-raised px-3 py-2">
+        <div className="rounded-[10px] bg-raised px-3 py-2">
           <div className="text-[10px] uppercase tracking-wide text-muted">Rotation window keys</div>
           <div className="mt-0.5 font-semibold">{data.previousCount}</div>
         </div>
-        <div className="rounded-xl bg-raised px-3 py-2">
+        <div className="rounded-[10px] bg-raised px-3 py-2">
           <div className="text-[10px] uppercase tracking-wide text-muted">JWT fallback primary</div>
           <div className="mt-0.5 font-semibold">{data.jwtFallbackActive ? 'yes (no explicit master set)' : 'no'}</div>
         </div>
-        <div className="rounded-xl bg-raised px-3 py-2">
+        <div className="rounded-[10px] bg-raised px-3 py-2">
           <div className="text-[10px] uppercase tracking-wide text-muted">Encrypted fields</div>
           <div className="mt-0.5 font-semibold">{data.entries.filter(e => !e.unreadable).length}</div>
         </div>
@@ -133,7 +133,7 @@ function SystemStatusPanel() {
           ['Env', status.runtime.environment],
           ['Last sweep', status.lastSweepAt ? fmtDate(status.lastSweepAt) : '—'],
         ] as [string, string][]).map(([k, v]) => (
-          <div key={k} className="rounded-xl bg-raised px-3 py-2">
+          <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
             <div className="text-[10px] uppercase tracking-wide text-muted">{k}</div>
             <div className="truncate text-sm font-semibold" title={v}>{v}</div>
           </div>
@@ -142,7 +142,7 @@ function SystemStatusPanel() {
 
       <div className="space-y-2">
         {status.subsystems.map(s => (
-          <div key={s.key} className={`rounded-xl border px-4 py-3 ${
+          <div key={s.key} className={`rounded-[10px] border px-4 py-3 ${
             s.mode === 'live' ? 'border-border bg-raised'
             : s.mode === 'baseline' ? 'border-yellow-500/40 bg-yellow-500/5'
             : 'border-border bg-raised opacity-80'
@@ -324,7 +324,7 @@ function SmtpHealthPanel() {
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {rows.map(([k, v]) => (
-          <div key={k} className="rounded-xl bg-raised px-3 py-2">
+          <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
             <div className="text-[10px] uppercase tracking-wide text-muted">{k}</div>
             <div className="truncate text-sm font-semibold" title={typeof v === 'string' ? v : undefined}>{v}</div>
           </div>
@@ -390,7 +390,7 @@ export default function Health() {
           <h2 className="mb-4 font-bold">Service Status</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {data.services.map(s => (
-              <div key={s.name} className={`rounded-2xl border p-4 ${
+              <div key={s.name} className={`rounded-[10px] border p-4 ${
                 s.status === 'healthy' ? 'border-border bg-raised'
                 : s.status === 'degraded' ? 'border-yellow-500/40 bg-yellow-500/5'
                 : 'border-red-500/40 bg-red-500/5'
@@ -435,7 +435,7 @@ export default function Health() {
           <h2 className="mb-4 font-bold">API Health — Integrations</h2>
           <div className="space-y-2">
             {data.apiIntegrations.map(i => (
-              <div key={i.name} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3 text-sm">
+              <div key={i.name} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3 text-sm">
                 <div>
                   <span className="font-semibold">{i.name}</span>
                   <span className="ml-2 text-xs text-muted">{i.status}</span>
@@ -454,7 +454,7 @@ export default function Health() {
           <h2 className="mb-4 font-bold">Error Monitoring</h2>
           <div className="space-y-2">
             {data.errors.map(e => (
-              <div key={e.id} className="rounded-xl bg-raised px-4 py-3">
+              <div key={e.id} className="rounded-[10px] bg-raised px-4 py-3">
                 <div className="flex justify-between text-xs">
                   <span className="font-semibold">{e.service}</span>
                   <span className="text-muted">{fmtDate(e.time)} · ×{e.count}</span>

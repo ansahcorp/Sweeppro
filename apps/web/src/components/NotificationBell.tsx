@@ -45,7 +45,7 @@ export default function NotificationBell() {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(o => !o)}
-        className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface text-sm transition hover:border-accent/50"
+        className="relative flex h-9 w-9 items-center justify-center rounded-[10px] border border-border bg-surface text-sm transition hover:border-accent/50"
         title="Notifications">
         <Bell className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
         {unread > 0 && (
@@ -55,7 +55,7 @@ export default function NotificationBell() {
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
+        <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-[10px] border border-border bg-surface shadow-2xl">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <span className="text-sm font-bold">Notifications</span>
             {unread > 0 && (

@@ -146,7 +146,7 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
 
   if (!flows.length) {
     return (
-      <div className="flex h-96 items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted">
+      <div className="flex h-96 items-center justify-center rounded-[10px] border border-dashed border-border text-sm text-muted">
         No fund movements yet — sweeps will appear here as they execute.
       </div>
     );
@@ -268,7 +268,7 @@ export function LiveTransactionFeed({ items }: { items: TodayFundFlow['recent'] 
         {items.map(t => {
           const st = FEED_STATUS[t.status] ?? { dot: 'bg-gray-500', label: t.status };
           return (
-            <div key={t.id} className="rounded-xl bg-raised p-3">
+            <div key={t.id} className="rounded-[10px] bg-raised p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-semibold">{t.description}</div>
@@ -295,13 +295,13 @@ export function LiveTransactionFeed({ items }: { items: TodayFundFlow['recent'] 
 export function ViolationsStrip({ violations }: { violations: TodayFundFlow['violations'] }) {
   if (!violations.length) return null;
   return (
-    <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
+    <div className="rounded-[10px] border border-amber-500/30 bg-amber-500/5 p-4">
       <div className="mb-2 flex items-center gap-2 text-sm font-bold text-amber-600 dark:text-amber-400">
         <TriangleAlert className="h-4 w-4" aria-hidden="true" /> {violations.length} alert{violations.length > 1 ? 's' : ''} firing
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {violations.map(v => (
-          <div key={v.id} className="rounded-xl bg-raised px-3 py-2 text-sm">
+          <div key={v.id} className="rounded-[10px] bg-raised px-3 py-2 text-sm">
             <span className="font-semibold">{v.name}</span>
             <span className="text-muted"> — {v.detail}</span>
           </div>

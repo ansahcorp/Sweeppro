@@ -64,7 +64,7 @@ export default function Clients() {
           <h2 className="mb-3 font-bold">Onboarding Queue <span className="ml-1 rounded-full bg-yellow-500/10 px-2 py-0.5 text-xs text-yellow-600">{onboardingRows.length} pending</span></h2>
           <div className="space-y-2">
             {onboarding.pageRows.map(c => (
-              <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised px-4 py-3">
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-raised px-4 py-3">
                 <div>
                   <div className="text-sm font-semibold">{c.name} — {c.organization}</div>
                   <div className="text-xs text-muted">{c.tier} tier · applied {new Date(c.since).toLocaleDateString()} · {c.preferences.riskAppetite} appetite</div>
@@ -131,7 +131,7 @@ export default function Clients() {
                 ['Preferred contact', detail.preferences.preferredContact],
                 ['Status', detail.status],
               ].map(([k, v]) => (
-                <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                   <div className="text-xs capitalize text-muted">{k}</div>
                   <div className="font-semibold capitalize">{v}</div>
                 </div>
@@ -142,7 +142,7 @@ export default function Clients() {
                 <div className="mb-2 font-bold">Allocations</div>
                 <div className="space-y-2">
                   {detail.allocations.map(a => (
-                    <div key={a.portfolioId} className="flex justify-between rounded-xl bg-raised px-3 py-2">
+                    <div key={a.portfolioId} className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                       <span>{portName(a.portfolioId)}</span>
                       <span className="font-semibold">{fmtMoneyShort(a.amount)}</span>
                     </div>
@@ -155,7 +155,7 @@ export default function Clients() {
               <div className="mb-2 font-bold">Communication Log</div>
               <div className="space-y-2">
                 {(detail.commLog ?? []).map((entry, i) => (
-                  <div key={i} className="rounded-xl bg-raised px-3 py-2">
+                  <div key={i} className="rounded-[10px] bg-raised px-3 py-2">
                     <div className="flex justify-between text-xs">
                       <span className="font-semibold capitalize">{entry.channel}</span>
                       <span className="text-muted">{new Date(entry.date).toLocaleString()}</span>

@@ -175,7 +175,7 @@ export default function KycQueue() {
             </div>
 
             {/* Applicant Summary */}
-            <div className="rounded-xl border border-border bg-raised/50 p-3 space-y-2">
+            <div className="rounded-[10px] border border-border bg-raised/50 p-3 space-y-2">
               <div className="font-bold text-sm">Entity & Identity Dossier</div>
               <div className="grid grid-cols-2 gap-2 text-muted">
                 <div>Email: <span className="text-text font-medium">{selectedCase.user?.email}</span></div>
@@ -218,7 +218,7 @@ export default function KycQueue() {
             </div>
 
             {/* Document Vault */}
-            <div className="rounded-xl border border-border p-3 space-y-2">
+            <div className="rounded-[10px] border border-border p-3 space-y-2">
               <div className="font-bold text-sm">Document Vault & Cryptographic Hashes</div>
               {selectedCase.documents.length === 0 ? (
                 <div className="text-muted">No documents uploaded.</div>
@@ -238,7 +238,7 @@ export default function KycQueue() {
             </div>
 
             {/* Verification Checks */}
-            <div className="rounded-xl border border-border p-3 space-y-2">
+            <div className="rounded-[10px] border border-border p-3 space-y-2">
               <div className="font-bold text-sm">Automated Regulatory Checks</div>
               <div className="space-y-1">
                 {selectedCase.checks.map(c => (

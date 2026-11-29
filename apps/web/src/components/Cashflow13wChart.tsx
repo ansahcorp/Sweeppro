@@ -41,7 +41,7 @@ export function Cashflow13wChart({ className = '' }: { className?: string }) {
   if (isLoading) {
     return (
       <GlassChartCard title="13-week cash flow" subtitle="Loading…" className={className}>
-        <div className="h-64 animate-pulse rounded-xl bg-raised/60" />
+        <div className="h-64 animate-pulse rounded-[10px] bg-raised/60" />
       </GlassChartCard>
     );
   }
@@ -56,7 +56,7 @@ export function Cashflow13wChart({ className = '' }: { className?: string }) {
         : msg;
     return (
       <GlassChartCard title="13-week cash flow" className={className}>
-        <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-border px-6 text-center text-sm text-muted">{hint}</div>
+        <div className="flex h-64 items-center justify-center rounded-[10px] border border-dashed border-border px-6 text-center text-sm text-muted">{hint}</div>
       </GlassChartCard>
     );
   }

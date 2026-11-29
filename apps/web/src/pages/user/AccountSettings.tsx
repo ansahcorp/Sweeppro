@@ -150,7 +150,7 @@ export default function AccountSettingsPage() {
         )}
         {emailState ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-raised p-4">
               <div>
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   Email verification <Badge tone={emailState.emailVerified ? 'green' : 'gold'}>{emailState.emailVerified ? 'Verified' : 'Unverified'}</Badge>
@@ -163,7 +163,7 @@ export default function AccountSettingsPage() {
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-raised p-4">
               <div>
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   Magic-link sign-in
@@ -224,7 +224,7 @@ export default function AccountSettingsPage() {
       {/* Security */}
       <div className="card mb-6 p-5">
         <h2 className="mb-4 font-bold">Security</h2>
-        <div className="flex items-center justify-between rounded-xl bg-raised p-4">
+        <div className="flex items-center justify-between rounded-[10px] bg-raised p-4">
           <div>
             <div className="flex items-center gap-2 font-semibold">
               Two-factor authentication <Badge tone={form.twoFactorEnabled ? 'green' : 'red'}>{form.twoFactorEnabled ? 'Enabled' : 'Disabled'}</Badge>
@@ -264,7 +264,7 @@ export default function AccountSettingsPage() {
           <div className="mb-3 font-semibold">Active Sessions</div>
           <div className="space-y-2">
             {sessionRows.pageRows.map(s => (
-              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3">
+              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold">
                     {s.device}
@@ -327,7 +327,7 @@ export default function AccountSettingsPage() {
               const next = { ...form, privacy: { ...form.privacy, [key]: !form.privacy[key] } };
               setForm(next);
               save.mutate(next);
-            }} className="flex items-center justify-between gap-3 rounded-xl bg-raised p-4 text-left transition hover:border-accent/40">
+            }} className="flex items-center justify-between gap-3 rounded-[10px] bg-raised p-4 text-left transition hover:border-accent/40">
               <div>
                 <div className="text-sm font-semibold">{label}</div>
                 <div className="text-xs text-muted">{hint}</div>
@@ -338,7 +338,7 @@ export default function AccountSettingsPage() {
             </button>
           ))}
         </div>
-        <div className="mt-3 rounded-xl bg-raised px-4 py-3 text-sm">
+        <div className="mt-3 rounded-[10px] bg-raised px-4 py-3 text-sm">
           <div className="flex items-center justify-between">
             <span className="text-muted">Audit data retention</span>
             <span className="font-semibold">{form.privacy.auditDataRetentionYears} years <span className="text-xs font-normal text-muted">(regulatory minimum 7)</span></span>
@@ -367,7 +367,7 @@ export default function AccountSettingsPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           {NOTIFICATION_OPTIONS.map(o => (
             <button key={o.key} onClick={() => toggleNotif(o.key)}
-              className="flex items-center justify-between gap-3 rounded-xl bg-raised p-4 text-left transition hover:border-accent/40">
+              className="flex items-center justify-between gap-3 rounded-[10px] bg-raised p-4 text-left transition hover:border-accent/40">
               <div>
                 <div className="text-sm font-semibold">{o.label}</div>
                 <div className="text-xs text-muted">{o.hint}</div>
@@ -546,7 +546,7 @@ function PushSection() {
         <div className="mt-3 space-y-2">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Subscribed devices</div>
           {deviceRows.pageRows.map(d => (
-            <div key={d.id} className="flex items-center justify-between gap-3 rounded-xl bg-raised p-3">
+            <div key={d.id} className="flex items-center justify-between gap-3 rounded-[10px] bg-raised p-3">
               <div className="min-w-0">
                 <div className="truncate text-xs font-mono text-muted" title={d.endpoint}>{d.endpoint.replace(/^https?:\/\//, '').slice(0, 48)}</div>
                 <div className="truncate text-[11px] text-muted">{d.userAgent ?? 'Unknown device'} · since {new Date(d.createdAt).toLocaleDateString()}</div>

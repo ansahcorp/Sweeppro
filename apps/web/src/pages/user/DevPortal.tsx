@@ -164,7 +164,7 @@ export default function DevPortal() {
       />
 
       {/* Quick start */}
-      <section className="rounded-2xl border border-border bg-surface p-6">
+      <section className="rounded-[10px] border border-border bg-surface p-6">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-muted">Quick start</h2>
         <div className="grid gap-4 sm:grid-cols-3">
           {[
@@ -181,7 +181,7 @@ export default function DevPortal() {
             </div>
           ))}
         </div>
-        <div className="mt-4 overflow-x-auto rounded-xl bg-raised p-4">
+        <div className="mt-4 overflow-x-auto rounded-[10px] bg-raised p-4">
           <code className="font-mono text-xs">
             {'curl -H "Authorization: Bearer sk_test_••••••••" '}
             {API_BASE}/api/accounts
@@ -201,13 +201,13 @@ export default function DevPortal() {
                 { label: 'P50 latency',    value: `${usage.avgLatencyP50} ms` },
                 { label: 'P99 latency',    value: `${usage.avgLatencyP99} ms` },
               ].map(m => (
-                <div key={m.label} className="rounded-2xl border border-border bg-surface p-4">
+                <div key={m.label} className="rounded-[10px] border border-border bg-surface p-4">
                   <div className="text-xs text-muted">{m.label}</div>
                   <div className="mt-1 text-2xl font-extrabold tabular-nums">{m.value}</div>
                 </div>
               ))}
             </div>
-            <div className="rounded-2xl border border-border bg-surface p-4">
+            <div className="rounded-[10px] border border-border bg-surface p-4">
               <div className="mb-3 text-xs font-medium text-muted">Daily requests (blue) · errors (red)</div>
               <MiniChart series={usage.dailySeries} />
               <div className="mt-2 flex justify-between text-[10px] text-muted">
@@ -215,7 +215,7 @@ export default function DevPortal() {
                 <span>{usage.dailySeries[usage.dailySeries.length - 1]?.date}</span>
               </div>
             </div>
-            <div className="rounded-2xl border border-border bg-surface p-4">
+            <div className="rounded-[10px] border border-border bg-surface p-4">
               <div className="mb-3 text-xs font-medium uppercase tracking-wider text-muted">Top endpoints</div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -243,11 +243,11 @@ export default function DevPortal() {
           <button className="btn-primary text-sm" onClick={() => setCreateKeyOpen(true)}>+ New key</button>
         </div>
         {keysLoading ? <Spinner /> : keys.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted">
+          <div className="rounded-[10px] border border-dashed border-border p-8 text-center text-sm text-muted">
             No API keys yet. Create one to start integrating against the API.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-border">
+          <div className="overflow-x-auto rounded-[10px] border border-border">
             <table className="w-full text-sm">
               <thead className="border-b border-border bg-raised">
                 <tr><Th>Name</Th><Th>Key</Th><Th>Mode</Th><Th>Created</Th><Th>Last used</Th><Th> </Th></tr>
@@ -281,11 +281,11 @@ export default function DevPortal() {
           <button className="btn-primary text-sm" onClick={() => setCreateHookOpen(true)}>+ Add endpoint</button>
         </div>
         {hooksLoading ? <Spinner /> : hooks.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted">
+          <div className="rounded-[10px] border border-dashed border-border p-8 text-center text-sm text-muted">
             No webhook endpoints yet. Register one to receive real-time event notifications.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-border">
+          <div className="overflow-x-auto rounded-[10px] border border-border">
             <table className="w-full text-sm">
               <thead className="border-b border-border bg-raised">
                 <tr><Th>URL</Th><Th>Events</Th><Th>Status</Th><Th> </Th></tr>
@@ -317,7 +317,7 @@ export default function DevPortal() {
       </section>
 
       {/* Sandbox note */}
-      <section className="rounded-2xl border border-accent/20 bg-accent/5 p-5">
+      <section className="rounded-[10px] border border-accent/20 bg-accent/5 p-5">
         <div className="flex items-start gap-3">
           <span className="text-2xl" aria-hidden="true">🧪</span>
           <div>
@@ -364,7 +364,7 @@ export default function DevPortal() {
                   key={m.id}
                   type="button"
                   onClick={() => setKeyMode(m.id)}
-                  className={`rounded-xl border p-3 text-left transition-colors ${
+                  className={`rounded-[10px] border p-3 text-left transition-colors ${
                     keyMode === m.id ? 'border-accent bg-accent/10' : 'border-border hover:bg-raised'
                   }`}
                 >
@@ -377,7 +377,7 @@ export default function DevPortal() {
           {scopeCatalog && scopeCatalog.scopes.length > 0 && (
             <div>
               <label className="mb-2 block text-sm font-medium">Scopes</label>
-              <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-xl border border-border p-3 sm:grid-cols-2">
+              <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-[10px] border border-border p-3 sm:grid-cols-2">
                 {scopeCatalog.scopes.map(s => (
                   <label key={s.scope} className="flex cursor-pointer items-center gap-2 text-xs">
                     <input
@@ -396,7 +396,7 @@ export default function DevPortal() {
               </div>
             </div>
           )}
-          <div className="rounded-xl border border-border bg-raised/60 p-3 text-xs leading-relaxed text-muted">
+          <div className="rounded-[10px] border border-border bg-raised/60 p-3 text-xs leading-relaxed text-muted">
             {keyMode === 'test'
               ? <>Test keys (<code className="font-mono">sk_test_…</code>) authenticate every <code className="font-mono">/api</code> endpoint at the sandbox rate limit of 100 req/min, but money-moving endpoints return 403.</>
               : <>Live keys (<code className="font-mono">sk_live_…</code>) run at 1000 req/min with full endpoint access. Treat them like passwords.</>}
@@ -413,11 +413,11 @@ export default function DevPortal() {
       {/* New key reveal */}
       <Modal open={!!newKeyReveal} onClose={() => setNewKeyReveal(null)} title="Save your API key">
         <div className="space-y-4">
-          <p className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
+          <p className="rounded-[10px] border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
             This key will only be shown once. Copy and store it securely — it cannot be retrieved later.
           </p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 overflow-x-auto rounded-xl bg-raised p-3 font-mono text-sm break-all">
+            <code className="flex-1 overflow-x-auto rounded-[10px] bg-raised p-3 font-mono text-sm break-all">
               {newKeyReveal}
             </code>
             <button className="btn-ghost shrink-0" onClick={() => navigator.clipboard.writeText(newKeyReveal ?? '')}>
@@ -452,7 +452,7 @@ export default function DevPortal() {
             <label className="mb-2 block text-sm font-medium">Events to subscribe</label>
             <div className="space-y-1.5">
               {WEBHOOK_EVENTS.map(ev => (
-                <label key={ev} className="flex cursor-pointer items-center gap-3 rounded-xl border border-border px-3 py-2 transition-colors hover:bg-raised">
+                <label key={ev} className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-border px-3 py-2 transition-colors hover:bg-raised">
                   <input
                     type="checkbox"
                     className="accent-accent"
@@ -478,11 +478,11 @@ export default function DevPortal() {
       {/* Webhook secret reveal */}
       <Modal open={!!revealedSecret} onClose={() => setRevealedSecret(null)} title="Webhook signing secret">
         <div className="space-y-4">
-          <p className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
+          <p className="rounded-[10px] border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
             Use this secret to verify incoming webhook signatures via HMAC-SHA256. It will not be shown again.
           </p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 overflow-x-auto rounded-xl bg-raised p-3 font-mono text-sm break-all">
+            <code className="flex-1 overflow-x-auto rounded-[10px] bg-raised p-3 font-mono text-sm break-all">
               {revealedSecret}
             </code>
             <button className="btn-ghost shrink-0" onClick={() => navigator.clipboard.writeText(revealedSecret ?? '')}>

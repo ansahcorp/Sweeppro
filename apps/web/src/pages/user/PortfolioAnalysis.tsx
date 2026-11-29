@@ -57,7 +57,7 @@ export default function PortfolioAnalysis() {
       <div className="mb-6 flex flex-wrap gap-2">
         {portfolios.map(p => (
           <button key={p.id} onClick={() => setSelected(p.id)}
-            className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${p.id === activeId ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted hover:border-accent/40'}`}>
+            className={`rounded-[10px] border px-4 py-2 text-sm font-semibold transition ${p.id === activeId ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted hover:border-accent/40'}`}>
             {p.name}
           </button>
         ))}
@@ -96,7 +96,7 @@ export default function PortfolioAnalysis() {
             <GlassChartCard title="Return metrics">
               <div className="space-y-2 text-sm">
                 {analytics.returns.map(r => (
-                  <div key={r.label} className="flex justify-between rounded-xl bg-raised px-3 py-2 transition hover:bg-accent/5">
+                  <div key={r.label} className="flex justify-between rounded-[10px] bg-raised px-3 py-2 transition hover:bg-accent/5">
                     <span className="text-muted">{r.label}</span>
                     <span className="font-semibold text-accent">+{r.value}%</span>
                   </div>
@@ -123,7 +123,7 @@ export default function PortfolioAnalysis() {
                 ['Sortino ratio', String(analytics.risk.sortino)],
                 ['Max drawdown', `${analytics.risk.maxDrawdown}%`],
               ].map(([k, v]) => (
-                <div key={k} className="rounded-xl bg-raised p-3 text-center">
+                <div key={k} className="rounded-[10px] bg-raised p-3 text-center">
                   <div className="text-xs text-muted">{k}</div>
                   <div className="mt-1 font-bold">{v}</div>
                 </div>

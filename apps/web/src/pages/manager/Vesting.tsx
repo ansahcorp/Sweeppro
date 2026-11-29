@@ -66,7 +66,7 @@ export default function Vesting() {
                   ['Early withdrawal penalty', `${v.earlyWithdrawalPenaltyPct}%`],
                   ['Penalty waived after', `${v.penaltyWaiverAfterDays} days`],
                 ].map(([k, val]) => (
-                  <div key={k} className="flex justify-between rounded-xl bg-raised px-3 py-2">
+                  <div key={k} className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">{k}</span><span className="font-semibold">{val}</span>
                   </div>
                 ))}
@@ -157,7 +157,7 @@ export default function Vesting() {
         {customTerms && customTerms.length > 0 && (
           <div className="mt-4 space-y-2 border-t border-border pt-4">
             {customRows.pageRows.map(t => (
-              <div key={t.id} className="flex items-center justify-between rounded-xl bg-raised px-4 py-2.5 text-sm">
+              <div key={t.id} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-2.5 text-sm">
                 <div>
                   <span className="font-semibold">{t.clientName}</span>
                   <span className="ml-2 text-xs text-muted">{t.lockUpDays}-day lock-up · {t.penaltyPct}% early-exit penalty · created {new Date(t.createdAt).toLocaleDateString()}</span>

@@ -49,7 +49,7 @@ export default function Compliance() {
         <h2 className="mb-4 font-bold">Compliance Dashboard</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {data.frameworks.map(f => (
-            <div key={f.name} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3">
+            <div key={f.name} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3">
               <div>
                 <div className="font-semibold">{f.name}</div>
                 <div className="text-xs text-muted">Last audit {new Date(f.lastAudit).toLocaleDateString()} · next {new Date(f.nextAudit).toLocaleDateString()}</div>
@@ -67,7 +67,7 @@ export default function Compliance() {
           {data.upcomingAudits.map(a => {
             const days = Math.ceil((new Date(a.date).getTime() - Date.now()) / 86400_000);
             return (
-              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3">
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3">
                 <div>
                   <div className="text-sm font-semibold">{a.name}</div>
                   <div className="text-xs text-muted">{a.type} · {a.auditor}</div>
@@ -89,7 +89,7 @@ export default function Compliance() {
         <h2 className="mb-4 font-bold">Violation Tracking</h2>
         <div className="space-y-3">
           {violationRows.pageRows.map(v => (
-            <div key={v.id} className={`rounded-2xl border p-4 ${
+            <div key={v.id} className={`rounded-[10px] border p-4 ${
               v.severity === 'high' && v.status !== 'resolved' ? 'border-red-500/40 bg-red-500/5'
               : v.severity === 'medium' && v.status !== 'resolved' ? 'border-yellow-500/40 bg-yellow-500/5'
               : 'border-border bg-raised'
@@ -119,7 +119,7 @@ export default function Compliance() {
         <h2 className="mb-4 font-bold">Policy Management</h2>
         <div className="space-y-2">
           {data.policies.map(p => (
-            <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3">
+            <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3">
               <div>
                 <div className="text-sm font-semibold">{p.name} <span className="text-xs font-normal text-muted">v{p.version}</span></div>
                 <div className="text-xs text-muted">Updated {new Date(p.updated).toLocaleDateString()}</div>

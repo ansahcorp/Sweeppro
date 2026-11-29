@@ -144,7 +144,7 @@ export default function LegalDocEditor() {
       </div>
 
       {body.trim() && (
-        <details className="rounded-xl border border-border">
+        <details className="rounded-[10px] border border-border">
           <summary className="cursor-pointer px-4 py-2.5 text-xs font-semibold text-muted">Live preview — how the public page renders this</summary>
           <div className="px-4 pb-4">{markdownToNodes(body)}</div>
         </details>

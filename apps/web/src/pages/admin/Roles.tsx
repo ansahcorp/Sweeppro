@@ -113,7 +113,7 @@ export default function Roles() {
           </div>
           <div>
             <label className="label">Permissions</label>
-            <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl bg-raised p-3">
+            <div className="max-h-56 space-y-2 overflow-y-auto rounded-[10px] bg-raised p-3">
               {categories.map(cat => (
                 <div key={cat}>
                   <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{cat}</div>

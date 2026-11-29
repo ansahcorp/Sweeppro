@@ -53,7 +53,7 @@ function FileSlot({ kind, value, onChange }: { kind: Kind; value: string; onChan
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-border p-3">
+      <div className="flex items-center justify-between gap-3 rounded-[10px] border border-border p-3">
         <div className="flex items-center gap-3">
           <label className="relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-border bg-surface">
             {value

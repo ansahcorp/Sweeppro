@@ -77,7 +77,7 @@ export default function Billing() {
               ))}
             </ul>
           </div>
-          <div className="max-w-xs rounded-2xl bg-raised p-4 text-xs text-muted">
+          <div className="max-w-xs rounded-[10px] bg-raised p-4 text-xs text-muted">
             <div className="mb-2 font-semibold text-text">How fees work</div>
             Fees apply only to executed sweep transactions. Interest payouts, fund returns,
             wallet transfers, and bank connections are always free. Fees are debited from
@@ -93,7 +93,7 @@ export default function Billing() {
           <p className="mt-1 text-sm text-muted">Enabled features on your {featureInfo.planName} plan. Disabled features return “not available on your plan” if you try to use them.</p>
           <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {featureInfo.features.map(f => (
-              <div key={f.key} className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3">
+              <div key={f.key} className="flex items-center justify-between gap-3 rounded-[10px] border border-border px-4 py-3">
                 <div className="min-w-0">
                   <div className="text-sm font-semibold">{f.label}</div>
                   <div className="truncate text-xs text-muted">{f.description}</div>
@@ -161,7 +161,7 @@ export default function Billing() {
         <h2 className="mb-3 font-bold">Settlement method</h2>
         <div className="space-y-2">
           {billing.cards.map(c => (
-            <div key={c.id} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3 text-sm">
+            <div key={c.id} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3 text-sm">
               <div className="flex items-center gap-3">
                 <span className="rounded-lg bg-surface px-2.5 py-1 text-xs font-bold">{c.brand}</span>
                 <span className="font-mono">•••• {c.last4}</span>
@@ -177,7 +177,7 @@ export default function Billing() {
       <Modal open={changeModal} onClose={() => setChangeModal(false)} title="Choose your fee plan">
         <div className="space-y-3">
           {plans.map(p => (
-            <div key={p.id} className={`rounded-2xl border p-4 ${p.id === current.id ? 'border-accent bg-accent/5' : 'border-border'}`}>
+            <div key={p.id} className={`rounded-[10px] border p-4 ${p.id === current.id ? 'border-accent bg-accent/5' : 'border-border'}`}>
               <div className="flex items-center justify-between">
                 <div className="font-bold">{p.name}</div>
                 <div className="font-extrabold text-accent">{p.feePct.toFixed(2)}%<span className="text-xs font-normal text-muted"> / sweep</span></div>

@@ -191,7 +191,7 @@ export default function Messages() {
               {/* Composer */}
               <form onSubmit={submit} className="relative border-t border-border p-3">
                 {showEmojis && (
-                  <div className="absolute bottom-full left-3 mb-2 grid w-64 grid-cols-6 gap-1 rounded-2xl border border-border bg-surface p-2 shadow-lg">
+                  <div className="absolute bottom-full left-3 mb-2 grid w-64 grid-cols-6 gap-1 rounded-[10px] border border-border bg-surface p-2 shadow-lg">
                     {EMOJIS.map(e => (
                       <button key={e} type="button" className="rounded-lg p-1.5 text-lg hover:bg-raised"
                         onClick={() => { setText(t => t + e); setShowEmojis(false); }}>
@@ -212,8 +212,8 @@ export default function Messages() {
                 )}
                 {error && <div className="mb-2 rounded-xl bg-red-500/10 px-3 py-1.5 text-xs text-red-500">{error}</div>}
                 <div className="flex items-center gap-2">
-                  <button type="button" className="rounded-xl border border-border px-2.5 py-2 text-sm hover:border-accent/50" onClick={() => setShowEmojis(s => !s)} title="Emoji"><Smile className="h-4 w-4" aria-hidden="true" /></button>
-                  <button type="button" className="rounded-xl border border-border px-2.5 py-2 text-sm hover:border-accent/50" onClick={() => fileRef.current?.click()} title="Attach file"><Paperclip className="h-4 w-4" aria-hidden="true" /></button>
+                  <button type="button" className="rounded-[10px] border border-border px-2.5 py-2 text-sm hover:border-accent/50" onClick={() => setShowEmojis(s => !s)} title="Emoji"><Smile className="h-4 w-4" aria-hidden="true" /></button>
+                  <button type="button" className="rounded-[10px] border border-border px-2.5 py-2 text-sm hover:border-accent/50" onClick={() => fileRef.current?.click()} title="Attach file"><Paperclip className="h-4 w-4" aria-hidden="true" /></button>
                   <input ref={fileRef} type="file" multiple className="hidden" onChange={e => pickFiles(e.target.files)} />
                   <input className="input flex-1" placeholder="Write an encrypted message…" value={text} onChange={e => setText(e.target.value)} />
                   <button className="btn-primary !px-4 !py-2.5" disabled={send.isPending || (!text.trim() && !attachments.length)}><Send className="h-4 w-4" aria-hidden="true" /></button>
@@ -242,7 +242,7 @@ export default function Messages() {
               placeholder="Search by name, email, or organization…"
               aria-label="Search platform users"
             />
-            <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-xl border border-border">
+            <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-[10px] border border-border">
               {directoryLoading && <div className="px-3 py-4 text-center text-xs text-muted">Searching…</div>}
               {directory?.data.length === 0 && !directoryLoading && (
                 <div className="px-3 py-4 text-center text-xs text-muted">No matching platform users</div>

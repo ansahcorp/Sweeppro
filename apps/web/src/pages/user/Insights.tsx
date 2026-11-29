@@ -143,7 +143,7 @@ export default function Insights() {
       <PageHeader title="Predictive Analytics" subtitle="Forecasting, optimization, scenario modeling, anomaly detection, and live repo-market data." />
 
       {/* Tab bar is always visible so the Markets tab can be reached while forecast loads */}
-      <div className="mb-6 flex flex-wrap gap-1 rounded-xl border border-border bg-surface p-1">
+      <div className="mb-6 flex flex-wrap gap-1 rounded-[10px] border border-border bg-surface p-1">
         {TABS.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${tab === t.id ? 'bg-accent/10 text-accent' : 'text-muted hover:text-text'}`}>
@@ -177,7 +177,7 @@ export default function Insights() {
               badge={
                 <div className="flex items-center gap-2">
                   <Badge tone="blue">Engine: Holt EWMA</Badge>
-                  <div className="flex gap-1 rounded-xl border border-border p-1">
+                  <div className="flex gap-1 rounded-[10px] border border-border p-1">
                     {RANGES.map(r => (
                       <button key={r} onClick={() => setDays(r)}
                         className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${days === r ? 'bg-accent/10 text-accent' : 'text-muted'}`}>{r}d</button>
@@ -212,7 +212,7 @@ export default function Insights() {
                   ['Trend / day', `${f.trendPerDay >= 0 ? '+' : ''}${fmtMoney(f.trendPerDay)}`],
                   ['Horizon', `${days} days`],
                 ].map(([k, v]) => (
-                  <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                  <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                     <div className="text-muted">{k}</div>
                     <div className="mt-0.5 font-bold tabular-nums">{v}</div>
                   </div>
@@ -252,7 +252,7 @@ export default function Insights() {
         <>
           {recommendation && (
             <Reveal variant="fade-up">
-              <div className="card mb-6 border-accent/30 bg-gradient-to-br from-accent/5 to-transparent p-5">
+              <div className="card mb-6 border-accent/30 p-5">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-5 w-5 text-accent" strokeWidth={2} aria-hidden="true" />
                   <h3 className="font-bold">{recommendation.headline}</h3>
@@ -265,7 +265,7 @@ export default function Insights() {
                     ['Added annual yield', `+${fmtMoney(recommendation.projectedAdditionalAnnualYield)}`],
                     ['Sweeps delta', `${recommendation.sweepCountDelta >= 0 ? '+' : ''}${recommendation.sweepCountDelta}/period`],
                   ].map(([k, v]) => (
-                    <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                    <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                       <div className="text-xs text-muted">{k}</div>
                       <div className="mt-0.5 font-bold tabular-nums">{v}</div>
                     </div>
@@ -309,7 +309,7 @@ export default function Insights() {
               <div className="card p-8 text-center text-sm text-muted">All suggestions handled — your strategy is fully optimized. <Sparkles className="ml-1 inline h-4 w-4 align-[-3px] text-accent" strokeWidth={2} aria-hidden="true" /></div>
             )}
             {suggestions?.filter(s => s.applied).map(s => (
-              <div key={s.id} className="rounded-2xl border border-accent/20 bg-accent/5 p-4 text-sm">
+              <div key={s.id} className="rounded-[10px] border border-accent/20 bg-accent/5 p-4 text-sm">
                 <span className="inline-flex items-center gap-1"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Applied</span> — {s.title}
               </div>
             ))}
@@ -332,7 +332,7 @@ export default function Insights() {
                 { icon: TrendingUp, insight: `Balance trend is ${f.trendPerDay >= 0 ? 'rising' : 'declining'} ${fmtMoney(Math.abs(f.trendPerDay))}/day — ${f.trendPerDay >= 0 ? 'consider raising thresholds to sweep more' : 'tighten buffers to preserve liquidity'}.` },
                 { icon: Trophy, insight: 'Efficiency rank: top 25% of comparable corporate treasurers (anonymized peer benchmark).', },
               ] as { icon: LucideIcon; insight: string }[]).map((t, i) => (
-                <div key={i} className="flex items-start gap-3 rounded-xl bg-raised px-4 py-3">
+                <div key={i} className="flex items-start gap-3 rounded-[10px] bg-raised px-4 py-3">
                   <span className="mt-0.5 shrink-0 text-accent"><t.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></span>
                   <p className="text-sm leading-relaxed">{t.insight}</p>
                 </div>
@@ -423,13 +423,13 @@ export default function Insights() {
                   ['Avg liquidity window', `${scenario.data.liquidityDays} days`],
                   ['Risk score', `${scenario.data.riskScore}/10`],
                 ].map(([k, v]) => (
-                  <div key={k} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3">
+                  <div key={k} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3">
                     <span className="text-sm text-muted">{k}</span>
                     <span className="text-lg font-extrabold tabular-nums text-accent">{v}</span>
                   </div>
                 ))}
                 {/* Deployment-basis breakdown — makes the number auditable */}
-                <div className="rounded-xl border border-border bg-raised/50 px-4 py-3 text-xs text-muted space-y-1">
+                <div className="rounded-[10px] border border-border bg-raised/50 px-4 py-3 text-xs text-muted space-y-1">
                   <div className="font-medium text-text">Deployable-excess basis</div>
                   <div className="flex justify-between"><span>USD balances (USD accounts)</span><span className="font-mono">{fmtMoney(scenario.data.totalBalanceUsd)}</span></div>
                   <div className="flex justify-between"><span>− Operating threshold</span><span className="font-mono">−{fmtMoney(threshold)}</span></div>
@@ -540,7 +540,7 @@ function RepoMarketsTab({ data, loading, error }: {
     <div className="space-y-6">
       {/* Stale-data banner */}
       {data.stale && (
-        <div className="flex items-center gap-2 rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-4 text-sm">
+        <div className="flex items-center gap-2 rounded-[10px] border border-yellow-500/30 bg-yellow-500/5 p-4 text-sm">
           <TriangleAlert className="h-4 w-4 shrink-0 text-yellow-500" strokeWidth={2} aria-hidden="true" />
           <span>Live sources partially unreachable — showing the last successful snapshot (fetched {new Date(data.fetchedAt).toLocaleString()}).</span>
         </div>
@@ -655,7 +655,7 @@ function RepoMarketsTab({ data, loading, error }: {
           <GlassChartCard title="Fed overnight reverse-repo operations" subtitle="Recent award rates and accepted amounts">
             <div className="space-y-2">
               {opRows.pageRows.map(op => (
-                <div key={op.operationId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3 text-sm">
+                <div key={op.operationId} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3 text-sm">
                   <div className="flex items-center gap-3">
                     <span className="font-mono text-xs text-muted">{op.operationId}</span>
                     <Badge tone="blue">{op.method}</Badge>
@@ -676,7 +676,7 @@ function RepoMarketsTab({ data, loading, error }: {
 
       {/* Source status + attribution footer */}
       <Reveal variant="fade-up" delay={300}>
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface px-5 py-4 text-xs text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[10px] border border-border bg-surface px-5 py-4 text-xs text-muted">
           <div className="flex items-center gap-3">
             <span className="font-semibold">Data sources:</span>
             {data.sources.map(s => (

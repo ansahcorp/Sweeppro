@@ -277,7 +277,7 @@ export default function BankLinks() {
       <div className="space-y-3">
         {rows?.map(a => (
           <button key={`${a.provider}-${a.mask}-${a.externalAccountId ?? ''}`} onClick={() => link.mutate(a)} disabled={link.isPending}
-            className="flex w-full items-center justify-between rounded-xl border border-border px-4 py-3.5 text-left transition hover:border-accent/50 disabled:opacity-60">
+            className="flex w-full items-center justify-between rounded-[10px] border border-border px-4 py-3.5 text-left transition hover:border-accent/50 disabled:opacity-60">
             <div>
               <div className="font-semibold">{a.institutionName} — {a.accountName} ••{a.mask}</div>
               <div className="text-xs text-muted">{fmtMoney(a.balance, a.currency)}</div>
@@ -350,7 +350,7 @@ export default function BankLinks() {
         )}
       </div>
 
-      <div className="mt-4 rounded-2xl border border-dashed border-border p-4 text-xs text-muted">
+      <div className="mt-4 rounded-[10px] border border-dashed border-border p-4 text-xs text-muted">
         Providers without API keys run in <strong>simulated mode</strong>. Add keys to <code>apps/api/.env</code> (or Admin → Integrations) to go live with no code changes.
       </div>
 
@@ -359,7 +359,7 @@ export default function BankLinks() {
         <div className="space-y-3">
           {PROVIDERS.map(p => (
             <button key={p.id} onClick={() => { setProvider(p.id); setError(''); resetConnectState(); }}
-              className="flex w-full items-center justify-between rounded-xl border border-border px-4 py-3.5 text-left transition hover:border-accent/50">
+              className="flex w-full items-center justify-between rounded-[10px] border border-border px-4 py-3.5 text-left transition hover:border-accent/50">
               <div>
                 <div className="font-semibold">{p.name}</div>
                 <div className="text-xs text-muted">{p.region}</div>
@@ -475,7 +475,7 @@ export default function BankLinks() {
                 ['reserve', 'Emergency reserve'],
               ].map(([p, label]) => (
                 <button key={p} type="button" onClick={() => togglePurpose(p)}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${form.purpose.includes(p) ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted'}`}>
+                  className={`rounded-[10px] border px-3 py-2 text-xs font-semibold transition ${form.purpose.includes(p) ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted'}`}>
                   {label}
                 </button>
               ))}

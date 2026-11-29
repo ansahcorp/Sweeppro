@@ -48,12 +48,12 @@ function LetterheadPreview({ form, brokenLogo, onLogoError, onLogoLoad }: {
   const showLogo = !!logoUrl && brokenLogo !== logoUrl;
   const domain = (b.customDomain ?? '').trim() || 'app.sweeppro.com';
   return (
-    <div className="rounded-2xl border border-border p-4 bg-raised/60">
+    <div className="rounded-[10px] border border-border p-4 bg-raised/60">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-semibold uppercase tracking-wide text-muted">Letterhead preview — branded PDF header</div>
         <span className="text-[10px] text-muted">live as you edit · applied to reports on Save</span>
       </div>
-      <div className="mt-3 overflow-hidden rounded-xl border border-border bg-white text-[#111827] shadow-sm">
+      <div className="mt-3 overflow-hidden rounded-[10px] border border-border bg-white text-[#111827] shadow-sm">
         {/* Brand bar (drawn across the top of every PDF page) */}
         <div className="h-1" style={{ background: b.primaryColor }} />
         {/* Running header */}
@@ -155,7 +155,7 @@ export default function GlobalSettingsPage() {
         }
       />
 
-      <div className="mb-6 flex flex-wrap gap-1 rounded-xl border border-border bg-surface p-1">
+      <div className="mb-6 flex flex-wrap gap-1 rounded-[10px] border border-border bg-surface p-1">
         {SECTIONS.map(s => (
           <button key={s.id} onClick={() => { setSection(s.id); setTestResult(null); }}
             className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${section === s.id ? 'bg-accent/10 text-accent' : 'text-muted hover:text-text'}`}>
@@ -325,7 +325,7 @@ export default function GlobalSettingsPage() {
         {/* ---------------- Email / SMTP ---------------- */}
         {section === 'email' && (
           <>
-            <div className="flex items-center justify-between rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between rounded-[10px] border border-border p-4">
               <div>
                 <div className="font-semibold">Email delivery {form.email.enabled ? <Badge tone="green">enabled</Badge> : <Badge tone="gray">disabled</Badge>}</div>
                 <div className="text-xs text-muted">All transactional email: sweep confirmations, alerts, digests, invoices.</div>
@@ -381,7 +381,7 @@ export default function GlobalSettingsPage() {
               </div>
             </div>
             {/* Test send */}
-            <div className="rounded-xl border border-dashed border-border p-4">
+            <div className="rounded-[10px] border border-dashed border-border p-4">
               <div className="mb-2 text-sm font-semibold">Send test email</div>
               <div className="flex flex-wrap gap-2">
                 <input className="input flex-1" placeholder="recipient@company.com" value={testTo} onChange={e => setTestTo(e.target.value)} />
@@ -399,7 +399,7 @@ export default function GlobalSettingsPage() {
         {/* ---------------- SMS ---------------- */}
         {section === 'sms' && (
           <>
-            <div className="flex items-center justify-between rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between rounded-[10px] border border-border p-4">
               <div>
                 <div className="font-semibold">SMS delivery {form.sms.enabled ? <Badge tone="green">enabled</Badge> : <Badge tone="gray">disabled</Badge>}</div>
                 <div className="text-xs text-muted">Critical alerts and 2FA codes for mobile users.</div>
@@ -432,7 +432,7 @@ export default function GlobalSettingsPage() {
                 <input className="input" type="number" min={100} step={100} value={form.sms.monthlyMessageLimit} onChange={e => set('sms', { monthlyMessageLimit: Number(e.target.value) })} />
               </div>
             </div>
-            <div className="rounded-xl border border-dashed border-border p-4">
+            <div className="rounded-[10px] border border-dashed border-border p-4">
               <div className="mb-2 text-sm font-semibold">Send test SMS</div>
               <div className="flex flex-wrap gap-2">
                 <input className="input flex-1" placeholder="+1 415 555 0132" value={testTo} onChange={e => setTestTo(e.target.value)} />
@@ -455,7 +455,7 @@ export default function GlobalSettingsPage() {
               ['smsEnabled', 'SMS channel', 'Used for critical alerts when email is not read'],
               ['inAppEnabled', 'In-app channel', 'Bell notifications inside all portals'],
             ] as const).map(([key, label, hint]) => (
-              <div key={key} className="flex items-center justify-between rounded-xl border border-border p-4">
+              <div key={key} className="flex items-center justify-between rounded-[10px] border border-border p-4">
                 <div>
                   <div className="font-semibold">{label}</div>
                   <div className="text-xs text-muted">{hint}</div>
@@ -518,7 +518,7 @@ export default function GlobalSettingsPage() {
                 ['requireSymbol', 'Require symbols in passwords'],
                 ['enforce2faForAdmins', 'Enforce 2FA for admin & manager roles'],
               ] as const).map(([key, label]) => (
-                <div key={key} className="flex items-center justify-between rounded-xl border border-border p-4">
+                <div key={key} className="flex items-center justify-between rounded-[10px] border border-border p-4">
                   <div className="font-semibold">{label}</div>
                   <Toggle on={form.security[key]} onClick={() => set('security', { [key]: !form.security[key] } as Partial<GlobalSettings['security']>)} />
                 </div>
@@ -552,7 +552,7 @@ export default function GlobalSettingsPage() {
                 <input className="input" value={form.api.corsOrigins} onChange={e => set('api', { corsOrigins: e.target.value })} />
               </div>
             </div>
-            <div className="flex items-center justify-between rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between rounded-[10px] border border-border p-4">
               <div>
                 <div className="font-semibold">Sandbox mode</div>
                 <div className="text-xs text-muted">All API sweep calls execute against simulated bank rails — safe for demos and testing.</div>
@@ -591,7 +591,7 @@ export default function GlobalSettingsPage() {
             <div className="space-y-4">
               <div className="font-bold">Fee plans</div>
               {form.pricing.plans.map((p, i) => (
-                <div key={p.id} className="rounded-2xl border border-border p-4">
+                <div key={p.id} className="rounded-[10px] border border-border p-4">
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div>
                       <label className="label">Plan name</label>
@@ -615,7 +615,7 @@ export default function GlobalSettingsPage() {
                       {PLAN_FEATURES.map(f => {
                         const on = p.featureFlags?.[f.key] ?? true;
                         return (
-                          <div key={f.key} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2">
+                          <div key={f.key} className="flex items-center justify-between gap-3 rounded-[10px] border border-border px-3 py-2">
                             <div className="min-w-0">
                               <div className="truncate text-xs font-semibold">{f.label}</div>
                               <div className="truncate text-[10px] text-muted">{f.description}</div>
@@ -647,7 +647,7 @@ export default function GlobalSettingsPage() {
         {section === 'legal' && (
           <div className="space-y-4">
             <LegalDocEditor />
-            <div className="rounded-xl border border-border p-4">
+            <div className="rounded-[10px] border border-border p-4">
               <div className="font-semibold">External links & banners</div>
               <div className="mt-3 grid gap-4 sm:grid-cols-2">
                 {([
@@ -665,7 +665,7 @@ export default function GlobalSettingsPage() {
                 ['cookieBannerEnabled', 'Cookie consent banner', 'Shown to all EU/UK visitors on first visit'],
                 ['marketingOptOutLink', 'Marketing opt-out link', 'One-click unsubscribe link in all marketing email'],
               ] as const).map(([key, label, hint]) => (
-                <div key={key} className="mt-3 flex items-center justify-between rounded-xl border border-border p-4">
+                <div key={key} className="mt-3 flex items-center justify-between rounded-[10px] border border-border p-4">
                   <div>
                     <div className="font-semibold">{label}</div>
                     <div className="text-xs text-muted">{hint}</div>
@@ -707,7 +707,7 @@ export default function GlobalSettingsPage() {
                 />
               </div>
             </div>
-            <div className="flex items-center justify-between rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between rounded-[10px] border border-border p-4">
               <div>
                 <div className="font-semibold">Nightly encrypted backup</div>
                 <div className="text-xs text-muted">Full platform snapshot at 02:00 UTC, AES-256 encrypted, cross-region replicated.</div>

@@ -221,7 +221,7 @@ export default function Reconciliation() {
                 ['Status', detail.status.replace('_', ' ')],
                 ['Updated', fmtDate(detail.updatedAt)],
               ].map(([k, v]) => (
-                <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                   <div className="text-xs text-muted">{k}</div>
                   <div className="font-semibold">{v}</div>
                 </div>
@@ -233,7 +233,7 @@ export default function Reconciliation() {
                 ['Actual', detail.actual],
                 ['Variance', detail.variance],
               ].map(([k, v]) => (
-                <div key={k as string} className="rounded-xl bg-raised px-3 py-2">
+                <div key={k as string} className="rounded-[10px] bg-raised px-3 py-2">
                   <div className="text-xs text-muted">{k as string}</div>
                   <div className={`font-bold tabular-nums ${(v as number) < 0 ? 'text-red-500' : ''}`}>
                     {fmtMoneyShort(v as number, detail.currency)}
@@ -241,13 +241,13 @@ export default function Reconciliation() {
                 </div>
               ))}
             </div>
-            {detail.detail && <div className="rounded-xl bg-raised px-3 py-2 text-sm">{detail.detail}</div>}
+            {detail.detail && <div className="rounded-[10px] bg-raised px-3 py-2 text-sm">{detail.detail}</div>}
 
             <div>
               <div className="mb-2 font-bold">Status history</div>
               <div className="space-y-1.5">
                 {detail.statusHistory.map((h, i) => (
-                  <div key={i} className="flex items-start justify-between gap-3 rounded-xl bg-raised px-3 py-2 text-xs">
+                  <div key={i} className="flex items-start justify-between gap-3 rounded-[10px] bg-raised px-3 py-2 text-xs">
                     <div>
                       <span className="font-semibold">{h.status.replace('_', ' ')}</span>
                       {h.note && <span className="block text-muted">{h.note}</span>}
@@ -257,7 +257,7 @@ export default function Reconciliation() {
                 ))}
               </div>
             </div>
-            <div className="break-all rounded-xl bg-raised px-3 py-2 font-mono text-xs text-muted">
+            <div className="break-all rounded-[10px] bg-raised px-3 py-2 font-mono text-xs text-muted">
               hash: {detail.hash}<br />prev: {detail.prevHash}
             </div>
 
@@ -283,7 +283,7 @@ export default function Reconciliation() {
       >
         {resolution && (
           <div className="space-y-4 text-sm">
-            <div className="rounded-xl bg-raised p-4">
+            <div className="rounded-[10px] bg-raised p-4">
               <div className="font-semibold">{resolution.ex.kind.replace(/_/g, ' ')} · {resolution.ex.id}</div>
               <div className="mt-0.5 text-muted">
                 Variance <span className={resolution.ex.variance < 0 ? 'text-red-500' : 'text-accent2'}>

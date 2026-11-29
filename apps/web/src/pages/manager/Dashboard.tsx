@@ -38,7 +38,7 @@ export default function ManagerDashboard() {
             <h2 className="mb-3 font-bold">Pending Actions <span className="ml-1 rounded-full bg-accent2/10 px-2 py-0.5 text-xs text-accent2">{d.pendingActions.length}</span></h2>
             <div className="space-y-2">
               {d.pendingActions.map(pa => (
-                <div key={pa.id} className="flex items-start justify-between gap-3 rounded-xl bg-raised px-4 py-3">
+                <div key={pa.id} className="flex items-start justify-between gap-3 rounded-[10px] bg-raised px-4 py-3">
                   <div>
                     <div className="text-sm font-semibold">{pa.title}</div>
                     <div className="text-xs text-muted">{pa.detail}</div>

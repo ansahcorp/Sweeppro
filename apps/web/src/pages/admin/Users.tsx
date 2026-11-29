@@ -181,13 +181,13 @@ export default function AdminUsers() {
                 ['Plan', `${detail.planName}${detail.planExplicit ? '' : ' (platform default)'}`],
                 ['Joined', fmtDate(detail.createdAt)],
               ].map(([k, v]) => (
-                <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                   <div className="text-xs text-muted">{k}</div><div className="font-semibold">{v}</div>
                 </div>
               ))}
             </div>
 
-            <div className="rounded-xl bg-raised px-3 py-2">
+            <div className="rounded-[10px] bg-raised px-3 py-2">
               <div className="text-xs text-muted">Assign plan</div>
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <div className="w-56">
@@ -219,7 +219,7 @@ export default function AdminUsers() {
                   ['Sweeps (30d)', String(activity.sweeps30d)],
                   ['Volume (30d)', fmtMoneyShort(activity.volume30d)],
                 ].map(([k, v]) => (
-                  <div key={k} className="rounded-xl bg-raised px-3 py-2 text-center">
+                  <div key={k} className="rounded-[10px] bg-raised px-3 py-2 text-center">
                     <div className="text-xs text-muted">{k}</div><div className="font-bold">{v}</div>
                   </div>
                 ))}
@@ -231,7 +231,7 @@ export default function AdminUsers() {
                 <div className="mb-2 font-bold">Recent activity</div>
                 <div className="space-y-1.5">
                   {activity.events.map((e, i) => (
-                    <div key={i} className="flex justify-between rounded-xl bg-raised px-3 py-2 text-xs">
+                    <div key={i} className="flex justify-between rounded-[10px] bg-raised px-3 py-2 text-xs">
                       <span className="font-semibold">{e.action}</span>
                       <span className="text-muted">{e.ip} · {fmtDate(e.at)}</span>
                     </div>

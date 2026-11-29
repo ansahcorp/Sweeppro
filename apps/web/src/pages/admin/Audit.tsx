@@ -39,7 +39,7 @@ export default function Audit() {
         subtitle="Hash-chained ledger, grouped by the account each entry concerns."
       />
 
-      <div className="mb-4 flex items-center gap-2 rounded-2xl border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
+      <div className="mb-4 flex items-center gap-2 rounded-[10px] border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
         <Link2 className="h-4 w-4 shrink-0 text-accent" strokeWidth={2} aria-hidden="true" />
         Chain integrity verified — every entry hashes the previous one, making tampering detectable.
       </div>

@@ -219,7 +219,7 @@ export function FundFlowSankey({ links, height = 320 }: { links: FlowLink[]; hei
 
   if (!data) {
     return (
-      <div className="flex items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted" style={{ height }}>
+      <div className="flex items-center justify-center rounded-[10px] border border-dashed border-border text-sm text-muted" style={{ height }}>
         No fund movements in this period yet.
       </div>
     );

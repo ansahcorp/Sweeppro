@@ -95,7 +95,7 @@ export default function Investments() {
       />
 
       {(market?.error || portfolio?.error) && (
-        <div className="mb-4 rounded-xl border border-[color:var(--c-danger)] px-4 py-3 text-xs" style={{ borderColor: '#EF4444' }}>
+        <div className="mb-4 rounded-[10px] border border-[color:var(--c-danger)] px-4 py-3 text-xs" style={{ borderColor: '#EF4444' }}>
           <strong className="font-bold">Live provider error:</strong> {errText(market?.error ?? portfolio?.error)}
           <div className="mt-1 text-muted">Requests are reaching the real gateway — verify the partner key in Admin → Integrations → MyStocks (Test connection).</div>
         </div>

@@ -188,7 +188,7 @@ export default function Wallets() {
               <div className="text-lg font-semibold tabular-nums">{msWallet.data.withdrawableUsd != null ? fmtMoney(msWallet.data.withdrawableUsd, 'USD') : '—'}</div>
             </div>
           </div>
-          <div className="mt-4 rounded-xl bg-raised px-3 py-2.5 text-sm">
+          <div className="mt-4 rounded-[10px] bg-raised px-3 py-2.5 text-sm">
             <div className="flex items-center justify-between">
               <div>
                 <span className="font-semibold">MyStocks USD Basket</span>
@@ -305,7 +305,7 @@ export default function Wallets() {
               <input className="input" value={form.memo} onChange={e => setForm({ ...form, memo: e.target.value })} />
             </div>
             {op.type === 'convert' && (
-              <div className="rounded-xl bg-raised p-4">
+              <div className="rounded-[10px] bg-raised p-4">
                 <div className="flex items-center justify-between gap-3">
                   <label className="label !mb-0 inline-flex items-center gap-1">Live quote <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /></label>
                   <div className="flex items-center gap-2">
@@ -381,7 +381,7 @@ export default function Wallets() {
               </div>
             </div>
             {msOp.type === 'invest' && msWallet.data?.fund && (
-              <p className="rounded-xl bg-raised px-3 py-2.5 text-xs text-muted">
+              <p className="rounded-[10px] bg-raised px-3 py-2.5 text-xs text-muted">
                 Basket: <span className="font-mono">{msWallet.data.fund.symbol}</span>
                 {msWallet.data.fund.name ? ` — ${msWallet.data.fund.name}` : ''}
                 {msWallet.data.fund.price != null ? ` · NAV ${fmtMoney(msWallet.data.fund.price, 'USD')}` : ''}

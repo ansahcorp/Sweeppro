@@ -112,7 +112,7 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
         aria-haspopup="listbox" aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => (open ? close() : openList())}
-        className={`flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-white px-3 py-2 text-left text-sm transition dark:bg-raised ${disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent/40'}`}
+        className={`flex w-full items-center justify-between gap-2 rounded-[10px] border border-border bg-white px-3 py-2 text-left text-sm transition dark:bg-raised ${disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent/40'}`}
       >
         <span className={selected ? '' : 'text-muted'}>
           {selected ? <span className="block truncate">{selected.label}</span> : placeholder}
@@ -127,7 +127,7 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
           aria-label={ariaLabel ?? placeholder}
           id={listId}
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
-          className="z-[100] overflow-hidden rounded-xl border border-border bg-white shadow-xl dark:bg-raised"
+          className="z-[100] overflow-hidden rounded-[10px] border border-border bg-white shadow-xl dark:bg-raised"
         >
           <div className="border-b border-border p-2">
             <input

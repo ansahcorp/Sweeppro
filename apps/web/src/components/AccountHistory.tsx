@@ -12,7 +12,7 @@ import { fmtDate } from './ui';
 export function AccountHistory({ history, className = '' }: { history?: AccountChangeEntry[]; className?: string }) {
   if (!history) return null;
   return (
-    <div className={`rounded-xl bg-raised px-3 py-2 ${className}`}>
+    <div className={`rounded-[10px] bg-raised px-3 py-2 ${className}`}>
       <div className="flex items-center justify-between">
         <div className="text-xs text-muted">Account history</div>
         {history.length > 0 && (

@@ -124,7 +124,7 @@ export default function Monitor() {
             <div className="space-y-2">
               {byStatus(key).slice(0, 3).map(m => (
                 <button key={m.transaction.id} onClick={() => setDetail(m)}
-                  className="w-full rounded-xl border border-transparent bg-raised p-3 text-left transition hover:border-accent/40">
+                  className="w-full rounded-[10px] border border-transparent bg-raised p-3 text-left transition hover:border-accent/40">
                   <div className="flex items-center justify-between text-sm font-semibold tabular-nums">
                     {fmtMoney(m.transaction.amount)}
                     {m.etaSeconds != null && <span className="text-[11px] font-normal text-muted">~{m.etaSeconds}s left</span>}
@@ -160,28 +160,28 @@ export default function Monitor() {
             >
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {sofr && (
-                  <div className="rounded-xl bg-raised px-4 py-3">
+                  <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">SOFR</div>
                     <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{sofr.rate.toFixed(2)}%</div>
                     <div className="text-[11px] text-muted">as of {sofr.asOf}</div>
                   </div>
                 )}
                 {corra && (
-                  <div className="rounded-xl bg-raised px-4 py-3">
+                  <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">CORRA</div>
                     <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{corra.rate.toFixed(4)}%</div>
                     <div className="text-[11px] text-muted">as of {corra.asOf}</div>
                   </div>
                 )}
                 {dvp && triParty && (
-                  <div className="rounded-xl bg-raised px-4 py-3">
+                  <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">Tri-party vs DVP</div>
                     <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{triParty.rate.toFixed(2)}% / {dvp.rate.toFixed(2)}%</div>
                     <div className="text-[11px] text-muted">spread {(Math.round((triParty.rate - dvp.rate) * 100))} bps</div>
                   </div>
                 )}
                 {lastOp && (
-                  <div className="rounded-xl bg-raised px-4 py-3">
+                  <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">ON RRP Award</div>
                     <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{lastOp.awardRatePct != null ? `${lastOp.awardRatePct.toFixed(2)}%` : '—'}</div>
                     <div className="text-[11px] text-muted">accepted ${lastOp.totalAmtAccepted.toLocaleString()}B</div>
@@ -189,7 +189,7 @@ export default function Monitor() {
                 )}
               </div>
               {repoMarkets.marketContext.corraSofrSpreadBps != null && (
-                <div className="mt-3 rounded-xl border border-accent/25 bg-accent/5 px-4 py-2.5 text-xs leading-relaxed">
+                <div className="mt-3 rounded-[10px] border border-accent/25 bg-accent/5 px-4 py-2.5 text-xs leading-relaxed">
                   <span className="font-semibold text-accent">CORRA−SOFR basis:</span>{' '}
                   {repoMarkets.marketContext.corraSofrSpreadBps > 0 ? '+' : ''}{repoMarkets.marketContext.corraSofrSpreadBps} bps
                   {repoMarkets.marketContext.corraSofrSpreadBps < -100 && (
@@ -204,14 +204,14 @@ export default function Monitor() {
 
       {(repoPositions ?? []).some(p => p.openTrades > 0) && (
         <Reveal variant="scale-in" className="mt-4">
-          <div className="rounded-2xl border border-border bg-surface p-4">
+          <div className="rounded-[10px] border border-border bg-surface p-4">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wide text-muted">Repo book (institutional venues)</span>
               <span className="text-[11px] text-muted">deployed repo principal vs market context</span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {repoPositions?.filter(p => p.openTrades > 0 || p.repoOutstanding > 0).map(p => (
-                <div key={p.providerConnectionId} className="rounded-xl bg-raised px-4 py-3">
+                <div key={p.providerConnectionId} className="rounded-[10px] bg-raised px-4 py-3">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">
                     {p.providerId === 'simulated' ? 'Paper desk' : p.providerId.toUpperCase()}
                     <span className="ml-1.5 rounded-full bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">{p.mode}</span>
@@ -333,7 +333,7 @@ export default function Monitor() {
         <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
           {pageRows.map(m => (
             <button key={m.transaction.id} onClick={() => setDetail(m)}
-              className="rounded-xl border border-transparent bg-raised p-4 text-left transition hover:border-accent/40">
+              className="rounded-[10px] border border-transparent bg-raised p-4 text-left transition hover:border-accent/40">
               <div className="flex items-start justify-between gap-2">
                 <span className="font-heading text-lg font-extrabold tabular-nums">{fmtMoney(m.transaction.amount)}</span>
                 <StateBadge lifecycle="sweep" state={m.transaction.status} />
@@ -373,7 +373,7 @@ export default function Monitor() {
                 ['Destination', portfolios?.find(p => p.id === detail.transaction.portfolioId)?.name ?? '—'],
                 ['Initiated', fmtDate(detail.transaction.sweptOutAt)],
               ].map(([k, v]) => (
-                <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                   <div className="text-xs text-muted">{k}</div>
                   <div className="font-semibold">{v}</div>
                 </div>
@@ -383,7 +383,7 @@ export default function Monitor() {
               <div className="mb-2 font-bold">Processing stages</div>
               <div className="space-y-2">
                 {detail.stages.map((s, i) => (
-                  <div key={i} className="flex items-center gap-3 rounded-xl bg-raised px-3 py-2">
+                  <div key={i} className="flex items-center gap-3 rounded-[10px] bg-raised px-3 py-2">
                     <span className={`inline-flex items-center gap-1 ${s.state === 'done' ? 'text-accent' : s.state === 'active' ? 'text-blue-500' : 'text-muted'}`}>
                       {s.state === 'done'
                         ? <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />

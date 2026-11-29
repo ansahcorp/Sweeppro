@@ -21,7 +21,7 @@ function useTheme() {
 function GroupTabs({ section }: { section: NavSection }) {
   const location = useLocation();
   return (
-    <div className="mb-5 flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1" role="tablist" aria-label={section.title}>
+    <div className="mb-5 flex gap-1 overflow-x-auto rounded-[10px] border border-border bg-surface p-1" role="tablist" aria-label={section.title}>
       {section.tabs.map(tab => {
         const isActive = location.pathname === tab.to;
         return (
@@ -124,7 +124,7 @@ export default function Layout() {
             </div>
             <span className="text-muted">⋯</span>
           </button>
-          <button onClick={logout} className="w-full rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted transition hover:border-red-400/50 hover:text-red-400">
+          <button onClick={logout} className="w-full rounded-[10px] border border-border px-3 py-2 text-xs font-semibold text-muted transition hover:border-red-400/50 hover:text-red-400">
             Sign out
           </button>
         </div>
@@ -151,7 +151,7 @@ export default function Layout() {
               {portal.sections.map(item => {
                 const isOpen = openSections[item.title] ?? sectionMatches(item, location.pathname);
                 return (
-                  <div key={item.title} className="rounded-xl border border-border">
+                  <div key={item.title} className="rounded-[10px] border border-border">
                     <AccordionItem
                       open={isOpen}
                       onToggle={() => setOpenSections(o => ({ ...o, [item.title]: !isOpen }))}
@@ -223,7 +223,7 @@ export default function Layout() {
             <NotificationBell />
             <button
               onClick={toggle}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface text-sm transition hover:border-accent/50"
+              className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-border bg-surface text-sm transition hover:border-accent/50"
               title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
             >
               {dark ? <Sun className="h-4 w-4" strokeWidth={2} aria-hidden="true" /> : <Moon className="h-4 w-4" strokeWidth={2} aria-hidden="true" />}
@@ -261,13 +261,13 @@ export default function Layout() {
               ['Member since', new Date(user?.createdAt ?? Date.now()).toLocaleDateString()],
               ['Status', user?.status ?? ''],
             ].map(([k, v]) => (
-              <div key={k} className="rounded-xl bg-raised px-3 py-2">
+              <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                 <div className="text-xs text-muted">{k}</div>
                 <div className="font-semibold">{v}</div>
               </div>
             ))}
           </div>
-          <div className="flex items-center justify-between rounded-xl border border-border p-4">
+          <div className="flex items-center justify-between rounded-[10px] border border-border p-4">
             <div>
               <div className="font-semibold">Theme</div>
               <div className="text-xs text-muted">{dark ? 'Dark' : 'Light'} mode active</div>

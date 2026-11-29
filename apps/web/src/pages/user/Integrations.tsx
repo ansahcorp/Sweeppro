@@ -232,14 +232,14 @@ export default function Integrations() {
             <h3 className="mb-3 font-bold">{cat.name}</h3>
             {cat.name === 'Accounting' && (
               <>
-                <p className="mb-3 rounded-xl bg-raised px-3 py-2.5 text-xs text-muted">
+                <p className="mb-3 rounded-[10px] bg-raised px-3 py-2.5 text-xs text-muted">
                   <span className="font-semibold text-text">Provider-hosted consent.</span> Connect opens the provider's own
                   authorization page in a popup — you sign in on the provider's site and your credentials never touch this
                   app. Your admin must add the provider's client credentials in Admin → Integrations first.
                 </p>
                 {/* Bookkeeping books — real balances once a provider is linked. */}
                 {books && (
-                  <div className="mb-3 rounded-xl bg-raised px-3 py-2.5">
+                  <div className="mb-3 rounded-[10px] bg-raised px-3 py-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold">Connected books</span>
                       <Badge tone={books.mode === 'live' && !books.stale && !books.error ? 'green' : books.mode === 'live' ? 'gold' : 'gray'}>
@@ -284,7 +284,7 @@ export default function Integrations() {
                   const dropping = disconnectProvider.isPending && disconnectProvider.variables === providerId;
                   return (
                     <div key={item}>
-                      <div className="flex items-center justify-between rounded-xl bg-raised px-3 py-2.5 text-sm">
+                      <div className="flex items-center justify-between rounded-[10px] bg-raised px-3 py-2.5 text-sm">
                         <span>{item}</span>
                         <button
                           className={`text-xs font-semibold ${connected ? 'text-muted hover:text-red-500' : 'text-accent hover:underline'}`}
@@ -312,7 +312,7 @@ export default function Integrations() {
                   const busy = mystocksConnect.isPending;
                   return (
                     <div key={item}>
-                      <div className="flex items-center justify-between rounded-xl bg-raised px-3 py-2.5 text-sm">
+                      <div className="flex items-center justify-between rounded-[10px] bg-raised px-3 py-2.5 text-sm">
                         <div>
                           <span>{item}</span>
                           <span className="block text-[10px] text-muted">Sub-account wallet · USD Basket sweep target · African equities/funds</span>
@@ -342,7 +342,7 @@ export default function Integrations() {
                 void baseName;
                 void toggleIntegration;
                 return (
-                  <div key={item} className="flex items-center justify-between rounded-xl bg-raised px-3 py-2.5 text-sm">
+                  <div key={item} className="flex items-center justify-between rounded-[10px] bg-raised px-3 py-2.5 text-sm">
                     <span>{item}</span>
                     <span
                       className="text-[11px] text-muted"
@@ -437,7 +437,7 @@ export default function Integrations() {
       <Modal open={!!createdKey} onClose={() => setCreatedKey(null)} title="API key created">
         <div className="space-y-4 text-sm">
           <p className="text-muted">Copy this key now — it will not be shown again.</p>
-          <div className="break-all rounded-xl bg-raised px-4 py-3 font-mono text-xs">{createdKey}</div>
+          <div className="break-all rounded-[10px] bg-raised px-4 py-3 font-mono text-xs">{createdKey}</div>
           <div className="flex justify-end">
             <button className="btn-primary" onClick={() => {
               navigator.clipboard?.writeText(createdKey ?? '');

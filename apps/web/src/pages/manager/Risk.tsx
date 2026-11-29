@@ -75,22 +75,22 @@ export default function Risk() {
                   {r.clientBreached && <Badge tone="red">Concentration breach</Badge>}
                 </div>
                 <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
-                  <div className="flex justify-between rounded-xl bg-raised px-3 py-2">
+                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">Utilization</span>
                     <span className={r.utilizationBreached ? 'font-bold text-red-500' : 'font-semibold'}>
                       {r.currentUtilizationPct}% <span className="text-xs font-normal text-muted">/ {r.maxUtilizationPct}%</span>
                     </span>
                   </div>
-                  <div className="flex justify-between rounded-xl bg-raised px-3 py-2">
+                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">Largest client</span>
                     <span className={r.clientBreached ? 'font-bold text-red-500' : 'font-semibold'}>
                       {r.currentSingleClientPct}% <span className="text-xs font-normal text-muted">/ {r.maxSingleClientPct}%</span>
                     </span>
                   </div>
-                  <div className="flex justify-between rounded-xl bg-raised px-3 py-2">
+                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">VaR limit</span><span className="font-semibold">{r.varLimitPct}%</span>
                   </div>
-                  <div className="flex justify-between rounded-xl bg-raised px-3 py-2">
+                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">Stress loss (est.)</span><span className="font-semibold">{r.stressLossPct}%</span>
                   </div>
                 </div>
@@ -170,7 +170,7 @@ export default function Risk() {
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {stress.scenarios.map(s => (
-              <div key={s.id} className={`rounded-2xl border p-4 ${
+              <div key={s.id} className={`rounded-[10px] border p-4 ${
                 s.severity === 'high' ? 'border-red-500/40 bg-red-500/5'
                 : s.severity === 'medium' ? 'border-yellow-500/40 bg-yellow-500/5'
                 : 'border-border bg-raised'

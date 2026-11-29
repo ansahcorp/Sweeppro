@@ -124,7 +124,7 @@ export default function Pools() {
             {ruleRows.pageRows.map(r => {
               const pool = pools?.find(p => p.portfolio.id === r.portfolioId);
               return (
-                <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-raised px-3 py-2.5">
+                <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-[10px] bg-raised px-3 py-2.5">
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface text-xs font-bold">{r.priority}</span>
                   <div className="flex-1">
                     <div className="text-sm font-semibold">{pool?.portfolio.name ?? r.portfolioId}</div>
@@ -157,13 +157,13 @@ export default function Pools() {
             <div className="mt-3 rounded-xl bg-accent/10 px-3 py-2 text-sm text-accent">{rebalanceMsg}</div>
           )}
           <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-            <div className="rounded-xl bg-raised px-3 py-2">
+            <div className="rounded-[10px] bg-raised px-3 py-2">
               <div className="text-xs text-muted">Pool efficiency</div>
               <div className="font-bold">
                 {pools && pools.length ? Math.round(pools.reduce((a, p) => a + p.utilizationPct, 0) / pools.length) : 0}% avg utilization
               </div>
             </div>
-            <div className="rounded-xl bg-raised px-3 py-2">
+            <div className="rounded-[10px] bg-raised px-3 py-2">
               <div className="text-xs text-muted">Est. blended income</div>
               <div className="font-bold">{pools ? fmtMoney(Math.round(pools.reduce((a, p) => a + p.portfolio.utilized * p.portfolio.targetApy, 0))) : '—'}/yr</div>
             </div>

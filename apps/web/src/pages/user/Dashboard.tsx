@@ -135,13 +135,13 @@ export default function Dashboard() {
             { label: 'Generate Report', desc: 'Export performance summary', icon: List, onClick: () => setReportModal(true) },
             { label: 'Contact Support', desc: 'We reply within 1 hour', icon: Phone, onClick: () => { setSupportSent(false); setSupportModal(true); } },
           ] as { label: string; desc: string; icon: LucideIcon; onClick?: () => void; to?: string; primary?: boolean }[]).map(a => a.to ? (
-            <Link key={a.label} to={a.to} className="group rounded-xl border border-border p-4 transition hover:border-accent/50">
+            <Link key={a.label} to={a.to} className="group rounded-[10px] border border-border p-4 transition hover:border-accent/50">
               <div className="text-accent"><a.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
               <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
               <div className="text-xs text-muted">{a.desc}</div>
             </Link>
           ) : (
-            <button key={a.label} onClick={a.onClick} className={`group rounded-xl border p-4 text-left transition hover:border-accent/50 ${a.primary ? 'border-accent/30 bg-accent/5' : 'border-border'}`}>
+            <button key={a.label} onClick={a.onClick} className={`group rounded-[10px] border p-4 text-left transition hover:border-accent/50 ${a.primary ? 'border-accent/30 bg-accent/5' : 'border-border'}`}>
               <div className="text-accent"><a.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
               <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
               <div className="text-xs text-muted">{a.desc}</div>
@@ -166,7 +166,7 @@ export default function Dashboard() {
             >
               <div className="grid gap-3 sm:grid-cols-3">
                 {picks.map(r => (
-                  <div key={r.key} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3">
+                  <div key={r.key} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3">
                     <div>
                       <div className="text-xs font-semibold uppercase tracking-wide text-muted">{r.label}</div>
                       <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{r.rate.toFixed(2)}%</div>
@@ -214,7 +214,7 @@ export default function Dashboard() {
           >
             <div className="space-y-2.5">
               {rollovers.upcoming.slice(0, 4).map(r => (
-                <div key={r.tradeId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3">
+                <div key={r.tradeId} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <RefreshCw className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />
                     <div>
@@ -260,7 +260,7 @@ export default function Dashboard() {
             <div className="space-y-4">
               <GoalBar value={annualizedYield / yieldGoal} label="Annualized yield vs 5% goal" hint={`${(annualizedYield * 100).toFixed(2)}% APY`} />
               <GoalBar value={sweepUtilization} label="Idle cash deployed" hint={`${fmtMoney(idleCash)} idle`} />
-              <div className="rounded-xl border border-accent/25 bg-accent/5 p-3 text-xs leading-relaxed">
+              <div className="rounded-[10px] border border-accent/25 bg-accent/5 p-3 text-xs leading-relaxed">
                 <span className="font-semibold text-accent">Opportunity:</span>{' '}
                 deploying idle {fmtMoney(idleCash)} at 5.1% would earn roughly{' '}
                 <span className="font-semibold">
@@ -280,7 +280,7 @@ export default function Dashboard() {
                   : { icon: Shapes, text: 'No open portfolios — ask your liquidity manager to open capacity.' },
                 { icon: Timer, text: summary.nextSweepAt ? `Next sweep ${fmtDate(summary.nextSweepAt)}; funds back by 06:00.` : 'No sweep scheduled — create a rule to start earning tonight.' },
               ] as { icon: LucideIcon; text: string }[]).map((it, i) => (
-                <div key={i} className="flex items-start gap-2.5 rounded-xl bg-raised/70 px-3 py-2.5 text-xs leading-relaxed text-muted transition hover:text-text">
+                <div key={i} className="flex items-start gap-2.5 rounded-[10px] bg-raised/70 px-3 py-2.5 text-xs leading-relaxed text-muted transition hover:text-text">
                   <span className="mt-0.5 shrink-0 text-accent"><it.icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" /></span>
                   <span>{it.text}</span>
                 </div>
@@ -308,7 +308,7 @@ export default function Dashboard() {
               embedded
             />
           ) : (
-            <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted">
+            <div className="flex h-40 items-center justify-center rounded-[10px] border border-dashed border-border text-sm text-muted">
               No fund movements today yet — sweeps return with interest by 06:00.
             </div>
           )}
@@ -320,7 +320,7 @@ export default function Dashboard() {
         <h2 className="mb-3 font-bold">Account Balances</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           {accounts?.map(a => (
-            <div key={a.id} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3">
+            <div key={a.id} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3">
               <div>
                 <div className="text-sm font-semibold">{a.institutionName}</div>
                 <div className="text-xs text-muted">{a.accountName} ••{a.mask}</div>
@@ -457,7 +457,7 @@ export default function Dashboard() {
               ['Projected annual yield', fmtMoney(summary.projectedAnnualYield)],
               ['Active portfolios', String(summary.activePortfolios)],
             ].map(([k, v]) => (
-              <li key={k} className="flex justify-between rounded-xl bg-raised px-3 py-2">
+              <li key={k} className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                 <span className="text-muted">{k}</span><span className="font-semibold">{v}</span>
               </li>
             ))}
@@ -560,13 +560,13 @@ function GoalsCard() {
         <button onClick={() => setModal('new')} className="btn-ghost !py-2 text-sm">+ New goal</button>
       </div>
       {list.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted">
+        <div className="mt-4 rounded-[10px] border border-dashed border-border p-6 text-center text-sm text-muted">
           No goals yet — set a target and fund it from any wallet.
         </div>
       ) : (
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {goalRows.pageRows.map(g => (
-            <div key={g.id} className="rounded-xl border border-border p-4">
+            <div key={g.id} className="rounded-[10px] border border-border p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate font-semibold">{g.name}</div>

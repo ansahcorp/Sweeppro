@@ -69,7 +69,7 @@ export default function Rates() {
               >
                 <div className="space-y-1.5">
                   {r.tiers.map((t, i) => (
-                    <div key={i} className="flex justify-between rounded-xl bg-raised px-3 py-2 text-sm">
+                    <div key={i} className="flex justify-between rounded-[10px] bg-raised px-3 py-2 text-sm">
                       <span className="text-muted">{t.minAmount === 0 ? 'Base rate' : `≥ ${fmtMoney(t.minAmount)}`}</span>
                       <span className="font-bold text-accent">{t.apy.toFixed(2)}%</span>
                     </div>
@@ -114,7 +114,7 @@ export default function Rates() {
             </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               {market.map(m => (
-                <div key={m.category} className="rounded-xl bg-raised px-3 py-2 text-sm">
+                <div key={m.category} className="rounded-[10px] bg-raised px-3 py-2 text-sm">
                   <div className="text-xs text-muted">{m.category}</div>
                   <div className={`font-bold ${m.delta >= 0 ? 'text-accent' : 'text-red-500'}`}>
                     {m.delta >= 0 ? '+' : ''}{m.delta.toFixed(2)}% vs market

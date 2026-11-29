@@ -118,13 +118,13 @@ export default function SweepActivity() {
                 ['Swept out', fmtDate(detail.sweptOutAt)],
                 ['Returned', detail.returnedAt ? fmtDate(detail.returnedAt) : '—'],
               ].map(([k, v]) => (
-                <div key={k} className="rounded-xl bg-raised px-3 py-2">
+                <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                   <div className="text-xs text-muted">{k}</div>
                   <div className="font-semibold">{v}</div>
                 </div>
               ))}
             </div>
-            <div className="rounded-xl bg-raised px-3 py-2 font-mono text-xs text-muted break-all">hash {detail.hash}</div>
+            <div className="rounded-[10px] bg-raised px-3 py-2 font-mono text-xs text-muted break-all">hash {detail.hash}</div>
             {(detail.status === 'failed' || detail.status === 'swept_out') && (
               <div className="flex justify-end gap-2">
                 {detail.status === 'failed' && (

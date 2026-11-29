@@ -249,7 +249,7 @@ export default function Onboarding() {
                 type="button"
                 disabled={isLocked}
                 onClick={() => !isLocked && setStep(idx)}
-                className={`rounded-xl border p-3 text-left transition ${
+                className={`rounded-[10px] border p-3 text-left transition ${
                   active
                     ? 'border-accent bg-accent/10 shadow-sm'
                     : completed
@@ -272,7 +272,7 @@ export default function Onboarding() {
         </div>
       </div>
 
-      {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">{error}</div>}
+      {error && <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">{error}</div>}
 
       {/* Review notes / EDD banner */}
       {application.reviewNotes && (
@@ -345,7 +345,7 @@ export default function Onboarding() {
             </div>
           </div>
 
-          <div className="rounded-xl bg-raised/80 p-4 text-xs space-y-1 text-muted">
+          <div className="rounded-[10px] bg-raised/80 p-4 text-xs space-y-1 text-muted">
             <div className="font-semibold text-text">Regulatory Pre-check Protocol:</div>
             <div>• FINTRAC (Canada) / FinCEN (US) / FCA (UK) cross-border AML screening baseline</div>
             <div>• Real-time sanctions registry check prior to gathering identity documents</div>
@@ -459,7 +459,7 @@ export default function Onboarding() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-border p-4">
+              <div className="rounded-[10px] border border-border p-4">
                 <label className="flex items-start gap-3 text-sm">
                   <input
                     type="checkbox"
@@ -578,7 +578,7 @@ export default function Onboarding() {
               </div>
 
               {/* Ultimate Beneficial Owners (UBO) */}
-              <div className="rounded-2xl border border-border p-4 space-y-4 bg-raised/40">
+              <div className="rounded-[10px] border border-border p-4 space-y-4 bg-raised/40">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-sm font-bold">Ultimate Beneficial Owners (25%+ Shareholding)</div>
@@ -591,7 +591,7 @@ export default function Onboarding() {
 
                 <div className="space-y-3">
                   {corporate.beneficialOwners.map((owner, idx) => (
-                    <div key={idx} className="rounded-xl border border-border bg-surface p-3 space-y-3 text-xs">
+                    <div key={idx} className="rounded-[10px] border border-border bg-surface p-3 space-y-3 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="font-bold">UBO #{idx + 1}</span>
                         {corporate.beneficialOwners.length > 1 && (
@@ -670,13 +670,13 @@ export default function Onboarding() {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-border p-4 bg-raised/40 space-y-4">
+          <div className="rounded-[10px] border border-border p-4 bg-raised/40 space-y-4">
             <div className="text-sm font-bold">Required Documentation Checklist</div>
             <div className="grid gap-3 sm:grid-cols-2">
               {(REQUIRED_DOCS[entityType] ?? []).map(r => {
                 const uploaded = selectedDocs.some(d => d.category === r.category);
                 return (
-                  <div key={r.category} className="rounded-xl border border-border bg-surface p-3 text-xs">
+                  <div key={r.category} className="rounded-[10px] border border-border bg-surface p-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold">{r.label}</span>
                       <Badge tone={uploaded ? 'green' : 'gold'}>{uploaded ? 'Attached' : 'Required'}</Badge>
@@ -718,7 +718,7 @@ export default function Onboarding() {
           </div>
 
           {/* Declarations */}
-          <div className="space-y-3 rounded-2xl border border-border p-4 bg-raised/20 text-xs">
+          <div className="space-y-3 rounded-[10px] border border-border p-4 bg-raised/20 text-xs">
             <div className="font-bold text-sm">Regulatory Declarations</div>
 
             <label className="flex items-start gap-2.5">
@@ -814,7 +814,7 @@ export default function Onboarding() {
           {/* Verification checks list */}
           <div className="space-y-3">
             <div className="text-sm font-bold">Automated Verification Audit Breakdown</div>
-            <div className="divide-y divide-border rounded-2xl border border-border">
+            <div className="divide-y divide-border rounded-[10px] border border-border">
               {application.checks.map(c => (
                 <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-xs">
                   <div>
@@ -831,7 +831,7 @@ export default function Onboarding() {
           </div>
 
           {application.status === 'edd_review' && (
-            <div className="rounded-2xl border border-yellow-500/40 bg-yellow-500/10 p-5 text-sm space-y-2">
+            <div className="rounded-[10px] border border-yellow-500/40 bg-yellow-500/10 p-5 text-sm space-y-2">
               <div className="font-bold text-yellow-600">Stage 4: Enhanced Due Diligence (EDD) In Progress</div>
               <p className="text-xs text-muted leading-relaxed">
                 Your file has been routed to our compliance review team per regulatory policy (e.g. PEP declaration, high monthly transaction baseline, or corporate structural review). No funds may be swept or transferred until compliance sign-off is completed.
@@ -871,7 +871,7 @@ export default function Onboarding() {
           <div className="grid gap-4 md:grid-cols-2">
             <div>
               <label className="label">Expected Legal Identity (From Verified File)</label>
-              <div className="rounded-xl border border-border bg-raised px-4 py-2.5 text-sm font-semibold">
+              <div className="rounded-[10px] border border-border bg-raised px-4 py-2.5 text-sm font-semibold">
                 {entityType === 'individual'
                   ? application.personal?.fullLegalName || user?.name
                   : application.corporate?.legalName || user?.organization}
@@ -890,7 +890,7 @@ export default function Onboarding() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-raised/40 p-4 text-xs space-y-2 text-muted">
+          <div className="rounded-[10px] border border-border bg-raised/40 p-4 text-xs space-y-2 text-muted">
             <div className="font-semibold text-text">Regulatory Fund Source Policy:</div>
             <div>• Third-party bank sweeping is strictly prohibited under AML CDD rules.</div>
             <div>• Micro-deposits and automated aggregator checks verify authorized operating control.</div>
@@ -923,11 +923,11 @@ export default function Onboarding() {
               </div>
 
               <div className="max-w-md mx-auto grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl bg-raised p-3 text-left">
+                <div className="rounded-[10px] bg-raised p-3 text-left">
                   <div className="text-muted">Assigned Risk Tier</div>
                   <div className="font-bold mt-0.5">Tier {application.riskTier ?? 1}</div>
                 </div>
-                <div className="rounded-xl bg-raised p-3 text-left">
+                <div className="rounded-[10px] bg-raised p-3 text-left">
                   <div className="text-muted">Next Periodic Re-KYC</div>
                   <div className="font-bold mt-0.5">
                     {application.nextVerificationDue ? new Date(application.nextVerificationDue).toLocaleDateString() : 'Annual'}

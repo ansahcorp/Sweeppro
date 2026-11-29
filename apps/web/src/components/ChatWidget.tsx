@@ -97,7 +97,7 @@ export default function ChatWidget() {
 
       {/* Chat panel */}
       {open && (
-        <div className="fixed bottom-36 right-5 z-40 flex h-[30rem] w-[22rem] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl md:bottom-24">
+        <div className="fixed bottom-36 right-5 z-40 flex h-[30rem] w-[22rem] flex-col overflow-hidden rounded-[10px] border border-border bg-surface shadow-2xl md:bottom-24">
           {/* Header */}
           <div className="border-b border-border bg-raised/60 px-4 py-3">
             <div className="text-[13px] font-extrabold tracking-wide">ALIC <span className="text-muted">//</span> AI LIQUIDITY CONCIERGE</div>

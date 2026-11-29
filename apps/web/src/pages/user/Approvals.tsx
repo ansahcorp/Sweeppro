@@ -185,7 +185,7 @@ export default function Approvals() {
       <Modal open={!!decision} onClose={() => setDecision(null)} title={decision?.approve ? 'Approve request' : 'Reject request'}>
         {decision && (
           <form onSubmit={(e: FormEvent) => { e.preventDefault(); decide.mutate({ id: decision.approval.id, approve: decision.approve, note }); }} className="space-y-4">
-            <div className="rounded-xl bg-raised p-4 text-sm">
+            <div className="rounded-[10px] bg-raised p-4 text-sm">
               <div className="font-semibold">{decision.approval.summary}</div>
               <div className="mt-1 text-muted">{fmtMoney(decision.approval.amount, decision.approval.currency)} · {decision.approval.kind.replace(/_/g, ' ')}</div>
             </div>
@@ -207,7 +207,7 @@ export default function Approvals() {
       {/* Settings modal */}
       <Modal open={settingsModal} onClose={() => setSettingsModal(false)} title="Dual authorization settings">
         <form onSubmit={(e: FormEvent) => { e.preventDefault(); saveSettings.mutate(); }} className="space-y-4">
-          <label className="flex items-center justify-between gap-3 rounded-xl bg-raised p-4">
+          <label className="flex items-center justify-between gap-3 rounded-[10px] bg-raised p-4">
             <span>
               <span className="block text-sm font-semibold">Require dual authorization</span>
               <span className="text-xs text-muted">High-value operations queue for approval instead of executing immediately.</span>

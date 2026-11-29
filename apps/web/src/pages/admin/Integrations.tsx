@@ -201,7 +201,7 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
         {oauthStatus && !isOAuthProvider && (
           <p className={`flex items-center gap-1 text-xs ${oauthStatus.ok ? 'text-emerald-600' : 'text-red-500'}`}>{oauthStatus.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{oauthStatus.message}</p>
         )}
-        <div className="rounded-xl bg-raised px-3 py-3">
+        <div className="rounded-[10px] bg-raised px-3 py-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-sm font-semibold">{isOAuthProvider ? 'Provider-hosted consent' : 'One-click connect'}</p>

@@ -171,7 +171,7 @@ export default function SweepRules() {
         {review ? (
           <div className="space-y-4">
             <h3 className="font-bold">Review & activate</h3>
-            <div className="space-y-2 rounded-xl bg-raised p-4 text-sm">
+            <div className="space-y-2 rounded-[10px] bg-raised p-4 text-sm">
               {[
                 ['Name', form.name || 'Untitled rule'],
                 ['Source account', acctName(form.accountId)],
@@ -225,7 +225,7 @@ export default function SweepRules() {
               <div className="grid grid-cols-4 gap-2">
                 {(['threshold', 'time', 'hybrid', 'target'] as TriggerType[]).map(t => (
                   <button key={t} type="button" onClick={() => setForm({ ...form, triggerType: t })}
-                    className={`rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition ${form.triggerType === t ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted'}`}>
+                    className={`rounded-[10px] border px-3 py-2 text-xs font-semibold capitalize transition ${form.triggerType === t ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted'}`}>
                     {t === 'hybrid' ? 'Hybrid (both)' : t === 'target' ? 'Target band' : t}
                   </button>
                 ))}

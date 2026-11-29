@@ -42,7 +42,7 @@ export default function Config() {
 
       {/* Maintenance mode banner */}
       {form.maintenance.enabled && (
-        <div className="mb-6 flex items-center gap-2 rounded-2xl border border-blue-500/40 bg-blue-500/5 px-4 py-3 text-sm font-semibold text-blue-500">
+        <div className="mb-6 flex items-center gap-2 rounded-[10px] border border-blue-500/40 bg-blue-500/5 px-4 py-3 text-sm font-semibold text-blue-500">
           <TriangleAlert className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" /> Maintenance mode is ENABLED — new sweeps are paused platform-wide.
         </div>
       )}
@@ -62,7 +62,7 @@ export default function Config() {
               <input className="input" type="time" value={form.global.defaultReturnTime}
                 onChange={e => setForm({ ...form, global: { ...form.global, defaultReturnTime: e.target.value } })} />
             </div>
-            <div className="flex items-center justify-between rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between rounded-[10px] border border-border p-4">
               <div>
                 <div className="font-semibold">Allow weekend sweeps</div>
                 <div className="text-xs text-muted">When disabled, Friday excess sweeps Monday morning.</div>
@@ -133,7 +133,7 @@ export default function Config() {
         {/* Maintenance mode */}
         <div className="card p-5">
           <h2 className="mb-4 font-bold">Maintenance Mode</h2>
-          <div className="flex items-center justify-between rounded-xl border border-border p-4">
+          <div className="flex items-center justify-between rounded-[10px] border border-border p-4">
             <div>
               <div className="font-semibold">Enable maintenance mode</div>
               <div className="text-xs text-muted">Pauses new sweeps; in-flight sweeps complete normally.</div>
@@ -171,7 +171,7 @@ export default function Config() {
         <div className="grid gap-3 sm:grid-cols-2">
           {form.featureFlags.map(f => (
             <button key={f.id} onClick={() => toggleFlag.mutate(f.id)}
-              className="flex items-center justify-between gap-3 rounded-xl bg-raised p-4 text-left transition hover:border-accent/40">
+              className="flex items-center justify-between gap-3 rounded-[10px] bg-raised p-4 text-left transition hover:border-accent/40">
               <div>
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   {f.name} <Badge tone={f.enabled ? 'green' : 'gray'}>{f.enabled ? 'on' : 'off'}</Badge>

@@ -81,7 +81,7 @@ export default function AuditTrail() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {CATEGORIES.map(([id, label]) => (
           <button key={id} onClick={() => setCategory(id)}
-            className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${category === id ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted hover:border-accent/40'}`}>
+            className={`rounded-[10px] border px-3.5 py-2 text-xs font-semibold transition ${category === id ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted hover:border-accent/40'}`}>
             {label}
           </button>
         ))}
@@ -160,17 +160,17 @@ export default function AuditTrail() {
               ['Entity', `${detail.entity}:${detail.entityId}`],
               ['Status', detail.status],
             ].map(([k, v]) => (
-              <div key={k} className="flex justify-between rounded-xl bg-raised px-3 py-2">
+              <div key={k} className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                 <span className="text-muted">{k}</span><span className="font-medium">{v}</span>
               </div>
             ))}
             {detail.detail && (
-              <div className="rounded-xl bg-raised px-3 py-2">
+              <div className="rounded-[10px] bg-raised px-3 py-2">
                 <div className="text-xs text-muted">Changes</div>
                 <div className="mt-1 font-medium">{detail.detail}</div>
               </div>
             )}
-            <div className="break-all rounded-xl bg-raised px-3 py-2 font-mono text-xs text-muted">
+            <div className="break-all rounded-[10px] bg-raised px-3 py-2 font-mono text-xs text-muted">
               hash: {detail.hash}<br />prev: {detail.prevHash}
             </div>
             <div className="text-right">
