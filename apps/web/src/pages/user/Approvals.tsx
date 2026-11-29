@@ -125,9 +125,9 @@ export default function Approvals() {
                     <Td className="text-muted">{fmtDate(a.createdAt)}</Td>
                     <Td>
                       <div className="flex gap-2">
-                        <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20"
+                        <button className="btn-primary"
                           onClick={() => { setDecision({ approval: a, approve: true }); setNote(''); }}>Approve</button>
-                        <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-bad/40 hover:text-bad"
+                        <button className="btn-ghost !text-bad"
                           onClick={() => { setDecision({ approval: a, approve: false }); setNote(''); }}>Reject</button>
                       </div>
                     </Td>

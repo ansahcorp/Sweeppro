@@ -332,10 +332,10 @@ export default function BankLinks() {
             </div>
             <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4 text-xs font-semibold">
               {a.health !== 'healthy' && (
-                <button className="rounded-lg bg-badbg px-3 py-1.5 text-bad hover:bg-badbg" onClick={() => reconnect.mutate(a.id)}>Reconnect</button>
+                <button className="btn-ghost !text-bad" onClick={() => reconnect.mutate(a.id)}>Reconnect</button>
               )}
-              <button className="rounded-lg bg-raised px-3 py-1.5 hover:border-accent/40" onClick={() => sync.mutate(a.id)}>Refresh sync</button>
-              <button className="rounded-lg bg-raised px-3 py-1.5 hover:border-accent/40" onClick={() => openConfigure(a)}>Configure limits & purpose</button>
+              <button className="btn-ghost" onClick={() => sync.mutate(a.id)}>Refresh sync</button>
+              <button className="btn-ghost" onClick={() => openConfigure(a)}>Configure limits & purpose</button>
             </div>
           </div>
         ))}

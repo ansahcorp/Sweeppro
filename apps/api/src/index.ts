@@ -6630,6 +6630,8 @@ loadPersistedData({
   systemConfigData:  { obj: systemConfigData as unknown as Record<string, unknown> },
   roleDefs:          { arr: roleDefs },
   complianceData:    { obj: complianceData as unknown as Record<string, unknown> },
+  chatThreads:       { arr: chatThreads },
+  chatMessages:      { arr: chatMessages },
 });
 // systemConfigData.global and .featureFlags are shared references — they ARE
 // db.settings and the featureFlags export consumed by MCP tools. The generic
@@ -6727,6 +6729,7 @@ wirePersistence({
   systemConfigData: systemConfigData as unknown as Record<string, unknown>,
   roleDefs,
   complianceData: complianceData as unknown as Record<string, unknown>,
+  chatThreads, chatMessages,
 });
 
 

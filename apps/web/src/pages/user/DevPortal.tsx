@@ -345,7 +345,7 @@ export default function DevPortal() {
           <div>
             <label className="mb-1 block text-sm font-medium">Key name</label>
             <input
-              className="input-field w-full"
+              className="input w-full"
               placeholder="e.g. Local integration testing"
               value={keyName}
               onChange={e => setKeyName(e.target.value)}
@@ -440,7 +440,7 @@ export default function DevPortal() {
           <div>
             <label className="mb-1 block text-sm font-medium">Endpoint URL</label>
             <input
-              className="input-field w-full"
+              className="input w-full"
               type="url"
               placeholder="https://yourapp.com/webhooks/sweeppro"
               value={hookUrl}

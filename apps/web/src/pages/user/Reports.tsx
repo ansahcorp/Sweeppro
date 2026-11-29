@@ -281,11 +281,11 @@ export default function Reports() {
                     <div className="text-xs text-muted">{r.from} → {r.to} · generated {fmtDate(r.generatedAt)}</div>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => setPreview(r)}>View</button>
-                    <button className="inline-flex items-center gap-1 rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent" onClick={() => downloadPdf(r)}><Download className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />PDF</button>
-                    <button className="inline-flex items-center gap-1 rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40"
+                    <button className="btn-ghost" onClick={() => setPreview(r)}>View</button>
+                    <button className="btn-primary inline-flex items-center gap-1" onClick={() => downloadPdf(r)}><Download className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />PDF</button>
+                    <button className="btn-ghost inline-flex items-center gap-1"
                       onClick={() => downloadBlob(r.content, 'text/plain', `sweeppro-${r.templateId}-${r.to}.txt`)}><Download className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />TXT</button>
-                    <button className="inline-flex items-center gap-1 rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => printReport(r)}><Printer className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />Print</button>
+                    <button className="btn-ghost inline-flex items-center gap-1" onClick={() => printReport(r)}><Printer className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />Print</button>
                   </div>
                 </div>
                 {r.meta && (

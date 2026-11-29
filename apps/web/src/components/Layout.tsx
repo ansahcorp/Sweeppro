@@ -231,6 +231,12 @@ export default function Layout() {
         </header>
         <main className="flex-1 px-[26px] pb-[60px] pt-5">
           <div className="mx-auto max-w-6xl">
+            {user?.role === 'user' && user?.status === 'rejected' && (
+              <div className="mb-4 rounded-[10px] border border-warn/40 bg-warnbg px-4 py-3 text-sm">
+                Your identity verification was not approved — this account is limited to non-approved ceilings ($5,000 per transaction, $10,000/day, $50,000/month).{' '}
+                <Link to="/app/verification" className="font-semibold text-accent hover:underline">Review verification</Link>
+              </div>
+            )}
             {section ? <GroupTabs section={section} /> : null}
             <ErrorBoundary>
               <Outlet />
