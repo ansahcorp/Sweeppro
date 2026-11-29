@@ -102,3 +102,22 @@ describe('assertSafeOutboundUrl (SSRF guard)', () => {
     assertBrowserSafe(ip);
   });
 });
+
+describe('non-production escape hatches (webhook dev/test receivers)', () => {
+  it('allowPrivateHosts permits loopback http and private-range targets', async () => {
+    await expect(assertSafeOutboundUrl('http://127.0.0.1:9/hook', { allowPrivateHosts: true })).resolves.toBeTruthy();
+    await expect(assertSafeOutboundUrl('http://192.168.1.10/hook', { allowPrivateHosts: true })).resolves.toBeTruthy();
+    await expect(assertSafeOutboundUrl('https://localhost:9000/hook', { allowPrivateHosts: true })).resolves.toBeTruthy();
+  });
+
+  it('tolerateDnsFailure accepts unresolvable hosts (registration-time only)', async () => {
+    // An NXDOMAIN cannot be dialed — safe to accept at registration; dispatch
+    // re-runs the strict guard on every delivery attempt.
+    await expect(assertSafeOutboundUrl('https://this-name-cannot-ever-resolve-9876543210.invalid/hook', { tolerateDnsFailure: true })).resolves.toBeTruthy();
+  });
+
+  it('default (strict) mode is unchanged — hatches are opt-in only', async () => {
+    expect(await blocked(assertSafeOutboundUrl('http://127.0.0.1/x', {}))).toBe(true);
+    expect(await blocked(assertSafeOutboundUrl('http://192.168.1.10/x', {}))).toBe(true);
+  });
+});

@@ -62,7 +62,7 @@ export class SsrfError extends Error {
  * operator-safe message when the URL fails scheme or DNS checks. Returns the
  * normalized URL string on success.
  */
-export async function assertSafeOutboundUrl(raw: string): Promise<string> {
+export async function assertSafeOutboundUrl(raw: string, opts: { allowPrivateHosts?: boolean; tolerateDnsFailure?: boolean } = {}): Promise<string> {
   let u: URL;
   try {
     u = new URL(raw);
@@ -72,9 +72,13 @@ export async function assertSafeOutboundUrl(raw: string): Promise<string> {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new SsrfError(`Scheme ${u.protocol} not allowed — use https`);
   if (u.protocol === 'http:') {
     // Plain http allowed only for RFC 6761 special-use testing hostnames some
-    // sandboxes rely on; production webhooks are https.
+    // sandboxes rely on; production webhooks are https. The non-production
+    // escape hatch (allowPrivateHosts) also permits http so dev/test webhook
+    // receivers on loopback/RFC1918 keep working.
     const host = u.hostname;
-    if (!/\.test$|\.example$|\.invalid$/.test(host)) throw new SsrfError('Plain http is only allowed for .test/.example/.invalid hosts — webhooks must use https');
+    if (!/\.test$|\.example$|\.invalid$/.test(host) && !opts.allowPrivateHosts) {
+      throw new SsrfError('Plain http is only allowed for .test/.example/.invalid hosts — webhooks must use https');
+    }
   }
   // Hostname literal or DNS: every address the name can resolve to must be
   // publicly reachable (blocks 169.254.169.254, 127.0.0.1, 10.x, 192.168.x, …).
@@ -87,9 +91,20 @@ export async function assertSafeOutboundUrl(raw: string): Promise<string> {
   // DNS failure = do not dial at all. Letting fetch resolve later would skip
   // this validation entirely (that was the gap: failing DNS used to fall
   // through and the request went out unguarded).
-  if (resolved.err) throw new SsrfError(`DNS resolution failed (${resolved.err}) — refusing to fetch unresolvable host`);
-  for (const ip of resolved.addresses) {
-    if (isIP(ip) && isForbiddenIp(ip)) throw new SsrfError(`Host resolves to a forbidden (internal) address: ${redactIp(ip)}`);
+  // tolerateDnsFailure: registration-time checks pass unresolvable hosts —
+  // an NXDOMAIN cannot be an SSRF target (there is nothing to dial), and the
+  // dispatch path re-validates on every delivery attempt anyway.
+  if (resolved.err) {
+    if (!opts.tolerateDnsFailure) throw new SsrfError(`DNS resolution failed (${resolved.err}) — refusing to fetch unresolvable host`);
+    return u.toString();
+  }
+  // allowPrivateHosts: non-production escape hatch so dev/test webhook
+  // receivers on loopback keep working. Never set in production — internal
+  // targets (cloud metadata, RFC1918) must stay unreachable there.
+  if (!opts.allowPrivateHosts) {
+    for (const ip of resolved.addresses) {
+      if (isIP(ip) && isForbiddenIp(ip)) throw new SsrfError(`Host resolves to a forbidden (internal) address: ${redactIp(ip)}`);
+    }
   }
   return u.toString();
 }
@@ -101,7 +116,7 @@ function redactIp(ip: string): string {
 }
 
 /** fetch() wrapper that applies the guard first; use for user-URL fetches. */
-export async function ssrfSafeFetch(url: string, init?: RequestInit): Promise<Response> {
-  const safe = await assertSafeOutboundUrl(url);
+export async function ssrfSafeFetch(url: string, init?: RequestInit, opts: { allowPrivateHosts?: boolean } = {}): Promise<Response> {
+  const safe = await assertSafeOutboundUrl(url, opts);
   return fetch(safe, init);
 }

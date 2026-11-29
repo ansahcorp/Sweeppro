@@ -82,14 +82,31 @@ describe('bnyMellon simulated mode (default, keyless)', () => {
     expect(db.auditLedger.some(e => e.action === 'bny.transfer.initiated' && e.entityId === created.body.id)).toBe(true);
   });
 
+  it('enforces transfer ownership — another user gets 404 on get and cancel (IDOR)', async () => {
+    const created = await request(app).post('/api/bny/transfers').set(auth())
+      .send({ amount: 250, currency: 'USD', debitAccountId: 'bny-op-main', creditAccountNumber: '5555444433' })
+      .expect(201);
+
+    const other = await request(app).post('/api/auth/login').send({ email: 'user2@sweep.pro', password: 'demo1234' }).expect(200);
+    const otherAuth = { Authorization: `Bearer ${other.body.token}` };
+
+    // Existence is not confirmed cross-user: both verbs answer 404.
+    await request(app).get(`/api/bny/transfers/${created.body.id}`).set(otherAuth).expect(404);
+    await request(app).post(`/api/bny/transfers/${created.body.id}/cancel`).set(otherAuth).expect(404);
+
+    // The owner still sees it, and it settles normally.
+    const mine = await request(app).get(`/api/bny/transfers/${created.body.id}`).set(auth()).expect(200);
+    expect(mine.body.id).toBe(created.body.id);
+  });
+
   it('cancels a pending transfer and refuses to cancel a settled one (409)', async () => {
-    const w = await initiateBnyTransfer({ amount: 500, currency: 'USD', debitAccountId: 'bny-sw-main', creditAccountNumber: '7735444210', idempotencyKey: `k-${Date.now()}` });
+    const w = await initiateBnyTransfer({ amount: 500, currency: 'USD', debitAccountId: 'bny-sw-main', creditAccountNumber: '7735444210', idempotencyKey: `k-${Date.now()}`, ownerUserId: 'u1' });
     const cancelled = await request(app).post(`/api/bny/transfers/${w.id}/cancel`).set(auth()).expect(200);
     expect(cancelled.body.status).toBe('cancelled');
 
     const settledId = (await request(app).get('/api/bny/transfers/bny-op-main').set(auth()));
     // Id not a transfer — but the settled-path is covered by direct call:
-    await expect(getBnyTransfer((await initiateBnyTransfer({ amount: 300, currency: 'USD', debitAccountId: 'bny-op-main', creditAccountNumber: '9017333311', idempotencyKey: `k2-${Date.now()}` })).id)).resolves.toMatchObject({ status: 'booked' });
+    await expect(getBnyTransfer((await initiateBnyTransfer({ amount: 300, currency: 'USD', debitAccountId: 'bny-op-main', creditAccountNumber: '9017333311', idempotencyKey: `k2-${Date.now()}`, ownerUserId: 'u1' })).id)).resolves.toMatchObject({ status: 'booked' });
     await expect(cancelBnyTransfer(settledId.body.id ?? 'x')).rejects.toThrow();
   });
 

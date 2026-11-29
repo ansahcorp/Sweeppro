@@ -57,7 +57,8 @@ export const RegisterSchema = z.object({
   email: zEmail,
   password: zPassword,
   organization: z.string().max(120).optional(),
-  role: z.enum(['user', 'liquidity_manager', 'admin']).optional(),
+  // NOTE: no `role` field — signup role is always 'user' server-side.
+  // Accepting it here would be a mass-assignment footgun.
 });
 
 export const LoginSchema = z.object({
@@ -374,8 +375,13 @@ export const ReportGenerateSchema = z.object({
 // ── Wallet operation schema ───────────────────────────────────────────────────
 
 export const WalletOpSchema = z.object({
-  type: z.enum(['send', 'receive', 'convert', 'escrow_lock', 'escrow_release', 'deposit', 'withdraw']),
-  amount: zAmount,
+  // 'receive' is intentionally absent: crediting a wallet requires a real
+  // inbound settlement (BNY credit / MyStocks deposit), which only
+  // recordMoneyEvent() may write. A client-supplied receive would mint money.
+  type: z.enum(['send', 'convert', 'escrow_lock', 'escrow_release', 'deposit', 'withdraw']),
+  // Sanity ceiling — every op is balance-checked anyway, but a 1e308 amount
+  // shouldn't reach the ledger math.
+  amount: zAmount.max(1_000_000_000),
   counterparty: z.string().max(120).optional(),
   memo: z.string().max(256).optional(),
   bankAccountId: zId.optional(),

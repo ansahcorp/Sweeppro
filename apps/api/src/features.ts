@@ -643,7 +643,9 @@ featureRouter.get('/api/goals', authOf, requireFeature('goals'), async (req: Aug
 
 featureRouter.post('/api/goals', authOf, requireFeature('goals'), async (req: Aug, res: Response) => {
   const body = validate(req, res, GoalCreateSchema); if (!body) return;
-  const count = await prisma.goal.count({ where: { userId: req.userId! } });
+  // Archived goals don't consume slots — they're hidden from the list, so
+  // counting them would permanently lock a user out of the feature.
+  const count = await prisma.goal.count({ where: { userId: req.userId!, archived: false } });
   if (count >= GOAL_MAX) return res.status(400).json({ error: `Maximum of ${GOAL_MAX} goals` });
   const r = await prisma.goal.create({
     data: {
@@ -1303,6 +1305,17 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 // ── API changelog ───────────────────────────────────────────────────────────
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
+  {
+    version: '2026-11.3', date: '2026-12-01', title: 'Security hardening — wallet mint fix, transfer ownership, webhook SSRF guard',
+    changes: [
+      { type: 'fixed', text: 'Wallet operations no longer accept `receive`: POST /api/wallets/:id/operations previously credited arbitrary balances with no funding source. Inbound funds now arrive only through deposits, partner settlements (MyStocks/BNY), or recorded ledger events — the Wallets page Receive button is removed.' },
+      { type: 'fixed', text: 'BNY transfer ownership enforced: GET /api/bny/transfers/:id and POST /api/bny/transfers/:id/cancel now verify the caller owns the transfer (persisted owner map, 404 — not 403 — for foreign ids so existence is never confirmed).' },
+      { type: 'fixed', text: 'Webhook SSRF guard: POST /api/webhooks and POST /api/admin/webhooks reject internal/unsafe URLs at registration, and every delivery attempt (send, ping, redeliver) now routes through the SSRF guard — loopback, RFC1918, link-local and cloud-metadata targets are unreachable in production. Non-production keeps a private-host escape hatch so dev/test receivers work.' },
+      { type: 'fixed', text: 'Password reset hardened: POST /api/auth/reset is rate-limited (5/10min/IP) and now revokes all existing sessions on success — a stolen JWT no longer survives a password reset.' },
+      { type: 'fixed', text: 'GET /api/users/directory is rate-limited per user (30/min) — the PII directory can no longer be scraped wholesale by one account.' },
+      { type: 'fixed', text: 'Chat attachments: .html/.htm/.svg added to the blocked file types; WEBHOOK_SECRET no longer falls back to a hardcoded public value (random per-boot secret + warning when unset); RegisterSchema no longer accepts a dead `role` field.' },
+    ],
+  },
   {
     version: '2026-11.2', date: '2026-11-30', title: 'Passkeys, backup codes, and passwordless sign-in',
     changes: [

@@ -10,9 +10,11 @@
 // platform events). Platform webhooks receive the same events plus platform
 // events the user layer never sees.
 
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { CONFIG } from './config.js';
 import { globalSettings } from './store.js';
+import { ssrfSafeFetch } from './ssrfGuard.js';
+import { logger } from './logger.js';
 
 export interface WebhookRegistration {
   id: string;
@@ -41,7 +43,16 @@ export interface WebhookDelivery {
   at: string;
 }
 
-const GLOBAL_SECRET = process.env.WEBHOOK_SECRET ?? 'sweeppro-webhook-secret-change-me';
+// Fallback signing secret for legacy registrations without a per-webhook
+// secret. Never a hardcoded public value — an unset env gets a random
+// per-boot secret (signatures simply won't verify across restarts, which is
+// the safe failure mode) and a loud warning.
+const GLOBAL_SECRET = process.env.WEBHOOK_SECRET
+  ?? (() => { logger.warn('WEBHOOK_SECRET not set — using a random per-boot signing secret'); return randomBytes(32).toString('hex'); })();
+
+// Private/loopback targets are reachable only outside production so dev and
+// test webhook receivers keep working; production enforces the SSRF guard.
+export const WEBHOOK_ALLOW_PRIVATE_HOSTS = process.env.NODE_ENV !== 'production';
 // Delivery timeout: WEBHOOK_TIMEOUT_MS env wins, then Admin → Global Settings →
 // API webhookTimeoutSec, then the deployment default. Resolved per attempt so
 // admin changes apply without a restart.
@@ -91,7 +102,9 @@ async function deliver(reg: WebhookRegistration, event: string, payload: string,
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), webhookTimeoutMs());
     try {
-      const res = await fetch(reg.url, {
+      // SSRF guard: user-supplied webhook URLs must not reach internal
+      // addresses. Private hosts allowed only outside production.
+      const res = await ssrfSafeFetch(reg.url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -103,7 +116,7 @@ async function deliver(reg: WebhookRegistration, event: string, payload: string,
         },
         body: payload,
         signal: controller.signal,
-      });
+      }, { allowPrivateHosts: WEBHOOK_ALLOW_PRIVATE_HOSTS });
       entry.httpStatus = res.status;
       entry.durationMs = Date.now() - started;
       if (res.ok) {

@@ -14,6 +14,7 @@
 // so live wiring is transport-ready but flagged for that certification.
 
 import { getCredential, providerConfigured } from './providerConfig.js';
+import { persistExtra, readExtra } from './persist.js';
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 
 export type BnyMode = 'live' | 'simulated';
@@ -138,6 +139,24 @@ const SIM_ACCOUNTS: BnyAccount[] = [
 
 const simTransfers = new Map<string, BnyTransfer>();
 
+// ── Transfer ownership (IDOR guard) ──────────────────────────────────────────
+// BNY transfer ids are bearer secrets: whoever holds the id could previously
+// read or cancel ANY transfer. Every transfer initiated through this API is
+// bound to its creator here (persisted, so it survives restarts and covers
+// live-mode transfers whose records live at BNY, not locally).
+const TRANSFER_OWNERS_KEY = 'bnyTransferOwners';
+let transferOwners: Record<string, string> = readExtra<Record<string, string>>(TRANSFER_OWNERS_KEY, {});
+
+function noteTransferOwner(id: string, userId: string): void {
+  transferOwners[id] = userId;
+  persistExtra(TRANSFER_OWNERS_KEY, transferOwners);
+}
+
+/** Throws 404 (not 403) so transfer existence is never confirmed cross-user. */
+function assertTransferOwner(id: string, userId: string): void {
+  if (transferOwners[id] !== userId) throw new BnyApiError(404, `Transfer not found: ${id}`);
+}
+
 // Deterministic sanity check: 10–17 digits, Luhn-valid while in simulated mode.
 function luhnValid(digits: string): boolean {
   let sum = 0, dbl = false;
@@ -180,7 +199,7 @@ export async function validateBnyAccount(accountNumber: string): Promise<BnyVali
 }
 
 /** Funds Transfer — books a transfer into a custody target. Idempotent on the supplied key. */
-export async function initiateBnyTransfer(input: { amount: number; currency: 'USD'; debitAccountId: string; creditAccountNumber: string; memo?: string; idempotencyKey: string }): Promise<BnyTransfer> {
+export async function initiateBnyTransfer(input: { amount: number; currency: 'USD'; debitAccountId: string; creditAccountNumber: string; memo?: string; idempotencyKey: string; ownerUserId: string }): Promise<BnyTransfer> {
   if (bnyMode() === 'simulated') {
     const source = SIM_ACCOUNTS.find(a => a.accountId === input.debitAccountId);
     if (!source) throw new BnyApiError(400, `Unknown debit account: ${input.debitAccountId}`);
@@ -193,6 +212,7 @@ export async function initiateBnyTransfer(input: { amount: number; currency: 'US
     };
     wire.bankReference = `SIM-${createHmac('sha256', 'bny-sim').update(wire.id).digest('hex').slice(0, 12).toUpperCase()}`;
     simTransfers.set(wire.id, wire);
+    noteTransferOwner(wire.id, input.ownerUserId);
     return wire;
   }
   // Live: the debit account must come from the custody account list — never
@@ -201,10 +221,11 @@ export async function initiateBnyTransfer(input: { amount: number; currency: 'US
   if (!accounts.some(a => a.accountId === input.debitAccountId)) {
     throw new BnyApiError(400, `Unknown debit account: ${input.debitAccountId}`);
   }
-  const { idempotencyKey, ...payload } = input;
+  const { idempotencyKey, ownerUserId, ...payload } = input;
   const out = await bnyLive<BnyTransfer>('POST', '/payment/funds-transfer', payload, {
     'Idempotency-Key': idempotencyKey,
   });
+  noteTransferOwner(out.id, ownerUserId);
   return out;
 }
 
@@ -229,6 +250,17 @@ export async function cancelBnyTransfer(id: string): Promise<BnyTransfer> {
     return t;
   }
   return bnyLive<BnyTransfer>('POST', `/payment/funds-transfer/${encodeURIComponent(id)}/cancel`, {});
+}
+
+/** Ownership-checked reads/writes for the HTTP layer — raw fns stay for tests/admin tooling. */
+export async function getBnyTransferForUser(id: string, userId: string): Promise<BnyTransfer> {
+  assertTransferOwner(id, userId);
+  return getBnyTransfer(id);
+}
+
+export async function cancelBnyTransferForUser(id: string, userId: string): Promise<BnyTransfer> {
+  assertTransferOwner(id, userId);
+  return cancelBnyTransfer(id);
 }
 
 /** FX quote — custody FX execution preview (sim: reference-mid with 25bp spread; live: deal API). */

@@ -36,7 +36,7 @@ import {
 } from './integrations.js';
 import {
   bnyMode, listBnyAccounts, validateBnyAccount, initiateBnyTransfer,
-  getBnyTransfer, cancelBnyTransfer, quoteBnyFx, BnyApiError,
+  getBnyTransferForUser, cancelBnyTransferForUser, quoteBnyFx, BnyApiError,
 } from './bnyMellon.js';
 import {
   registerOAuthClient, verifyOAuthClientSecret, beginAuthorization, issueAuthorizationCode,
@@ -80,7 +80,8 @@ import {
   wireReconciliationSink, EXCEPTION_TRANSITIONS, type ReconciliationExceptionDraft,
 } from './reconciliation.js';
 import { smtpHealth, testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer, resetMailerForTests } from './mailer.js';
-import { dispatchWebhook, generateWebhookSecret, webhookDeliveries, pingWebhook, redeliverWebhook, type WebhookRegistration } from './webhooks.js';
+import { dispatchWebhook, generateWebhookSecret, webhookDeliveries, pingWebhook, redeliverWebhook, WEBHOOK_ALLOW_PRIVATE_HOSTS, type WebhookRegistration } from './webhooks.js';
+import { assertSafeOutboundUrl, SsrfError } from './ssrfGuard.js';
 import { openApiSpec, adminOpenApiSpec } from './openapi.js';
 import { getRepoMarketSnapshot, warmRepoMarketCache } from './repoMarket.js';
 import {
@@ -845,6 +846,11 @@ app.post('/api/auth/forgot', async (req, res) => {
 });
 
 app.post('/api/auth/reset', async (req, res) => {
+  // Token-guessing is already infeasible (192-bit), but the endpoint was the
+  // only auth route with no throttle — cap attempts per IP like /forgot.
+  if (!rateLimit(`reset:${req.ip ?? 'unknown'}`, 5, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many attempts — try again later' });
+  }
   const body3 = validate(req, res, ResetPasswordSchema); if (!body3) return;
   const { token, password } = body3;
   const entry = resetTokens.get(token);
@@ -865,6 +871,12 @@ app.post('/api/auth/reset', async (req, res) => {
     if (u) passwords[u.email] = bcrypt.hashSync(password, 10);
   }
   resetTokens.delete(token);
+  // A password reset must kill existing sessions — same revocation the
+  // authenticated password-change route performs. Otherwise a stolen JWT
+  // stays valid after the victim resets.
+  for (const [id, s] of sessions) {
+    if (s.userId === entry.userId) { sessions.delete(id); revokedJwtIds.add(id); }
+  }
   appendAudit(entry.userId, 'security.password.reset', 'user', entry.userId);
   res.json({ ok: true });
 });
@@ -2186,6 +2198,7 @@ app.post('/api/bny/transfers', auth, requireVerifiedOrRestricted, withIdempotenc
       creditAccountNumber: body.creditAccountNumber,
       memo: body.memo,
       idempotencyKey: body.idempotencyKey ?? `bny-${req.userId}-${Date.now()}`, // api-layer dedup key
+      ownerUserId: req.userId!,
     });
     appendAudit(req.userId!, 'bny.transfer.initiated', 'bank_transfer', wire.id);
     recordMoneyEvent({
@@ -2201,7 +2214,7 @@ app.post('/api/bny/transfers', auth, requireVerifiedOrRestricted, withIdempotenc
 
 app.get('/api/bny/transfers/:id', auth, async (req, res) => {
   try {
-    res.json(await getBnyTransfer(req.params.id));
+    res.json(await getBnyTransferForUser(req.params.id, req.userId!));
   } catch (e) {
     res.status(e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502)
       .json({ error: e instanceof Error ? e.message : 'BNY error' });
@@ -2210,7 +2223,7 @@ app.get('/api/bny/transfers/:id', auth, async (req, res) => {
 
 app.post('/api/bny/transfers/:id/cancel', auth, requireVerified, async (req: Request, res) => {
   try {
-    const wire = await cancelBnyTransfer(req.params.id);
+    const wire = await cancelBnyTransferForUser(req.params.id, req.userId!);
     appendAudit(req.userId!, 'bny.transfer.cancelled', 'bank_transfer', wire.id);
     // NOTE: matches the 4-arg appendAudit signature used across index.ts
     res.json(wire);
@@ -2502,9 +2515,6 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
     case 'send':
       if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient balance' });
       wallet.balance -= amount;
-      break;
-    case 'receive':
-      wallet.balance += amount;
       break;
     case 'deposit':
     case 'withdraw': {
@@ -2955,6 +2965,11 @@ app.get('/api/admin/audit/accounts', auth, requireRole('admin'), (_req, res) => 
 // The Messages picker uses it so users pick teammates by name instead of
 // typing raw emails (which failed on typos and disclosed nothing for lookups).
 app.get('/api/users/directory', auth, async (req: Request, res) => {
+  // Directory exposes name/email/role/org for every user — throttle per user
+  // so it can't be scraped wholesale by one account.
+  if (!rateLimit(`directory:${req.userId}`, 30, 60_000)) {
+    return res.status(429).json({ error: 'Too many directory lookups — slow down' });
+  }
   const q = String((req.query.q as string | undefined) ?? '').trim().toLowerCase();
   const limitRaw = parseInt(String(req.query.limit ?? '50'), 10);
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 50;
@@ -5230,7 +5245,10 @@ function allHooksFor(userId: string): WebhookRegistration[] {
     ...platformWebhooks,
   ] as WebhookRegistration[];
 }
-const BLOCKED_ATTACHMENT_TYPES = /\.(exe|dll|bat|cmd|sh|js|vbs|msi|scr|jar)$/i;
+// html/svg/htm blocked too: attachments are served back for download, but an
+// active-content file renamed .txt-style is one UI change away from inline
+// rendering — keep the blocklist ahead of that.
+const BLOCKED_ATTACHMENT_TYPES = /\.(exe|dll|bat|cmd|sh|js|vbs|msi|scr|jar|html?|svg)$/i;
 
 app.get('/api/apikeys', auth, (req: Request, res) => {
   res.json(ownedApiKeys.filter(k => k.userId === req.userId)
@@ -5313,9 +5331,23 @@ app.get('/api/webhooks', auth, (req: Request, res) => {
   res.json(webhookListFor(req.userId!));
 });
 
-app.post('/api/webhooks', auth, (req: Request, res) => {
+// Webhook URLs are user-controlled — reject internal/unsafe targets at
+// registration (dispatch re-validates via ssrfSafeFetch on every attempt).
+async function safeWebhookUrl(url: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  try {
+    // tolerateDnsFailure mirrors the non-prod leniency: registration accepts
+    // hosts that don't resolve yet; every delivery re-runs the full guard.
+    return { ok: true, url: await assertSafeOutboundUrl(url, { allowPrivateHosts: WEBHOOK_ALLOW_PRIVATE_HOSTS, tolerateDnsFailure: WEBHOOK_ALLOW_PRIVATE_HOSTS }) };
+  } catch (e) {
+    return { ok: false, error: e instanceof SsrfError ? e.detail : 'Invalid webhook URL' };
+  }
+}
+
+app.post('/api/webhooks', auth, async (req: Request, res) => {
   const whBody = validate(req, res, WebhookSchema); if (!whBody) return;
   const { url, events } = whBody;
+  const safe = await safeWebhookUrl(url);
+  if (!safe.ok) return res.status(400).json({ error: safe.error });
   const maxHooks = CONFIG.api.maxWebhooksPerUser;
   if (ownedWebhooks.filter(w => w.userId === req.userId).length >= maxHooks) {
     return res.status(400).json({ error: `Maximum of ${maxHooks} webhook endpoints per user` });
@@ -5326,7 +5358,7 @@ app.post('/api/webhooks', auth, (req: Request, res) => {
   }
   const secret = generateWebhookSecret();
   const wh: WebhookRegistration & WebhookInfo = {
-    userId: req.userId!, id: `wh${Date.now()}`, url,
+    userId: req.userId!, id: `wh${Date.now()}`, url: safe.url,
     events: cleanEvents,
     active: true, secret, scope: 'user', createdAt: new Date().toISOString(),
   };
@@ -5978,14 +6010,16 @@ app.get('/api/admin/webhooks', auth, requireRole('admin'), (_req, res) => {
   res.json(platformWebhooks.map(({ secret: _s, userId: _u, ...w }) => w));
 });
 
-app.post('/api/admin/webhooks', auth, requireRole('admin'), (req: Request, res) => {
+app.post('/api/admin/webhooks', auth, requireRole('admin'), async (req: Request, res) => {
   const whBody = validate(req, res, WebhookSchema); if (!whBody) return;
   const { url, events } = whBody;
+  const safe = await safeWebhookUrl(url);
+  if (!safe.ok) return res.status(400).json({ error: safe.error });
   const cleanEvents = [...new Set(events.filter(e => ALL_WEBHOOK_EVENTS.includes(e)))];
   if (cleanEvents.length === 0) return res.status(400).json({ error: 'No valid events selected' });
   const secret = generateWebhookSecret();
   const wh: WebhookRegistration & WebhookInfo = {
-    userId: 'system', id: `pwh${Date.now()}`, url, events: cleanEvents,
+    userId: 'system', id: `pwh${Date.now()}`, url: safe.url, events: cleanEvents,
     active: true, secret, scope: 'platform', createdAt: new Date().toISOString(),
   };
   platformWebhooks.push(wh);

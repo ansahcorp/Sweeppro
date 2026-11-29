@@ -16,7 +16,9 @@ const OUTFLOW_TYPES = new Set(['send', 'escrow_lock', 'withdraw', 'sweep_out', '
 
 const BAR_COLORS = ['rgb(var(--c-chart))', 'rgb(var(--c-brand))', 'rgb(var(--c-info))', 'rgb(var(--c-warn))', 'rgb(var(--c-brandink))', 'rgb(var(--c-faint))'];
 
-type OpType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release' | 'deposit' | 'withdraw';
+// 'receive' is not an operation — inbound funds arrive via deposits, partner
+// settlements and ledger events, never a client-initiated credit.
+type OpType = 'send' | 'convert' | 'escrow_lock' | 'escrow_release' | 'deposit' | 'withdraw';
 
 type MsOpType = 'deposit' | 'withdraw' | 'invest';
 
@@ -141,7 +143,7 @@ export default function Wallets() {
 
   if (isLoading) return <Spinner />;
 
-  const needsCounterparty = op && ['send', 'receive', 'escrow_lock', 'escrow_release'].includes(op.type);
+  const needsCounterparty = op && ['send', 'escrow_lock', 'escrow_release'].includes(op.type);
   const needsBankAccount = op && (op.type === 'deposit' || op.type === 'withdraw');
   const bankOptions = useMemo(() => {
     const ccy = op?.wallet.currency;
@@ -152,7 +154,7 @@ export default function Wallets() {
 
   return (
     <div>
-      <PageHeader title="Wallets" subtitle="Send, receive, convert, and escrow funds across currencies." />
+      <PageHeader title="Wallets" subtitle="Deposit, send, convert, and escrow funds across currencies." />
 
       <div className="grid gap-4 md:grid-cols-3">
         {wallets?.map(w => (
@@ -167,7 +169,6 @@ export default function Wallets() {
             )}
             <div className="mt-4 flex flex-wrap gap-2">
               <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20" onClick={() => start(w, 'deposit')}>Add funds</button>
-              <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'receive')}>Receive</button>
               <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'send')}>Send</button>
               <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'withdraw')}>Withdraw</button>
               <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'convert')}>Convert</button>

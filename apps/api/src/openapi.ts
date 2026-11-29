@@ -1309,8 +1309,8 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
     '/api/wallets/{id}/operations': {
       post: {
         tags: ['Wallets'], operationId: 'walletOperation',
-        summary: 'Wallet operation (send / receive / convert / escrow / deposit / withdraw) — scoped to the caller wallet',
-        description: 'Body: { type, amount, counterparty?, memo?, bankAccountId? }. `deposit` moves funds from a linked bank account into the wallet and `withdraw` moves them back — both require `bankAccountId` and a same-currency account (cross-currency goes wallet → convert). Bank-side balance changes persist via the account mirror.',
+        summary: 'Wallet operation (send / convert / escrow / deposit / withdraw) — scoped to the caller wallet',
+        description: 'Body: { type, amount, counterparty?, memo?, bankAccountId? }. `deposit` moves funds from a linked bank account into the wallet and `withdraw` moves them back — both require `bankAccountId` and a same-currency account (cross-currency goes wallet → convert). Bank-side balance changes persist via the account mirror. There is deliberately no `receive` op: inbound funds arrive only through deposits, partner settlements, or recorded ledger events — never a client-initiated credit.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: { 201: { description: 'Transaction' }, 202: { description: 'Queued for dual authorization' }, 404: { description: 'Wallet not found (foreign or unknown ids are indistinguishable)' } },
       },

@@ -202,6 +202,16 @@ describe('black-box: IDOR sweep — all user-scoped :id routes (u2 attacking u1-
     expect(owner.status, 'owner still operates own wallet').toBe(201);
   });
 
+  it('wallet `receive` is not an operation — clients cannot mint balance', async () => {
+    // Inbound funds only arrive via deposits, partner settlements, or recorded
+    // ledger events. A client-supplied receive used to credit balance directly.
+    const res = await request(app).post('/api/wallets/w1/operations')
+      .set(auth(userToken))
+      .send({ type: 'receive', amount: 1_000_000 });
+    expect(res.status).toBe(400);
+    expect(res.body.details?.type?.[0]).toMatch(/invalid/i);
+  });
+
   it('bank-account routes (patch/verify/sync) on a foreign account → 404; owner reaches their own', async () => {
     expect((await request(app).patch('/api/accounts/ba1').set(auth(otherToken)).send({ dailyTransferLimit: 1 })).status).toBe(404);
     expect((await request(app).post('/api/accounts/ba1/verify').set(auth(otherToken))).status).toBe(404);
