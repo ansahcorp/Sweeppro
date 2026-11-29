@@ -60,6 +60,7 @@ const ACCOUNT_LINKS: Record<string, { to: string; label: string; icon: typeof Se
   '/admin': [
     { to: '/admin/messages', label: 'Messages', icon: MessageSquare },
     { to: '/admin/wallets', label: 'Wallets', icon: Wallet },
+    { to: '/admin/developer', label: 'API Keys & Webhooks', icon: KeyRound },
   ],
 };
 

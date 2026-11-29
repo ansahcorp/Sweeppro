@@ -1,5 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { startRegistration } from '@simplewebauthn/browser';
+import type { RegistrationResponseJSON } from '@simplewebauthn/browser';
+import { Fingerprint, KeyRound, Trash2 } from 'lucide-react';
 import type { AccountSettings as Settings, ActiveSession, NotificationPrefs } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
@@ -101,6 +104,39 @@ export default function AccountSettingsPage() {
   const revokeSession = useMutation({
     mutationFn: (id: string) => api.post(`/settings/account/sessions/${id}/revoke`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['sessions'] }),
+  });
+
+  // ── Passkeys (WebAuthn) + TOTP backup codes ────────────────────────────────
+  interface PasskeyInfo { id: string; deviceName: string | null; transports: string | null; createdAt: string; lastUsedAt: string | null }
+  const { data: passkeys, refetch: refetchPasskeys } = useQuery({
+    queryKey: ['passkeys'],
+    queryFn: () => api.get<PasskeyInfo[]>('/auth/passkeys'),
+  });
+  const [passkeyMsg, setPasskeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
+  const flashPasskey = (ok: boolean, text: string) => { setPasskeyMsg({ ok, text }); setTimeout(() => setPasskeyMsg(null), 4000); };
+
+  const addPasskey = useMutation({
+    mutationFn: async () => {
+      const { options } = await api.post<{ options: Parameters<typeof startRegistration>[0] }>('/auth/passkey/register/options', {});
+      const attResp = await startRegistration({ optionsJSON: options as never });
+      return api.post<{ ok: boolean; deviceName: string }>('/auth/passkey/register/verify', {
+        response: attResp as unknown as RegistrationResponseJSON,
+        deviceName: navigator.userAgent.includes('iPhone') ? 'iPhone' : navigator.userAgent.includes('Mac') ? 'Mac' : navigator.userAgent.includes('Windows') ? 'Windows PC' : 'This device',
+      });
+    },
+    onSuccess: r => { flashPasskey(true, `Passkey added — ${r.deviceName}`); refetchPasskeys(); },
+    onError: (e: Error) => flashPasskey(false, e.message || 'Passkey setup was cancelled or failed'),
+  });
+  const removePasskey = useMutation({
+    mutationFn: (id: string) => api.del(`/auth/passkeys/${id}`),
+    onSuccess: () => { flashPasskey(true, 'Passkey removed'); refetchPasskeys(); },
+    onError: (e: Error) => flashPasskey(false, e.message),
+  });
+  const generateBackupCodes = useMutation({
+    mutationFn: () => api.post<{ codes: string[] }>('/auth/2fa/backup-codes', {}),
+    onSuccess: r => setBackupCodes(r.codes),
+    onError: (e: Error) => flashPasskey(false, e.message),
   });
 
   // ── Email verification + magic-link sign-in ────────────────────────────────
@@ -244,6 +280,55 @@ export default function AccountSettingsPage() {
             {startTwoFa.isPending ? 'Preparing…' : form.twoFactorEnabled ? 'Manage' : 'Enable 2FA'}
           </button>
         </div>
+
+        {/* Passkeys + backup codes */}
+        <div className="mt-3 space-y-3 border-t border-border pt-4">
+          {passkeyMsg && (
+            <div className={`rounded-xl px-4 py-2.5 text-sm ${passkeyMsg.ok ? 'bg-accent/10 text-accent' : 'bg-badbg text-bad'}`}>{passkeyMsg.text}</div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-raised p-4">
+            <div className="flex items-start gap-3">
+              <Fingerprint className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
+              <div>
+                <div className="text-sm font-semibold">Passkeys</div>
+                <div className="mt-0.5 text-xs text-muted">Sign in with Face ID, Touch ID, or your device PIN — phishing-resistant, no code to type.</div>
+              </div>
+            </div>
+            <button className="btn-ghost !py-2 text-sm" disabled={addPasskey.isPending} onClick={() => addPasskey.mutate()}>
+              {addPasskey.isPending ? 'Waiting for device…' : 'Add passkey'}
+            </button>
+          </div>
+          {(passkeys ?? []).length > 0 && (
+            <div className="space-y-2">
+              {passkeys!.map(p => (
+                <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <KeyRound className="h-4 w-4 text-muted" />
+                    <div>
+                      <div className="text-sm font-semibold">{p.deviceName ?? 'Passkey'}{p.transports ? ` · ${p.transports}` : ''}</div>
+                      <div className="text-xs text-muted">Added {fmtDate(p.createdAt)}{p.lastUsedAt ? ` · last used ${fmtDate(p.lastUsedAt)}` : ' · never used'}</div>
+                    </div>
+                  </div>
+                  <button className="flex items-center gap-1 text-xs font-semibold text-muted hover:text-bad" disabled={removePasskey.isPending} onClick={() => removePasskey.mutate(p.id)}>
+                    <Trash2 className="h-3.5 w-3.5" /> Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {form.twoFactorEnabled && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-raised p-4">
+              <div>
+                <div className="text-sm font-semibold">Backup codes</div>
+                <div className="mt-0.5 text-xs text-muted">One-time recovery codes if you lose your authenticator. Generating new codes invalidates old ones.</div>
+              </div>
+              <button className="btn-ghost !py-2 text-sm" disabled={generateBackupCodes.isPending} onClick={() => generateBackupCodes.mutate()}>
+                {generateBackupCodes.isPending ? 'Generating…' : 'Generate codes'}
+              </button>
+            </div>
+          )}
+        </div>
+
         <form className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={(e: FormEvent) => { e.preventDefault(); changePw.mutate(); }}>
           <div>
             <label className="label">Current password</label>
@@ -437,6 +522,26 @@ export default function AccountSettingsPage() {
         ) : (
           <Spinner label="Generating secret…" />
         )}
+      </Modal>
+
+      {/* Backup codes — shown once, must be saved */}
+      <Modal
+        open={backupCodes !== null}
+        onClose={() => setBackupCodes(null)}
+        title="Backup codes"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted">Each code works once as a 2FA substitute if you lose your authenticator. Save them somewhere safe — they are not shown again.</p>
+          <div className="grid grid-cols-2 gap-2 rounded-[10px] bg-raised p-4">
+            {backupCodes?.map(c => (
+              <code key={c} className="text-center text-sm tabular-nums tracking-wider">{c}</code>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button className="btn-ghost" onClick={() => { navigator.clipboard.writeText((backupCodes ?? []).join('\n')); }}>Copy all</button>
+            <button className="btn-primary" onClick={() => setBackupCodes(null)}>Done</button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

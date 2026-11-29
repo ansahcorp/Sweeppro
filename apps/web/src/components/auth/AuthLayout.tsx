@@ -54,9 +54,9 @@ export default function AuthLayout({ title, subtitle, children, footer, wide }: 
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">{brandInitial}</div>
             <span className="font-heading font-bold tracking-tight">{platformName}</span>
           </Link>
-          <h2 className="font-heading text-[22px] font-bold tracking-[-0.01em] tracking-tight">{title}</h2>
-          <p className="mt-1 text-sm text-muted">{subtitle}</p>
-          <div className="mt-8">{children}</div>
+          <h2 className="font-heading text-[24px] font-bold tracking-[-0.015em] text-text">{title}</h2>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-muted">{subtitle}</p>
+          <div className="auth-form mt-8">{children}</div>
           {footer && <div className="mt-6 text-sm text-muted">{footer}</div>}
         </div>
       </div>

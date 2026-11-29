@@ -314,7 +314,8 @@ export const ManualSweepSchema = z.object({
 
 export const TotpChallengeSchema = z.object({
   challengeId: z.string().min(1).max(64),
-  code: z.string().length(6).regex(/^\d{6}$/),
+  // 6-digit TOTP, or a one-time backup code (XXXX-XXXX, unambiguous charset)
+  code: z.string().min(6).max(9).regex(/^(\d{6}|[A-Za-z2-9]{4}-?[A-Za-z2-9]{4})$/),
 });
 
 // ── Chat message schema ───────────────────────────────────────────────────────

@@ -120,6 +120,25 @@ h1, h2, h3, .font-heading {
   .label {
     @apply mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted;
   }
+  /* Auth pages get a roomier type scale — credentials deserve bigger targets
+     and clearer hierarchy than the dense 13px app chrome. */
+  .auth-form {
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .auth-form .input {
+    @apply px-3.5 py-2.5 text-[15px] tracking-[0.01em];
+  }
+  .auth-form .label {
+    @apply mb-2 text-[11px] tracking-[0.1em];
+  }
+  .auth-form .btn-primary, .auth-form .btn-ghost {
+    @apply px-4 py-2.5 text-sm;
+  }
+  .auth-form code, .auth-form .tabular-nums {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
   .badge {
     @apply inline-flex items-center rounded-[5px] px-[9px] py-[2px] text-[11px] font-semibold;
   }

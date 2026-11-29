@@ -1304,6 +1304,16 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-11.2', date: '2026-11-30', title: 'Passkeys, backup codes, and passwordless sign-in',
+    changes: [
+      { type: 'added', text: 'Passkeys (WebAuthn): POST /api/auth/passkey/register/options + /register/verify enroll a platform or roaming authenticator (Face ID, Touch ID, Windows Hello, security keys); POST /api/auth/passkey/login/options + /login/verify sign in with it — user verification required, signature + sign-count verified, single-use 5-minute challenges, per-IP rate limits, uniform no-enumeration responses. GET /api/auth/passkeys lists credentials; DELETE /api/auth/passkeys/{id} removes one. A successful passkey login satisfies MFA on its own (no TOTP step).' },
+      { type: 'added', text: 'TOTP backup codes: POST /api/auth/2fa/backup-codes generates 10 one-time XXXX-XXXX codes (sha256-stored, shown once). POST /api/auth/2fa/verify now accepts a backup code in place of the 6-digit TOTP code; each code is consumed on first use.' },
+      { type: 'added', text: 'Magic-link sign-in on the login page: POST /api/auth/magic-link/request emails a single-use 15-minute link (silent-200 anti-enumeration); POST /api/auth/magic-login exchanges it for a session.' },
+      { type: 'changed', text: 'Auth pages restyled: shared AuthLayout now drives a roomier type scale (15px inputs, 11px tracked labels, larger buttons) and VerifyEmail/MagicLogin consume-pages were moved onto the same shell — every authentication screen shares one design.' },
+      { type: 'added', text: 'Admin portal developer surface: /admin/developer reuses the API Keys & Webhooks portal (userId-scoped keys/webhooks/usage) — keys minted by admins authenticate with role admin.' },
+    ],
+  },
+  {
     version: '2026-11.1', date: '2026-11-29', title: 'Wallet ledger completeness + developer-docs hardening',
     changes: [
       { type: 'added', text: 'POST /api/wallets/:id/operations now supports deposit and withdraw with bankAccountId — move funds between a linked bank account and a wallet. Same-currency enforced, the account\'s singleTransferLimit applies, balances update atomically, and KYC-restricted users count withdrawals toward their daily/monthly caps.' },

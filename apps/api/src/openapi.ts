@@ -510,13 +510,106 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
             type: 'object', required: ['challengeId', 'code'],
             properties: {
               challengeId: { type: 'string' },
-              code:        { type: 'string', example: '482910', pattern: '^[0-9]{6}$' },
+              code:        { type: 'string', example: '482910', description: '6-digit TOTP code, or a one-time backup code in XXXX-XXXX format when the authenticator is unavailable' },
             },
           }}},
         },
         responses: {
           200: { description: 'Authenticated', content: { 'application/json': { schema: { $ref: '#/components/schemas/AuthResponse' }}}},
           401: { description: 'Invalid code or expired challenge', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' }}}},
+        },
+      },
+    },
+    '/api/auth/2fa/backup-codes': {
+      post: {
+        tags: ['Auth'], operationId: 'generateBackupCodes',
+        summary: 'Generate a fresh set of one-time 2FA backup codes',
+        description: 'Requires an active TOTP enrollment. Returns 10 codes in XXXX-XXXX format ONCE — only sha256 hashes are stored. Using a code during /api/auth/2fa/verify consumes it. Regenerating invalidates the previous set.',
+        responses: {
+          200: { description: 'Fresh backup codes', content: { 'application/json': { schema: { type: 'object', properties: { codes: { type: 'array', items: { type: 'string' }, example: ['K7M2-PXQ4'] } } } } } },
+          400: { description: 'TOTP 2FA not enrolled', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } }}},
+        },
+      },
+    },
+    '/api/auth/passkey/login/options': {
+      post: {
+        tags: ['Auth'], operationId: 'passkeyLoginOptions', security: [],
+        summary: 'Begin a passkey (WebAuthn) sign-in ceremony',
+        description: 'Public. Returns WebAuthn authentication options scoped to the account\'s registered credentials, or `{ options: null }` when the email has no passkeys (uniform response — no account enumeration). Challenges expire after 5 minutes and are single-use.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string', format: 'email' } } } } },
+        },
+        responses: {
+          200: { description: 'Authentication options (or null)', content: { 'application/json': { schema: { type: 'object' } } } },
+          429: { description: 'Rate limited', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+        },
+      },
+    },
+    '/api/auth/passkey/login/verify': {
+      post: {
+        tags: ['Auth'], operationId: 'passkeyLoginVerify', security: [],
+        summary: 'Complete a passkey sign-in and receive a session',
+        description: 'Public. Verifies the authenticator assertion against the stored credential (signature + user-verification required, counter checked for cloned authenticators). A successful passkey login satisfies MFA on its own — no TOTP step. Returns the same session payload as /api/auth/login.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['response'], properties: { response: { type: 'object', description: 'AuthenticationResponseJSON from @simplewebauthn/browser startAuthentication' } } } } },
+        },
+        responses: {
+          200: { description: 'Authenticated', content: { 'application/json': { schema: { $ref: '#/components/schemas/AuthResponse' } } } },
+          400: { description: 'Verification failed or ceremony expired', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+        },
+      },
+    },
+    '/api/auth/passkey/register/options': {
+      post: {
+        tags: ['Auth'], operationId: 'passkeyRegisterOptions',
+        summary: 'Begin passkey enrollment (authenticated session required)',
+        description: 'Returns WebAuthn registration options for the signed-in user, excluding already-registered credentials. `userVerification` is required so the passkey can act as a second factor.',
+        responses: {
+          200: { description: 'Registration options', content: { 'application/json': { schema: { type: 'object', properties: { options: { type: 'object' } } } } } },
+          401: { description: 'Unauthenticated', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+        },
+      },
+    },
+    '/api/auth/passkey/register/verify': {
+      post: {
+        tags: ['Auth'], operationId: 'passkeyRegisterVerify',
+        summary: 'Finish passkey enrollment (authenticated session required)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['response'], properties: {
+            response: { type: 'object', description: 'RegistrationResponseJSON from @simplewebauthn/browser startRegistration' },
+            deviceName: { type: 'string', maxLength: 120, description: 'Friendly label shown in Account Settings' },
+          } } } },
+        },
+        responses: {
+          200: { description: 'Passkey registered', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' }, credentialBackedUp: { type: 'boolean' }, deviceName: { type: 'string' } } } } } },
+          400: { description: 'Verification failed or ceremony expired', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+        },
+      },
+    },
+    '/api/auth/passkeys': {
+      get: {
+        tags: ['Auth'], operationId: 'listPasskeys',
+        summary: 'List the signed-in user\'s registered passkeys',
+        responses: {
+          200: { description: 'Passkey credentials', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: {
+            id: { type: 'string' }, deviceName: { type: 'string', nullable: true },
+            transports: { type: 'string', nullable: true },
+            createdAt: { type: 'string', format: 'date-time' }, lastUsedAt: { type: 'string', format: 'date-time', nullable: true },
+          } } } } } },
+        },
+      },
+    },
+    '/api/auth/passkeys/{id}': {
+      delete: {
+        tags: ['Auth'], operationId: 'deletePasskey',
+        summary: 'Remove one of the signed-in user\'s passkeys',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          204: { description: 'Passkey removed' },
+          404: { description: 'Passkey not found', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
         },
       },
     },
@@ -2328,7 +2421,9 @@ const PUBLIC_DENY_PREFIXES = [
   '/api/partner',           // inbound partner webhooks
   '/api/onboarding',        // KYC/KYB application flow (applicant PII)
   '/api/settings/account',  // password / 2FA / session-security internals
-  '/api/auth/2fa',          // interactive-session MFA enrollment
+  '/api/auth/2fa',          // interactive-session MFA enrollment + backup codes
+  '/api/auth/passkey',      // WebAuthn sign-in ceremony (browser authenticators only)
+  '/api/auth/passkeys',     // passkey credential management
 ];
 const PUBLIC_DENY_PATHS = new Set([
   '/api/users/directory',          // cross-user PII enumeration

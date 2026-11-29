@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import { api, setToken } from '../api';
 import type { AuthResponse } from '@sweeppro/shared';
+import AuthLayout from '../components/auth/AuthLayout';
 
 /** Consumes /magic-login?token=… — single-use emailed sign-in link. */
 export default function MagicLogin() {
@@ -31,8 +32,8 @@ export default function MagicLogin() {
   }, [token, nav]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <div className="card w-full max-w-md p-8 text-center">
+    <AuthLayout title="Magic-link sign in" subtitle="Confirming your one-time sign-in link.">
+      <div className="text-center">
         {state === 'working' && (
           <>
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent" />
@@ -56,6 +57,6 @@ export default function MagicLogin() {
           </>
         )}
       </div>
-    </div>
+    </AuthLayout>
   );
 }

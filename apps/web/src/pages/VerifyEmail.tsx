@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import { api } from '../api';
+import AuthLayout from '../components/auth/AuthLayout';
 
 /** Consumes /verify-email?token=… — single-use emailed verification link. */
 export default function VerifyEmail() {
@@ -27,8 +28,8 @@ export default function VerifyEmail() {
   }, [token]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <div className="card w-full max-w-md p-8 text-center">
+    <AuthLayout title="Email verification" subtitle="Confirming the address on your account.">
+      <div className="text-center">
         {state === 'working' && (
           <>
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent" />
@@ -53,6 +54,6 @@ export default function VerifyEmail() {
           </>
         )}
       </div>
-    </div>
+    </AuthLayout>
   );
 }

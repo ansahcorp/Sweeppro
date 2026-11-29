@@ -60,6 +60,7 @@ const Vesting = lazy(() => import('./pages/manager/Vesting'));
 const Risk = lazy(() => import('./pages/manager/Risk'));
 const Clients = lazy(() => import('./pages/manager/Clients'));
 const ManagerDeveloper = lazy(() => import('./pages/manager/Developer'));
+const AdminDeveloper = lazy(() => import('./pages/admin/Developer'));
 
 
 // Admin portal
@@ -195,6 +196,7 @@ export default function App() {
             <Route path="integrations" element={<AdminIntegrations />} />
             <Route path="ai" element={<AiAdmin />} />
             <Route path="messages" element={<Messages />} />
+            <Route path="developer" element={<AdminDeveloper />} />
             <Route path="wallets" element={<Wallets />} />
           </Route>
 

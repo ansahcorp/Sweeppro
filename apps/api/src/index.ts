@@ -129,6 +129,7 @@ function plain<T>(obj: T): any {
 import * as Sentry from '@sentry/node';
 import { createInquiry, handlePersonaWebhook, personaConfigured } from './persona.js';
 import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid, consumeFxQuoteEntry, markFxQuoteConsumed } from './features.js';
+import { passkeyRouter, setPasskeyDeps, consumeBackupCode, backupCodesRemaining } from './passkeys.js';
 import { buildSystemStatus } from './systemStatus.js';
 import {
   createVerificationSession, getStatusForUser, refreshAndApply,
@@ -722,9 +723,13 @@ app.post('/api/auth/2fa/verify', async (req, res) => {
   if (!challenge || challenge.expires < Date.now()) {
     return res.status(401).json({ error: 'Challenge expired — sign in again' });
   }
-  // Verify against TOTP secret if enrolled; fall back to email-code flow for new enrollments
+  // Verify against TOTP secret; a backup code (XXXX-XXXX) is accepted as a
+  // single-use fallback and burned on success.
   const secret = totpSecrets.get(challenge.userId);
-  const valid = secret ? verifyTotp(secret, code) : false;
+  let valid = secret ? verifyTotp(secret, code) : false;
+  if (!valid && /^[A-Z2-9]{4}-?[A-Z2-9]{4}$/i.test(code.trim())) {
+    valid = await consumeBackupCode(challenge.userId, code.trim());
+  }
   if (!valid) {
     recordFailedAttempt(challenge.userId);
     return res.status(401).json({ error: 'Invalid verification code' });
@@ -746,7 +751,7 @@ app.get('/api/auth/2fa/setup', auth, async (req: Request, res) => {
   const b32 = toBase32(secret);
   const label = encodeURIComponent(`${brandName()}:${user.email}`);
   const uri = `otpauth://totp/${label}?secret=${b32}&issuer=${encodeURIComponent(brandName())}&algorithm=SHA1&digits=6&period=30`;
-  res.json({ uri, secret: b32, enrolledAlready: twoFactorEnabled.has(user.id) });
+  res.json({ uri, secret: b32, enrolledAlready: twoFactorEnabled.has(user.id), backupCodesRemaining: await backupCodesRemaining(user.id) });
 });
 
 // Confirm TOTP enrollment — user scans QR and submits a valid code
@@ -1516,6 +1521,15 @@ app.post('/api/admin/onboarding/:id/rescreen', auth, requireRole('admin'), async
 // verification — it is mounted BEFORE express.json() parses the stream, so it
 // must be registered here ahead of the feature router, not on it.
 setFeatureAuth(auth);
+setPasskeyDeps({
+  auth,
+  findUserById: findUserById as never,
+  toUser: toUser as never,
+  issueSession: issueToken,
+  audit: appendAudit,
+  rateLimit,
+});
+app.use(passkeyRouter);
 app.post('/api/billing/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhookHandler);
 app.use(featureRouter);
 // Governance router — escrow holds ledger (per-hold condition states) and

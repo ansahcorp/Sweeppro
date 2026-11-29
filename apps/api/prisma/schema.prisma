@@ -22,6 +22,8 @@ model User {
   status       UserStatus @default(onboarding)
   totpSecret   Bytes?    @db.Binary(20)
   totpEnrolled Boolean   @default(false)
+  /// JSON array of sha256 hashes of one-time TOTP backup codes (shown once at generation)
+  backupCodes  String?   @db.Text
   failedLogins Int       @default(0)
   lockedUntil  DateTime?
   createdAt    DateTime  @default(now())
@@ -48,6 +50,7 @@ model User {
   goals            Goal[]
   pushSubscriptions PushSubscription[]
   authTokens       AuthToken[]
+  webauthnCredentials WebAuthnCredential[]
   emailState       UserEmailState?
   billingCustomer  BillingCustomer?
   sandboxKeys      SandboxKey[]
@@ -648,6 +651,26 @@ model AuthToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, kind])
+}
+
+/// Registered passkeys (WebAuthn credentials) — one row per authenticator.
+model WebAuthnCredential {
+  id           String    @id @default(cuid())
+  userId       String
+  /// Base64url-encoded credential ID returned by the authenticator
+  credentialId String    @unique @db.VarChar(512)
+  /// Base64-encoded COSE public key
+  publicKey    String    @db.Text
+  counter      BigInt    @default(0)
+  /// Comma-separated transport hints (usb, nfc, ble, internal, hybrid)
+  transports   String?   @db.VarChar(120)
+  deviceName   String?   @db.VarChar(120)
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// User email state (verification flag kept off User to avoid touching identity core).

@@ -166,6 +166,7 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/admin/wallets', label: 'Wallets', icon: 'wallets' },
           { to: '/admin/messages', label: 'Messages', icon: 'messages' },
+          { to: '/admin/developer', label: 'API Keys & Webhooks', icon: 'integrations' },
         ],
       },
     ],
