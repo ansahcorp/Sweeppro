@@ -43,6 +43,7 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
@@ -102,7 +103,11 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
   useEffect(() => {
     if (!open) return;
     const onDocClick = (e: MouseEvent) => {
-      if (!boxRef.current?.contains(e.target as Node)) close(false);
+      // The dropdown is portaled to document.body — it is NOT inside boxRef,
+      // so the panel must be checked too or every option mousedown closes it
+      // before the click can select.
+      const t = e.target as Node;
+      if (!boxRef.current?.contains(t) && !panelRef.current?.contains(t)) close(false);
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
@@ -130,6 +135,7 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
 
       {open && pos && createPortal(
         <div
+          ref={panelRef}
           role="listbox"
           aria-label={ariaLabel ?? placeholder}
           id={listId}
