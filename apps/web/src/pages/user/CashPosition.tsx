@@ -123,7 +123,7 @@ export default function CashPosition() {
             </div>
           ) : (
             <div className="flex h-56 items-center justify-center text-sm text-muted">
-              Forecast needs more transaction history — check Insights once sweeps have run.
+              Forecast needs more transaction history — check Monitor once sweeps have run.
             </div>
           )}
         </GlassChartCard>
