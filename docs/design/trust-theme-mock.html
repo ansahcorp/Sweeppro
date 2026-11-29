@@ -250,53 +250,74 @@ const PAGES = {
     ],
   },
   '/app/sweeps': {
-    kpis:[['Completed today','14','▲ 3 vs yesterday','up'],['Pending','2','settling tonight',''],['Failed','0','last 7 days','up'],['Volume today','$291,400','across 6 accounts','up']],
-    chart:{type:'line',title:'Sweep success rate — 30 days',sub:'% of sweeps settled by 06:00'},
-    table:{title:'Sweep transactions',head:['ID','Account','Amount','Status','Time'],rows:[
-      ['sw_8f21a','First Republic ••4471','$120,000.00',['ok','Settled'],'18:02'],
-      ['sw_8f20c','GTBank ••9012','$33,400.00',['ok','Settled'],'18:02'],
-      ['sw_8f1ff','Chase ••2210','$84,500.00',['warn','Pending'],'18:01'],
-      ['sw_8f1e8','Wells Fargo ••7712','$12,000.00',['warn','Pending'],'18:01'],
-      ['sw_8f1d2','Citi ••3388','$45,200.00',['ok','Settled'],'17:58'],
-      ['sw_8f1b9','BofA ••0934','$67,800.00',['bad','Failed'],'17:55'],
-    ]},
+    blocks:[
+      {type:'card',title:'Filters',body:`<div class="row">${['All','Settled','Pending','Failed','Returned'].map((s,i)=>`<span class="pill ${i===0?'info':'warn'}" style="${i===0?'background:var(--soft);color:var(--brand)':''}">${s}</span>`).join('')}</div>`},
+      {type:'table',title:'Sweep transactions',head:['ID','Amount','Interest','Account','Portfolio','Rule','Status','Swept out','Returned'],rows:[
+        ['sw_8f21a','$120,000.00','$412.30','First Republic ••4471','Liquid Alpha MMF','Nightly excess',['ok','Settled'],'18:02','06:00'],
+        ['sw_8f20c','$33,400.00','$96.10','GTBank ••9012','Overnight Repo','Payroll buffer',['ok','Settled'],'18:02','06:00'],
+        ['sw_8f1ff','$84,500.00','—','Chase ••2210','T-Bill Ladder','Reserve sweep',['warn','Pending'],'18:01','—'],
+        ['sw_8f1e8','$12,000.00','—','Wells Fargo ••7712','Money Market','Collections',['warn','Pending'],'18:01','—'],
+        ['sw_8f1d2','$45,200.00','$88.40','Citi ••3388','Credit Ladder','Nightly excess',['ok','Settled'],'17:58','06:00'],
+        ['sw_8f1b9','$67,800.00','—','BofA ••0934','Government MMF','Payroll buffer',['bad','Failed'],'17:55','—'],
+      ]},
+    ],
   },
   '/app/banks': {
-    kpis:[['Connected accounts','4','2 live · 2 simulated',''],['Total balances','$103,485,996','across all accounts','up'],['Sync health','2 need attention','last pull 2h ago','down'],['Providers','Plaid · Mono','Salt Edge pending','']],
-    table:{title:'Bank connections',head:['Institution','Account','Provider','Balance','Health'],rows:[
-      ['First Republic','Operating ••4471','Plaid · live','$420,938.12',['ok','Healthy']],
-      ['GTBank','Payroll ••9012','Mono · live','$33,412.90',['ok','Healthy']],
-      ['Chase','Reserve ••2210','Plaid · live','attention',['warn','Degraded']],
-      ['Wells Fargo','Collections ••7712','Simulated','$88,104.55',['info','Simulated']],
-    ]},
+    blocks:[
+      {type:'actions',items:[['Choose aggregation provider','Plaid · Mono · Salt Edge','pri'],['Connect MyStocks wallet','Treasury wallet link','']]},
+      {type:'table',title:'Bank connections',head:['Institution','Account','Provider','Balance','Health','Actions'],rows:[
+        ['First Republic','Operating ••4471','Plaid · live','$420,938.12',['ok','Healthy'],'Verify · Limits'],
+        ['GTBank','Payroll ••9012','Mono · live','$33,412.90',['ok','Healthy'],'Verify · Limits'],
+        ['Chase','Reserve ••2210','Plaid · live','attention',['warn','Degraded'],'Reconnect · Limits'],
+        ['Wells Fargo','Collections ••7712','Simulated','$88,104.55',['info','Simulated'],'Refresh · Limits'],
+      ]},
+    ],
   },
   '/app/rules': {
-    kpis:[['Active rules','80','across 4 accounts','up'],['Triggered today','14','100% success','up'],['Avg sweep size','$20,812','per rule per day',''],['Next run','18:00 UTC','in 6h 12m','']],
-    table:{title:'Sweep rules',head:['Rule','Account','Trigger','Schedule','Status'],rows:[
-      ['Nightly excess','First Republic ••4471','Threshold $50k','Daily 18:00',['ok','Active']],
-      ['Payroll buffer','GTBank ••9012','Target band','Daily 18:00',['ok','Active']],
-      ['Reserve sweep','Chase ••2210','Threshold $25k','Weekdays',['warn','Paused']],
-      ['Collections','Citi ••3388','Hybrid','Daily 17:30',['ok','Active']],
-    ]},
+    blocks:[
+      {type:'table',title:'Sweep rules',head:['Rule','Account','Trigger','Allocation','Schedule','Risk','Status','Actions'],rows:[
+        ['Nightly excess','First Republic ••4471','Threshold $50k','Liquid Alpha MMF','Daily 18:00','Standard',['ok','Active'],'Edit · Pause'],
+        ['Payroll buffer','GTBank ••9012','Target band','Overnight Repo','Daily 18:00','Standard',['ok','Active'],'Edit · Pause'],
+        ['Reserve sweep','Chase ••2210','Threshold $25k','T-Bill Ladder','Weekdays','Conservative',['warn','Paused'],'Edit · Resume'],
+        ['Collections','Citi ••3388','Hybrid','Credit Ladder','Daily 17:30','Standard',['ok','Active'],'Edit · Pause'],
+      ]},
+      {type:'card',title:'Review & activate',body:`<div class="kv"><dt>Draft rule</dt><dd>Weekend sweep — Wells Fargo ••7712</dd><dt>Trigger</dt><dd>Threshold $10k · Sat 09:00</dd><dt>Allocation</dt><dd>Government MMF 100%</dd></div><div class="row" style="margin-top:12px"><button class="btn pri">Activate</button><button class="btn sec">Discard</button></div>`},
+    ],
   },
   '/app/reports': {
-    kpis:[['Reports generated','47','all-time','up'],['Scheduled','3','weekly · monthly · tax',''],['Last generated','2h ago','weekly digest',''],['Delivery','Email + PDF','100% success','up']],
-    table:{title:'Report history',head:['Template','Window','Generated','Size',''],rows:[
-      ['Weekly Digest','Nov 22 – Nov 28','2h ago','1.2 MB','Download'],
-      ['Monthly Summary','Oct 2026','Nov 1','3.8 MB','Download'],
-      ['Tax Statement','YTD 2026','Nov 5','2.1 MB','Download'],
-      ['Compliance Pack','Nov 2026','Nov 6','5.4 MB','Download'],
-      ['Counterparty Report','Q4 2026','Nov 7','1.9 MB','Download'],
-    ]},
+    blocks:[
+      {type:'card',title:'Generate report',body:`<div class="row">${['Daily','Weekly','Monthly','Tax','Compliance','Counterparty','Repo','Custom'].map((t,i)=>`<span class="pill" style="${i===1?'background:var(--soft);color:var(--brand);font-weight:600':'background:var(--raised);color:var(--muted)'}">${t}</span>`).join('')}</div><div class="row" style="margin-top:12px"><button class="btn pri">Generate PDF</button><button class="btn sec">Schedule delivery</button></div>`},
+      {type:'card',title:'Automated delivery',body:`<div class="kv"><dt>Weekly digest</dt><dd>Every Monday · 3 recipients</dd><dt>Monthly summary</dt><dd>1st of month · finance@</dd><dt>Tax statement</dt><dd>Quarterly · cfo@</dd></div>`},
+      {type:'table',title:'Delivery history',head:['Timestamp','Schedule','Recipients','Status'],rows:[
+        ['Nov 28, 08:00','Weekly digest','amara@, daniel@, ops@',['ok','Delivered']],
+        ['Nov 1, 08:00','Monthly summary','finance@northwind.com',['ok','Delivered']],
+        ['Nov 5, 08:00','Tax statement','cfo@northwind.com',['ok','Delivered']],
+        ['Dec 1, 08:00','Monthly summary','finance@northwind.com',['warn','Scheduled']],
+      ]},
+      {type:'table',title:'Report history',head:['Template','Window','Generated','Size',''],rows:[
+        ['Weekly Digest','Nov 22 – Nov 28','2h ago','1.2 MB','Download'],
+        ['Monthly Summary','Oct 2026','Nov 1','3.8 MB','Download'],
+        ['Tax Statement','YTD 2026','Nov 5','2.1 MB','Download'],
+        ['Compliance Pack','Nov 2026','Nov 6','5.4 MB','Download'],
+        ['Counterparty Report','Q4 2026','Nov 7','1.9 MB','Download'],
+      ]},
+    ],
   },
   '/app/approvals': {
-    kpis:[['Pending approvals','3','2 money · 1 config','warn'],['Approved (7d)','18','median 4m response','up'],['Auto-expiry','72h','unchanged',''],['Threshold','$10,000','above requires approval','']],
-    table:{title:'Approval queue',head:['Request','Type','Amount','Requested','Status'],rows:[
-      ['Repo rollover — T-Bill Ladder','Money movement','$250,000.00','Amara O. · 1h ago',['warn','Pending']],
-      ['New sweep rule — Reserve','Config change','—','System · 3h ago',['warn','Pending']],
-      ['Wallet send — vendor payout','Money movement','$4,200.00','Daniel R. · 5h ago',['warn','Pending']],
-      ['Beneficiary add — Acme GmbH','Config change','—','Amara O. · yesterday',['ok','Approved']],
-    ]},
+    blocks:[
+      {type:'card',title:'Filters',body:`<div class="row">${['Pending','Approved','Rejected','Expired','All'].map((s,i)=>`<span class="pill" style="${i===0?'background:var(--soft);color:var(--brand);font-weight:600':'background:var(--raised);color:var(--muted)'}">${s}</span>`).join('')}</div>`},
+      {type:'table',title:'Approval queue',head:['Request','Kind','Amount','Requested','Actions'],rows:[
+        ['Repo rollover — T-Bill Ladder','Money movement','$250,000.00','Amara O. · 1h ago','Approve · Reject'],
+        ['New sweep rule — Reserve','Config change','—','System · 3h ago','Approve · Reject'],
+        ['Wallet send — vendor payout','Money movement','$4,200.00','Daniel R. · 5h ago','Approve · Reject'],
+      ]},
+      {type:'table',title:'Decision history',head:['Request','Status','Decided','Transaction'],rows:[
+        ['Beneficiary add — Acme GmbH','Approved','Amara O. · yesterday','txn_77c1'],
+        ['Rate config update','Approved','System auto · Nov 27','cfg_3f90'],
+        ['Sweep retry — sw_8f1b9','Rejected','Daniel R. · Nov 26','—'],
+      ]},
+      {type:'card',title:'Dual authorization settings',body:`<div class="kv"><dt>Threshold</dt><dd>$10,000 — above requires approval</dd><dt>Maker/checker</dt><dd>Enabled · 2 approvers for money movement</dd><dt>Expiry</dt><dd>72h · auto-expire unchanged</dd></div>`},
+    ],
   },
   '/app/verification': {
     kpis:[['Verification status','Approved','Didit · Nov 12','up'],['Documents on file','4','passport · proof of address',''],['Next review','Annual','due Aug 2027',''],['Risk tier','Tier 2','standard limits','']],
