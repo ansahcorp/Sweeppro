@@ -52,6 +52,59 @@ QUICKBOOKS_CLIENT_ID=… XERO_CLIENT_ID=…
 
 The Admin → Integrations page shows live vs simulated status per provider.
 
+## Secrets management (Infisical)
+
+Secrets live in [Infisical](https://infisical.com) instead of a plaintext `.env` on disk.
+The API keeps reading `process.env` exactly as before — only the way values arrive changes.
+
+1. **Create the project.** In Infisical, create a project (e.g. `sweeppro`) and open the
+   **Development** environment. Drag and drop `apps/api/.env` onto the Secrets Overview page
+   to import every key at once.
+2. **Install the CLI.** `winget install infisical` (Windows) or
+   `brew install infisical/get-cli/infisical` (macOS). On WSL 2, Codespaces, or a remote SSH
+   session, sign in with `infisical login -i`.
+3. **Link this repo.** From the repository root run `infisical init` and pick the project. It
+   writes `.infisical.json`, which holds local project settings only, contains no secrets, and
+   is safe to commit.
+4. **Run through Infisical.** `apps/api` scripts (`dev`, `start`, `db:migrate`, `db:seed`,
+   `db:studio`) are already wrapped as `infisical run --env=dev -- <command>`, so
+   `npm run dev` injects secrets at runtime. To wrap any other command, prefix it:
+   `infisical run --env=dev -- <your command>`.
+5. **Delete the local file.** Once the app starts cleanly through `infisical run`, rename
+   `apps/api/.env` to `apps/api/.env.backup` (gitignored) and confirm it still starts. That
+   proves the values come from Infisical, not disk.
+
+`.env` is already gitignored. If a secret was ever committed, rotate it — git history keeps it
+forever — and scan the repository with the
+[Infisical CLI secret scanner](https://infisical.com/docs/cli/scanning-overview).
+
+### CI/CD and production
+
+Do not use interactive login outside local development. For CI, Kubernetes, or production,
+create a [machine identity](https://infisical.com/docs/documentation/platform/identities/machine-identities)
+and use [Universal Auth](https://infisical.com/docs/documentation/platform/identities/universal-auth):
+store the client ID and client secret in the platform's own secret store (e.g. GitHub Actions
+secrets) and scope the identity to the minimum project and environment it needs. The API accepts
+those credentials through `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET` (or `infisical login`
+locally), then `infisical run` resolves them — no application code changes.
+
+## Maintenance mode (waitlist)
+
+To take the whole platform offline and collect waitlist signups instead of
+sign-in/sign-up:
+
+1. Set `PUBLIC_MAINTENANCE=true` in `apps/api/.env` — every `/api/*` request
+   returns 503 except `POST /api/waitlist`, `GET /api/public/branding` and
+   `GET /api/health`.
+2. Set `VITE_MAINTENANCE_MODE=true` in `apps/web/.env` — every route renders
+   the waitlist screen (`apps/web/src/pages/Maintenance.tsx`).
+3. Restart both servers (env vars are read at boot).
+
+Waitlist entries persist in `sweeppro-data.json` under `waitlistEntries` and
+are readable by admins at `GET /api/admin/waitlist` once the API is back up.
+This is separate from Admin → Config → maintenance, which only pauses money
+movement for signed-in users.
+
 ## Build
 
 ```bash
