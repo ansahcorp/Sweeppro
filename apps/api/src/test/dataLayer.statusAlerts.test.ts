@@ -244,6 +244,14 @@ describe('dataLayer: route/mirror consistency', () => {
     const rows: { id: string }[] = Array.isArray(list.body) ? list.body : list.body.data;
     expect(Array.isArray(rows)).toBe(true);
     expect(rows.some(s => s.id === txId)).toBe(true);
+
+    // Unified money ledger: the deployment lands in the user's wallet history
+    // as a sweep_out mirror event (funds moved account→portfolio, not wallet).
+    const wtx = await request(app).get('/api/wallet-transactions').set(auth(userToken));
+    expect(wtx.status).toBe(200);
+    const sweepEvent = (wtx.body as { type: string; amount: number; userId: string }[])
+      .find(t => t.type === 'sweep_out' && t.amount === amount && t.userId === 'u1');
+    expect(sweepEvent, 'manual sweep should record a sweep_out wallet ledger event').toBeTruthy();
   });
 
   it('wallet operation mirrors balance + transaction row', async () => {

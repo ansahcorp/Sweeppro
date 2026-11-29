@@ -135,6 +135,9 @@ export const wallets: Wallet[] = [
   { id: 'w1', userId: 'u1', currency: 'USD', label: 'Main USD Wallet', balance: 482_300, escrowBalance: 75_000 },
   { id: 'w2', userId: 'u1', currency: 'EUR', label: 'EUR Settlement', balance: 128_900, escrowBalance: 0 },
   { id: 'w3', userId: 'u1', currency: 'NGN', label: 'NGN Float', balance: 41_500_000, escrowBalance: 5_000_000 },
+  { id: 'w4', userId: 'u2', currency: 'USD', label: 'USD Wallet', balance: 96_400, escrowBalance: 0 },
+  { id: 'w5', userId: 'm1', currency: 'USD', label: 'Treasury USD Wallet', balance: 2_500_000, escrowBalance: 0 },
+  { id: 'w6', userId: 'a1', currency: 'USD', label: 'Operations USD Wallet', balance: 850_000, escrowBalance: 0 },
 ];
 
 export const walletTransactions: WalletTransaction[] = [

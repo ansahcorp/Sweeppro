@@ -13,6 +13,7 @@ import { recordReconciliationException } from './reconciliation.js';
 import { CONFIG } from './config.js';
 import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
 import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorAccountPatch, mirrorRulePatch } from './dataLayer.js';
+import { recordMoneyEvent } from './walletLedger.js';
 import type { DeliverySettings, Plan, ReportDeliveryRecord } from '@sweeppro/shared';
 
 // ── Job event sink ────────────────────────────────────────────────────────────
@@ -104,6 +105,9 @@ export function runNightlySweeps(now: Date = new Date()): void {
           // morning credit job can never double-return this transaction.
           mirrorSweepUpdate(tx.id, { status: 'returned', returnedAt });
           recordAccountActivity(account.id, Math.round(total * 100));  // provider-feed mirror: real money arrived
+          // Unified money ledger: principal + interest returned to the account.
+          recordMoneyEvent({ userId: rule.userId, type: 'sweep_in', amount: tx.amount, currency: account.currency || 'USD', counterparty: portfolio?.name ?? 'Sweep return', memo: 'Sweep principal returned' });
+          if ((tx.interestAmount ?? 0) > 0) recordMoneyEvent({ userId: rule.userId, type: 'income_in', amount: tx.interestAmount, currency: account.currency || 'USD', counterparty: `Sweep interest — ${portfolio?.name ?? 'portfolio'}` });
           console.log(`[jobs] Target-band pull-back: ${rule.id} returned ${total.toFixed(2)} to ${account.id}`);
         }
         if (returned > 0) {
@@ -182,6 +186,8 @@ export function runNightlySweeps(now: Date = new Date()): void {
       // engine applies it on the next pull — same behavior a live Aggregator
       // feed exhibits when transactions settle against the displayed balance).
       recordAccountActivity(account.id, -Math.round(amt * 100));
+      // Unified money ledger: deployment recorded in the user's money history.
+      recordMoneyEvent({ userId: rule.userId, type: 'sweep_out', amount: amt, currency: account.currency || 'USD', counterparty: portfolio.name, memo: `Sweep rule ${rule.id}` });
       deployed.push({ portfolioId, amount: amt });
       placed += amt;
       totalAmount += amt;
@@ -257,6 +263,9 @@ function runInterestCredit(): void {
     // Flip status + timestamp through the unified layer (MySQL + memory in one call).
     const returnedAt = new Date().toISOString();
     mirrorSweepUpdate(tx.id, { status: 'returned', returnedAt });
+    // Unified money ledger: principal + interest returned to the account.
+    recordMoneyEvent({ userId: tx.userId, type: 'sweep_in', amount: tx.amount, currency: account.currency || 'USD', counterparty: portfolio?.name ?? 'Sweep return', memo: 'Sweep principal returned' });
+    if ((tx.interestAmount ?? 0) > 0) recordMoneyEvent({ userId: tx.userId, type: 'income_in', amount: tx.interestAmount, currency: account.currency || 'USD', counterparty: `Sweep interest — ${portfolio?.name ?? 'portfolio'}` });
     interestTotal += tx.interestAmount ?? 0;
     credited++;
     const u = perUser.get(tx.userId) ?? { interest: 0, count: 0 };

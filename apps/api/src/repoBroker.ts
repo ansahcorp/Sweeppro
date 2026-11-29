@@ -31,6 +31,7 @@ import { CONFIG } from './config.js';
 import { recordReconciliationException } from './reconciliation.js';
 import { providerConfigured } from './providerConfig.js';
 import { bnyAccessToken, bnyLiveBase } from './bnyMellon.js';
+import { recordMoneyEvent } from './walletLedger.js';
 import {
   RepoConnectionStatus, RepoLedgerEntry, RepoOrder, RepoOrderSide, RepoOrderStatus,
   RepoPortfolio, RepoPosition, RepoProviderConnection, RepoProviderId, RepoTrade,
@@ -563,6 +564,11 @@ function bookTrade(order: RepoOrder): RepoTrade {
     collateralValue: order.amount, marginCallAmount: 0, status: 'open', createdAt: nowIso(), hash: sha(`${order.id}|${order.amount}|${order.expectedRatePct}|${maturityDate}`),
   };
   repoTrades.push(trade);
+  // Unified money ledger: deployment recorded in the user's money history.
+  recordMoneyEvent({
+    userId: order.userId, type: 'repo_out', amount: order.amount, currency: order.currency,
+    counterparty: `Repo — ${order.providerId}`, memo: `${order.side} deployment`,
+  });
   return trade;
 }
 
@@ -662,6 +668,11 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
         at: now.toISOString(),
       });
     }
+    // Unified money ledger: maturity settles principal back and credits
+    // interest (for rolls the interest is redeployed, not paid out — the
+    // successor repo_out below nets the cycle to zero).
+    recordMoneyEvent({ userId, type: 'repo_in', amount: trade.amount, currency: trade.currency, counterparty: `Repo maturity — ${trade.providerId}`, memo: `Matured @ ${trade.ratePct}%` });
+    if (trade.interestAmount > 0) recordMoneyEvent({ userId, type: 'income_in', amount: trade.interestAmount, currency: trade.currency, counterparty: `Repo interest — ${trade.providerId}` });
     if (isRoll) {
       const next = bookRolloverTrade(userId, trade, rolledAmount);
       if (next) {
@@ -687,6 +698,7 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
           detail: `Auto-rollover #${next.rolloverCount} — ${next.amount.toLocaleString()} ${next.currency} redeployed @ ${next.ratePct}% (matures ${next.maturityDate})`,
           at: now.toISOString(),
         });
+        recordMoneyEvent({ userId, type: 'repo_out', amount: next.amount, currency: next.currency, counterparty: `Repo auto-rollover — ${next.providerId}`, memo: `Redeployed @ ${next.ratePct}%` });
         emit('repo.order.settled', undefined, next, { autoRollover: true, rolloverCount: next.rolloverCount, ofTradeId: trade.id });
       } else {
         // Venue/portfolio unavailable: fall back to returning funds.

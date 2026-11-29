@@ -180,8 +180,14 @@ function collectDrafts(userId: string, date: string, plan?: Plan): ItemDraft[] {
   }
 
   // ── Wallet ledger ───────────────────────────────────────────────────────────
-  const DEBIT_TYPES = new Set(['send', 'escrow_lock']);
+  // Mirror types (sweep_*/repo_*/income_in) duplicate movements already reported
+  // by the native sweep and repo sources above — skip them here or every sweep
+  // and repo event would be counted twice. send/receive cover partner transfers
+  // (MyStocks, BNY) which have no native settlement source, so they DO count.
+  const MIRROR_TYPES = new Set(['sweep_out', 'sweep_in', 'repo_out', 'repo_in', 'income_in']);
+  const DEBIT_TYPES = new Set(['send', 'escrow_lock', 'withdraw']);
   for (const t of db.walletTransactions) {
+    if (MIRROR_TYPES.has(t.type)) continue;
     if (t.userId !== userId || t.createdAt.slice(0, 10) !== date) continue;
     drafts.push({
       id: `st-${t.id}`, source: 'wallet', type: `wallet_${t.type}`,

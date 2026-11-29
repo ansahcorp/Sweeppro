@@ -194,7 +194,14 @@ export interface SweepTransaction {
   hash: string; // blockchain-style audit hash
 }
 
-export type WalletTxType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release' | 'sweep' | 'deposit' | 'withdraw';
+// 'sweep_*'/'repo_*'/'income_in' are ledger-mirror events: they record money
+// movements that settle through other rails (sweep engine, repo desk) so the
+// wallet transaction feed is the complete money history. They never mutate
+// wallet.balance — funds move between bank accounts and venues, not the wallet.
+export type WalletTxType =
+  | 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release'
+  | 'sweep' | 'deposit' | 'withdraw'
+  | 'sweep_out' | 'sweep_in' | 'repo_out' | 'repo_in' | 'income_in';
 
 export interface Wallet {
   id: string;

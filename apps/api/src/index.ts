@@ -71,6 +71,7 @@ import {
   mirrorWalletBalance, mirrorWalletTxInsert, toPlainJson, mirrorAccountPatch,
 } from './dataLayer.js';
 import { recordUsage, aggregateUsage, loadUsage, flushUsage, wireUsagePersistence } from './usage.js';
+import { recordMoneyEvent, walletForCurrency } from './walletLedger.js';
 import { kvGet, kvSet, kvPatch } from './kv.js';
 import { generateReport } from './reports.js';
 import { dailySettlements, dailySettlementCsv, dailySettlementRange, MAX_PAGE_ITEMS, MAX_RANGE_DAYS , SETTLED_SWEEP_STATUSES } from './settlements.js';
@@ -1727,6 +1728,13 @@ app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotenc
   if (memAcct) memAcct.balance = parseFloat(account.balance.toString()) - amount;
   const memPort = db.portfolios.find(p => p.id === portfolioId);
   if (memPort) memPort.utilized += amount;
+  // Unified money ledger: the deployment is recorded in the user's wallet
+  // history (mirror event — funds moved account→portfolio, not via wallet).
+  recordMoneyEvent({
+    userId: req.userId!, type: 'sweep_out', amount,
+    currency: account.currency ?? 'USD',
+    counterparty: portfolio.name, memo: 'Manual sweep',
+  });
   appendAudit(req.userId!, 'sweep.manual', 'sweep_transaction', tx.id);
   dispatchWebhook(allHooksFor(req.userId!), 'sweep.triggered', {
     userId: req.userId!, sweepId: tx.id, accountId, portfolioId,
@@ -1888,6 +1896,7 @@ app.post('/api/mystocks/deposit', auth, requireVerifiedOrRestricted, async (req:
   try {
     const result = await myStocksDeposit(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
     if ('error' in result) return myStocksError(res, result.error);
+    recordMoneyEvent({ userId: req.userId!, type: 'send', amount, currency: 'USD', counterparty: 'MyStocks deposit' });
     res.json(result);
   } catch (e) { myStocksError(res, e); }
 });
@@ -1900,6 +1909,7 @@ app.post('/api/mystocks/withdraw', auth, requireVerifiedOrRestricted, async (req
   try {
     const result = await myStocksWithdraw(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
     if ('error' in result) return myStocksError(res, result.error);
+    recordMoneyEvent({ userId: req.userId!, type: 'receive', amount, currency: 'USD', counterparty: 'MyStocks withdrawal' });
     res.json(result);
   } catch (e) { myStocksError(res, e); }
 });
@@ -1912,6 +1922,7 @@ app.post('/api/mystocks/fund/subscribe', auth, requireVerifiedOrRestricted, asyn
   try {
     const result = await investUsdBasket(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
     if ('error' in result) return myStocksError(res, result.error);
+    recordMoneyEvent({ userId: req.userId!, type: 'send', amount, currency: 'USD', counterparty: 'MyStocks USD Basket' });
     res.json(result);
   } catch (e) { myStocksError(res, e); }
 });
@@ -2163,6 +2174,10 @@ app.post('/api/bny/transfers', auth, requireVerifiedOrRestricted, withIdempotenc
       idempotencyKey: body.idempotencyKey ?? `bny-${req.userId}-${Date.now()}`, // api-layer dedup key
     });
     appendAudit(req.userId!, 'bny.transfer.initiated', 'bank_transfer', wire.id);
+    recordMoneyEvent({
+      userId: req.userId!, type: 'send', amount: body.amount, currency: 'USD',
+      counterparty: 'BNY Mellon wire transfer', memo: body.memo,
+    });
     res.status(201).json(wire);
   } catch (e) {
     const status = e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502;
@@ -2407,7 +2422,12 @@ app.get('/api/sweeps', auth, (req: Request, res) => {
 });
 
 // ---- wallets ----
+// Every account — user, liquidity manager or admin — maintains their OWN
+// wallets. This endpoint is strictly self-scoped; there is no cross-user view.
 app.get('/api/wallets', auth, (req: Request, res) => {
+  // Provision on first access so every account has a wallet — the wallet is
+  // the single ledger of that user's money movements.
+  if (!db.wallets.some(w => w.userId === req.userId)) walletForCurrency(req.userId!, 'USD');
   res.json(db.wallets.filter(w => w.userId === req.userId));
 });
 
@@ -4434,34 +4454,10 @@ app.post('/api/settings/account/2fa', auth, async (req: Request, res) => {
 // ---- Liquidity Manager portal ----
 const managerOnly = [auth, requireRole('liquidity_manager', 'admin')] as const;
 
-// Wallet overview for the manager/admin portals. The wallet ledger is the
-// single source of truth for money movement, so both oversight roles get the
-// full cross-user view (managers oversee client liquidity; admins everything).
-const walletOverview = () => {
-  const owner = (uid: string) => db.users.find(u => u.id === uid);
-  const txCount = new Map<string, number>();
-  for (const t of db.walletTransactions) txCount.set(t.walletId, (txCount.get(t.walletId) ?? 0) + 1);
-  const wallets = db.wallets.map(w => ({
-    id: w.id, userId: w.userId,
-    ownerName: owner(w.userId)?.name ?? w.userId,
-    ownerEmail: owner(w.userId)?.email ?? '',
-    currency: w.currency, label: w.label, balance: w.balance, escrowBalance: w.escrowBalance,
-    transactionCount: txCount.get(w.id) ?? 0,
-  })).sort((a, b) => a.ownerName.localeCompare(b.ownerName) || a.currency.localeCompare(b.currency));
-  const totals = new Map<string, { currency: string; balance: number; escrowBalance: number; wallets: number }>();
-  for (const w of wallets) {
-    const t = totals.get(w.currency) ?? { currency: w.currency, balance: 0, escrowBalance: 0, wallets: 0 };
-    t.balance += w.balance; t.escrowBalance += w.escrowBalance; t.wallets += 1;
-    totals.set(w.currency, t);
-  }
-  const transactions = [...db.walletTransactions]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100)
-    .map(t => ({ ...t, ownerName: owner(t.userId)?.name ?? t.userId }));
-  return { wallets, totals: [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency)), transactions };
-};
-
-app.get('/api/manager/wallets', ...managerOnly, (_req, res) => res.json(walletOverview()));
-app.get('/api/admin/wallets', auth, requireRole('admin'), (_req, res) => res.json(walletOverview()));
+// NOTE: there is deliberately NO cross-user wallet endpoint. Every account —
+// user, liquidity manager or admin — sees only their own wallets via
+// GET /api/wallets (scoped to req.userId). Client money data is never exposed
+// to oversight roles.
 
 app.get('/api/manager/dashboard', ...managerOnly, (_req, res) => {
   const active = db.portfolios.filter(p => p.status === 'open');

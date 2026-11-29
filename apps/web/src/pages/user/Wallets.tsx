@@ -8,8 +8,11 @@ import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMone
 import { Bar, BarChart, ResponsiveContainer, Tooltip, Cell } from 'recharts';
 import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
-const TX_TONE = { send: 'red', receive: 'green', convert: 'blue', escrow_lock: 'gold', escrow_release: 'gold', sweep: 'green', deposit: 'green', withdraw: 'red' } as const;
-const TX_LABEL = { send: 'Send', receive: 'Receive', convert: 'Convert', escrow_lock: 'Escrow lock', escrow_release: 'Escrow release', sweep: 'Sweep', deposit: 'Deposit', withdraw: 'Withdraw' } as const;
+const TX_TONE = { send: 'red', receive: 'green', convert: 'blue', escrow_lock: 'gold', escrow_release: 'gold', sweep: 'green', deposit: 'green', withdraw: 'red', sweep_out: 'blue', sweep_in: 'green', repo_out: 'blue', repo_in: 'green', income_in: 'gold' } as const;
+const TX_LABEL = { send: 'Send', receive: 'Receive', convert: 'Convert', escrow_lock: 'Escrow lock', escrow_release: 'Escrow release', sweep: 'Sweep', deposit: 'Deposit', withdraw: 'Withdraw', sweep_out: 'Sweep out', sweep_in: 'Sweep in', repo_out: 'Repo out', repo_in: 'Repo in', income_in: 'Income' } as const;
+// Money leaving the user's accounts (wallet sends, escrow locks, withdrawals to
+// bank, sweep/repo deployments). Everything else is an inflow for the flow chart.
+const OUTFLOW_TYPES = new Set(['send', 'escrow_lock', 'withdraw', 'sweep_out', 'repo_out']);
 
 const BAR_COLORS = ['rgb(var(--c-chart))', 'rgb(var(--c-brand))', 'rgb(var(--c-info))', 'rgb(var(--c-warn))', 'rgb(var(--c-brandink))', 'rgb(var(--c-faint))'];
 
@@ -126,7 +129,7 @@ export default function Wallets() {
     for (const t of (txs ?? []).slice(0, 120)) {
       const day = t.createdAt.slice(0, 10);
       const e = byDay.get(day) ?? { day, inflow: 0, outflow: 0 };
-      if (t.type === 'send' || t.type === 'escrow_lock' || t.type === 'withdraw') e.outflow += t.amount;
+      if (OUTFLOW_TYPES.has(t.type)) e.outflow += t.amount;
       else if (t.type === 'convert') { e.outflow += t.amount; e.inflow += t.amount * 0.98; }
       else e.inflow += t.amount;
       byDay.set(day, e);
@@ -278,8 +281,8 @@ export default function Wallets() {
                 <tr key={t.id}>
                   <Td><Badge tone={TX_TONE[t.type]}>{TX_LABEL[t.type]}</Badge></Td>
                   <Td className="font-medium">{t.counterparty}{t.memo ? <span className="block text-xs text-muted">{t.memo}</span> : null}</Td>
-                  <Td className={`font-semibold tabular-nums ${['send', 'escrow_lock', 'convert', 'withdraw'].includes(t.type) ? '' : 'text-accent'}`}>
-                    {['send', 'escrow_lock', 'convert', 'withdraw'].includes(t.type) ? '−' : '+'}{fmtMoney(t.amount, t.currency)}
+                  <Td className={`font-semibold tabular-nums ${OUTFLOW_TYPES.has(t.type) || t.type === 'convert' ? '' : 'text-accent'}`}>
+                    {OUTFLOW_TYPES.has(t.type) || t.type === 'convert' ? '−' : '+'}{fmtMoney(t.amount, t.currency)}
                   </Td>
                   <Td className="text-muted">{fmtDate(t.createdAt)}</Td>
                   <Td className="tabular-nums text-xs text-muted">{t.hash.slice(0, 12)}…</Td>

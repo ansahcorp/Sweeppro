@@ -457,3 +457,27 @@ export function mirrorWalletTxInsert(tx: Partial<WalletTransaction> & { id: stri
     },
   }).catch(() => {}), 'wallet tx insert'), 'wallet tx');
 }
+
+/** Ledger-event insert for money movements that settle on other rails
+ *  (sweeps, repo, partner transfers). Unlike mirrorWalletTxInsert this does
+ *  NOT create a wallet row implicitly — it upserts the wallet FIRST so the
+ *  walletTransaction FK (walletId → wallet.id) can never race a lazily-created
+ *  wallet, then inserts the event row. Balance is untouched: these are
+ *  history events, not wallet balance mutations. */
+export function mirrorWalletLedgerInsert(w: Wallet, tx: WalletTransaction): void {
+  if (!db.walletTransactions.find(t => t.id === tx.id)) db.walletTransactions.unshift(tx);
+  if (!dbLive()) return;
+  fire(withDbTimeout(
+    prisma.wallet.upsert({
+      where: { id: w.id },
+      create: { id: w.id, userId: w.userId, currency: w.currency, balance: w.balance },
+      update: {},
+    }).then(() => prisma.walletTransaction.create({
+      data: {
+        id: tx.id, walletId: tx.walletId, type: tx.type,
+        amount: tx.amount, currency: tx.currency,
+        note: tx.counterparty || tx.memo || undefined,
+        createdAt: new Date(tx.createdAt),
+      },
+    })).catch(() => {}), 'wallet ledger insert'), 'wallet ledger');
+}

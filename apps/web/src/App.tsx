@@ -60,7 +60,7 @@ const Vesting = lazy(() => import('./pages/manager/Vesting'));
 const Risk = lazy(() => import('./pages/manager/Risk'));
 const Clients = lazy(() => import('./pages/manager/Clients'));
 const ManagerDeveloper = lazy(() => import('./pages/manager/Developer'));
-const PortalWallets = lazy(() => import('./pages/PortalWallets'));
+
 
 // Admin portal
 const AdminUsers = lazy(() => import('./pages/admin/Users'));
@@ -178,7 +178,7 @@ export default function App() {
             <Route path="clients" element={<Clients />} />
             <Route path="developer" element={<ManagerDeveloper />} />
             <Route path="messages" element={<Messages />} />
-            <Route path="wallets" element={<PortalWallets />} />
+            <Route path="wallets" element={<Wallets />} />
           </Route>
 
           {/* ── Admin portal ──────────────────────────────────────────────── */}
@@ -195,7 +195,7 @@ export default function App() {
             <Route path="integrations" element={<AdminIntegrations />} />
             <Route path="ai" element={<AiAdmin />} />
             <Route path="messages" element={<Messages />} />
-            <Route path="wallets" element={<PortalWallets />} />
+            <Route path="wallets" element={<Wallets />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
