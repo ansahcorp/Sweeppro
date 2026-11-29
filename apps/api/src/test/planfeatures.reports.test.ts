@@ -123,13 +123,16 @@ describe('scenario model sanity', () => {
     expect(res.body.cappedBy).toBe('excess');
     expect(res.body.deployableUsd).toBeLessThanOrEqual(res.body.totalBalanceUsd);
     expect(res.body.utilizationPct).toBe(100); // daily sweeps × 1-day duration → continuous
-    // NGN balances must be excluded, not FX-inflated. The dev DB is shared
-    // and balances drift, so assert against the live USD-account sum rather
-    // than a hardcoded fixture figure.
-    const accts = await request(app).get('/api/accounts').set(auth(userToken));
-    const usdSum = ((accts.body as { data: { balance: number; currency: string }[] }).data ?? [])
+    // NGN balances must be excluded, not FX-inflated. The endpoint reads
+    // Prisma directly while /api/accounts serves the in-memory mirror, and the
+    // dev server shares this MySQL — derive the expectation from the same
+    // source the endpoint uses or live drift makes the test flaky.
+    const { prisma } = await import('../prisma.js');
+    const me = await prisma.user.findUnique({ where: { email: 'user@sweep.pro' } });
+    const rows = await prisma.bankAccount.findMany({ where: { userId: me!.id } });
+    const usdSum = rows
       .filter(a => (a.currency || 'USD') === 'USD')
-      .reduce((s, a) => s + a.balance, 0);
+      .reduce((s, a) => s + parseFloat(String(a.balance)), 0);
     expect(res.body.totalBalanceUsd).toBe(Math.round(usdSum));
     const ngn = res.body.nonUsdExcluded.find((n: { currency: string }) => n.currency === 'NGN');
     expect(ngn).toBeTruthy();

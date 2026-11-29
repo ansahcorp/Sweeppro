@@ -15,7 +15,7 @@ import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
   type ScreenSubject,
 } from './amlScreening.js';
-import { db, passwords, sha, brandName, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings } from './store.js';
+import { db, passwords, sha, brandName, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags } from './store.js';
 import { bankAccountUpdate } from './bankAccounts.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { canEditPortfolio } from './portfolioAccess.js';
@@ -6353,7 +6353,33 @@ loadPersistedData({
   globalSettings:     { obj: globalSettings as unknown as Record<string, unknown> },
   scimConnections:   { arr: scimConnections },
   legalDocs:         { obj: legalDocs as unknown as Record<string, unknown> },
+  // Manager + admin portal state — previously memory-only, so edits were lost
+  // on restart. rateConfigs/vestingConfigs/riskLimits are seeded per-portfolio
+  // at boot but admin overrides must survive.
+  rateConfigs:       { arr: rateConfigs },
+  vestingConfigs:    { arr: vestingConfigs },
+  riskLimits:        { arr: riskLimits },
+  managerClients:    { arr: managerClients },
+  systemConfigData:  { obj: systemConfigData as unknown as Record<string, unknown> },
+  roleDefs:          { arr: roleDefs },
+  complianceData:    { obj: complianceData as unknown as Record<string, unknown> },
 });
+// systemConfigData.global and .featureFlags are shared references — they ARE
+// db.settings and the featureFlags export consumed by MCP tools. The generic
+// obj loader above replaced them with detached copies; fold the persisted
+// values into the canonical objects, then restore the links.
+{
+  const savedSys = readExtra<{ global?: Record<string, unknown>; featureFlags?: { id: string }[] } | null>('systemConfigData', null);
+  if (savedSys?.global) Object.assign(db.settings, savedSys.global);
+  if (Array.isArray(savedSys?.featureFlags)) {
+    for (const f of savedSys.featureFlags) {
+      const live = featureFlags.find(x => x.id === f.id);
+      if (live) Object.assign(live, f); else featureFlags.push(f as (typeof featureFlags)[number]);
+    }
+  }
+  systemConfigData.global = db.settings;
+  systemConfigData.featureFlags = featureFlags;
+}
 // SSO configs vault their secrets at rest under the shared key ring — load
 // through the dedicated codec (generic loadPersistedData would keep the
 // { v: ciphertext } objects and the validators would read encrypted bytes).
@@ -6430,6 +6456,10 @@ wirePersistence({
   scimConnections,
   accountingLinks: { obj: accountingLinks as unknown as Record<string, unknown> },
   legalDocs: legalDocs as unknown as Record<string, unknown>,
+  rateConfigs, vestingConfigs, riskLimits, managerClients,
+  systemConfigData: systemConfigData as unknown as Record<string, unknown>,
+  roleDefs,
+  complianceData: complianceData as unknown as Record<string, unknown>,
 });
 
 
