@@ -99,8 +99,8 @@ export default function Team() {
                   </Td>
                   <Td className="text-muted">{m.email}</Td>
                   <Td>
-                    <span className="block w-32 text-xs [&>div>button]:!rounded-lg [&>div>button]:!px-2 [&>div>button]:!py-1 [&>div>button]:font-semibold [&>div>button]:disabled:opacity-60">
-                      <Combobox
+                    <span className="block w-32">
+                      <Combobox dense
                         value={m.role}
                         disabled={m.role === 'owner'}
                         onChange={v => changeRole.mutate({ id: m.id, role: v as TeamMember['role'] })}

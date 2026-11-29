@@ -166,8 +166,8 @@ export default function Clients() {
                 {!detail.commLog?.length && <div className="text-xs text-muted">No interactions logged yet.</div>}
               </div>
               <div className="mt-3 flex gap-2">
-                <span className="!w-28 [&>div>button]:!py-2 [&>div>button]:text-xs">
-                  <Combobox
+                <span className="block w-28">
+                  <Combobox dense
                     value={commChannel}
                     onChange={setCommChannel}
                     ariaLabel="Communication channel"

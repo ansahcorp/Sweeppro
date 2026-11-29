@@ -100,9 +100,9 @@ export default function AiAdmin() {
                   <td className="px-4 py-3">
                     {a.status === 'pending' && (
                       <div className="flex items-center gap-2">
-                        <button className="rounded bg-accent px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={approve.isPending} onClick={() => approve.mutate(a.id)}>Approve</button>
-                        <input className="w-28 rounded border border-border bg-transparent px-2 py-1 text-xs" placeholder="deny note" value={denyNote[a.id] ?? ''} onChange={e => setDenyNote(s => ({ ...s, [a.id]: e.target.value }))} />
-                        <button className="rounded bg-bad px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={deny.isPending} onClick={() => deny.mutate({ id: a.id, note: denyNote[a.id] || undefined })}>Deny</button>
+                        <button className="rounded-[7px] bg-brand px-2 py-1 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50" disabled={approve.isPending} onClick={() => approve.mutate(a.id)}>Approve</button>
+                        <input className="input !w-28 !px-2 !py-1 text-xs" placeholder="deny note" value={denyNote[a.id] ?? ''} onChange={e => setDenyNote(s => ({ ...s, [a.id]: e.target.value }))} />
+                        <button className="rounded-[7px] bg-bad px-2 py-1 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50" disabled={deny.isPending} onClick={() => deny.mutate({ id: a.id, note: denyNote[a.id] || undefined })}>Deny</button>
                       </div>
                     )}
                     {a.status !== 'pending' && a.decisionNote && <span className="text-xs text-muted">{a.decisionNote}</span>}
@@ -157,14 +157,14 @@ export default function AiAdmin() {
             <div>
               <div className="mb-1 text-xs font-semibold uppercase text-muted">Mint a token</div>
               <div className="flex flex-wrap items-center gap-2">
-                <input className="rounded border border-border bg-transparent px-2 py-1 text-sm" value={label} onChange={e => setLabel(e.target.value)} placeholder="token label" />
+                <input className="input w-48" value={label} onChange={e => setLabel(e.target.value)} placeholder="token label" />
                 {SCOPE_OPTIONS.map(s => (
                   <label key={s} className="flex items-center gap-1 text-xs">
                     <input type="checkbox" checked={scopes.includes(s)} onChange={e => setScopes(cur => e.target.checked ? [...cur, s] : cur.filter(x => x !== s))} />
                     {s}
                   </label>
                 ))}
-                <button className="rounded bg-accent px-3 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={mint.isPending} onClick={() => mint.mutate()}>Mint</button>
+                <button className="rounded-[7px] bg-brand px-3 py-1 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50" disabled={mint.isPending} onClick={() => mint.mutate()}>Mint</button>
               </div>
               {minted && (
                 <div className="mt-2 rounded border border-gold/40 bg-gold/10 p-2">

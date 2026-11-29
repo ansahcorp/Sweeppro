@@ -129,14 +129,14 @@ export default function AdminUsers() {
                   <Td className="text-muted">{u.email}</Td>
                   <Td>{u.organization}</Td>
                   <Td>
-                    <span className="block w-36 [&>div>button]:!rounded-lg [&>div>button]:!px-2 [&>div>button]:!py-1 [&>div>button]:font-semibold">
-                      <Combobox
-                        value={u.role}
-                        onChange={v => setRole.mutate({ u, role: v })}
-                        ariaLabel={`Role for ${u.email}`}
-                        options={roleOptions.map(r => ({ value: r.id, label: r.name }))}
-                      />
-                    </span>
+                    <Combobox
+                      className="w-36"
+                      dense
+                      value={u.role}
+                      onChange={v => setRole.mutate({ u, role: v })}
+                      ariaLabel={`Role for ${u.email}`}
+                      options={roleOptions.map(r => ({ value: r.id, label: r.name }))}
+                    />
                   </Td>
                   <Td>
                     <Badge tone={u.planExplicit ? 'blue' : 'gray'}>{u.planName}</Badge>

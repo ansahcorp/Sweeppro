@@ -303,8 +303,8 @@ export default function Wallets() {
                 <div className="flex items-center justify-between gap-3">
                   <label className="label !mb-0 inline-flex items-center gap-1">Live quote <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /></label>
                   <div className="flex items-center gap-2">
-                    <span className="!w-24 [&>div>button]:!py-1.5 [&>div>button]:text-sm">
-                      <Combobox
+                    <span className="block w-24">
+                      <Combobox dense
                         value={fxTo}
                         onChange={setFxTo}
                         ariaLabel="Target currency"

@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -33,11 +33,12 @@ interface ComboboxProps {
   disabled?: boolean;
   required?: boolean;
   className?: string;     // width / margin tweaks; visual styling is built-in
+  dense?: boolean;        // compact variant for table cells (mock cell metrics)
   allowEmptyLabel?: string; // set to render a clear/none option row
   ariaLabel?: string;
 }
 
-export function Combobox({ value, onChange, options, placeholder = 'Select…', disabled, required, className = '', allowEmptyLabel, ariaLabel }: ComboboxProps) {
+export function Combobox({ value, onChange, options, placeholder = 'Select…', disabled, required, className = '', dense, allowEmptyLabel, ariaLabel }: ComboboxProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
@@ -96,11 +97,17 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
   };
   scrollActiveIntoView();
 
-  const closeOnOutside = (e: MouseEvent) => {
-    if (open && !boxRef.current?.contains(e.target as Node)) close(false);
-  };
-  // (re-bound every render — cheap, and avoids effect churn on filter typing)
-  document.onclick = closeOnOutside;
+  // Outside-click closes only THIS instance — a per-open document listener,
+  // not a shared global handler that every Combobox render would clobber.
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) close(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const pos = open ? dropdownPosition(boxRef.current) : null;
 
@@ -112,13 +119,13 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
         aria-haspopup="listbox" aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => (open ? close() : openList())}
-        className={`flex w-full items-center justify-between gap-2 rounded-[10px] border border-border bg-white px-3 py-2 text-left text-sm transition dark:bg-raised ${disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent/40'}`}
+        className={`flex w-full items-center justify-between gap-2 rounded-[7px] border border-border bg-raised text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25 ${dense ? 'px-2 py-1 text-[12px]' : 'px-3 py-2 text-[13px]'} ${disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-brand/50'}`}
       >
         <span className={selected ? '' : 'text-muted'}>
           {selected ? <span className="block truncate">{selected.label}</span> : placeholder}
         </span>
         {selected?.hint != null && <span className="hidden text-xs text-muted sm:block">{typeof selected.hint === 'string' ? selected.hint : selected.hint}</span>}
-        <span className="text-muted">{open ? <ChevronUp className="h-4 w-4" strokeWidth={2} /> : <ChevronDown className="h-4 w-4" strokeWidth={2} />}</span>
+        <span className="text-muted">{open ? <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} /> : <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />}</span>
       </button>
 
       {open && pos && createPortal(
@@ -127,12 +134,12 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
           aria-label={ariaLabel ?? placeholder}
           id={listId}
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
-          className="z-[100] overflow-hidden rounded-[10px] border border-border bg-white shadow-xl dark:bg-raised"
+          className="z-[100] overflow-hidden rounded-[10px] border border-border bg-surface shadow-xl"
         >
           <div className="border-b border-border p-2">
             <input
               ref={inputRef}
-              className="w-full rounded-lg bg-raised px-3 py-1.5 text-sm outline-none placeholder:text-muted focus:ring-1 focus:ring-accent/40"
+              className="w-full rounded-[7px] border border-border bg-raised px-3 py-1.5 text-[13px] text-text outline-none transition placeholder:text-muted focus:border-brand/60 focus:ring-2 focus:ring-brand/20"
               placeholder="Type to filter…"
               value={query}
               onChange={e => { setQuery(e.target.value); setActiveIdx(0); }}
@@ -143,7 +150,7 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
               <li
                 role="option" aria-selected={value === ''}
                 onClick={() => { onChange(''); close(); }}
-                className={`cursor-pointer px-3 py-2 text-sm text-muted hover:bg-raised ${value === '' ? 'font-semibold text-accent' : ''}`}
+                className={`cursor-pointer px-3 py-2 text-[13px] text-muted hover:bg-raised ${value === '' ? 'font-semibold text-brand' : ''}`}
               >
                 {allowEmptyLabel}
               </li>
@@ -154,7 +161,7 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
                 role="option" aria-selected={o.value === value} aria-disabled={o.disabled || undefined}
                 onClick={() => !o.disabled && pick(o)}
                 onMouseEnter={() => setActiveIdx(i)}
-                className={`cursor-pointer px-3 py-2 text-sm ${o.disabled ? 'cursor-not-allowed opacity-40' : ''} ${i === effectiveActive ? 'bg-raised' : ''} ${o.value === value ? 'font-semibold text-accent' : ''}`}
+                className={`cursor-pointer px-3 py-2 text-[13px] ${o.disabled ? 'cursor-not-allowed opacity-40' : ''} ${i === effectiveActive ? 'bg-raised' : ''} ${o.value === value ? 'font-semibold text-brand' : ''}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate">{o.label}</span>
@@ -163,7 +170,7 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
               </li>
             ))}
             {filtered.length === 0 && !allowEmptyLabel && (
-              <li className="px-3 py-3 text-center text-xs text-muted">No matches for “{query}”</li>
+              <li className="px-3 py-3 text-center text-[11.5px] text-muted">No matches for “{query}”</li>
             )}
           </ul>
           {required && value === '' && (

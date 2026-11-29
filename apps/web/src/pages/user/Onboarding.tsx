@@ -688,8 +688,8 @@ export default function Onboarding() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <span className="max-w-xs [&>div>button]:!py-1.5 [&>div>button]:text-xs">
-                <Combobox
+              <span className="block max-w-xs">
+                <Combobox dense
                   value={docCategory}
                   onChange={v => setDocCategory(v as OnboardingDocument['category'])}
                   ariaLabel="Document category"
