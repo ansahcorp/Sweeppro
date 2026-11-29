@@ -20,7 +20,11 @@ model User {
   organization String    @default("Personal") @db.VarChar(120)
   role         UserRole  @default(user)
   status       UserStatus @default(onboarding)
+  /// Legacy plaintext TOTP secret (20 raw bytes). Read-only fallback — new
+  /// secrets are written ring-encrypted to totpSecretEnc and this is nulled.
   totpSecret   Bytes?    @db.Binary(20)
+  /// Ring-encrypted (keyRing AES-256-GCM iv:tag:ct) base64 of the 20-byte TOTP secret.
+  totpSecretEnc String?
   totpEnrolled Boolean   @default(false)
   /// JSON array of sha256 hashes of one-time TOTP backup codes (shown once at generation)
   backupCodes  String?   @db.Text

@@ -48,6 +48,7 @@ import {
   PROVIDER_CATALOG, providerConfigView, saveProviderConfig, clearProviderConfig,
   testProviderConnection, providerStore, providerConfigured, providerIntegrityCheck,
   providerKeyRotationSummary, providerKeyStateReport, getCredential,
+  encryptSecret, decryptSecretStrict,
 } from './providerConfig.js';
 import { alicReply, type ChatMessage } from './chat.js';
 import {
@@ -131,6 +132,7 @@ import * as Sentry from '@sentry/node';
 import { createInquiry, handlePersonaWebhook, personaConfigured } from './persona.js';
 import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid, consumeFxQuoteEntry, markFxQuoteConsumed } from './features.js';
 import { passkeyRouter, setPasskeyDeps, consumeBackupCode, backupCodesRemaining } from './passkeys.js';
+import { isTestKeyAllowedMutation, isMoneyMovementRequest } from './testKeyPolicy.js';
 import { buildSystemStatus } from './systemStatus.js';
 import {
   createVerificationSession, getStatusForUser, refreshAndApply,
@@ -360,34 +362,17 @@ app.use((req: Request, res: Response, next: () => void) => {
   } as object);
 });
 
-// ── Test-key money-movement lockdown ──────────────────────────────────────
+// ── Test-key mutation policy ────────────────────────────────────────────────
 // `sk_test_` credentials — both /api/apikeys mode:'test' keys and legacy
-// Prisma sandbox keys — may read and configure, but must never move money.
-// Every non-GET/HEAD request on a money path is rejected here, before routing,
-// keyed off the Bearer prefix alone so even an unresolvable test token cannot
-// reach a money endpoint. Read + config endpoints stay open.
-const TEST_KEY_MONEY_PATHS: RegExp[] = [
-  /^\/api\/sweeps\/manual$/,
-  /^\/api\/sweeps\/[^/]+\/(retry|cancel)$/,
-  /^\/api\/wallets\/[^/]+\/operations$/,
-  /^\/api\/bny\/transfers(\/[^/]+\/cancel)?$/,
-  /^\/api\/mystocks\/(deposit|withdraw|fund\/subscribe)$/,
-  /^\/api\/repo\/orders(\/[^/]+\/(cancel|retry))?$/,
-  /^\/api\/repo\/trades\/[^/]+\/rollover$/,
-  /^\/api\/escrow\/holds/,
-  /^\/api\/approvals\/bulk-decision$/,
-  /^\/api\/approvals\/[^/]+\/decision$/,
-  /^\/api\/billing\/(plan|checkout)$/,
-];
-
-function isMoneyMovementRequest(method: string, path: string): boolean {
-  if (method === 'GET' || method === 'HEAD') return false;
-  return TEST_KEY_MONEY_PATHS.some(re => re.test(path));
-}
-
+// Prisma sandbox keys — may read everything but mutate only the allowlisted
+// non-money surface (testKeyPolicy.ts, fail closed). Money movement AND
+// credential-provisioning endpoints (apikeys, oauth clients, approvals,
+// wallets, sweeps, transfers, orders…) are refused before routing, keyed off
+// the Bearer prefix alone so even an unresolvable test token cannot reach
+// them. The route-classification test keeps the lists complete.
 app.use((req: Request, res: Response, next: () => void) => {
   const authz = req.headers.authorization;
-  if (authz?.startsWith('Bearer sk_test_') && isMoneyMovementRequest(req.method, req.path)) {
+  if (authz?.startsWith('Bearer sk_test_') && !isTestKeyAllowedMutation(req.method, req.path)) {
     return res.status(403).json({ error: 'Test keys cannot move money', code: 'TEST_KEY_MONEY_BLOCKED' } as object);
   }
   next();
@@ -511,17 +496,53 @@ const twoFactorEnabled = new Set<string>(); // users who have enrolled TOTP (loa
 const twoFactorChallenges = new Map<string, { userId: string; expires: number }>();
 const resetTokens = new Map<string, { userId: string; expires: number }>();
 
-// Per-user TOTP secrets (Buffer). Persisted in the database (User.totpSecret);
-// this map is a write-through cache.
+// Per-user TOTP secrets (Buffer). Persisted in the database — new secrets are
+// ring-encrypted (User.totpSecretEnc, enc:v1: payload of base64 bytes); the
+// legacy User.totpSecret plaintext column is a read-only fallback that is
+// nulled on migration. This map is a write-through cache of DECRYPTED bytes.
 const totpSecrets = new Map<string, Buffer>();
+
+/** Resolve a user's TOTP secret bytes from a DB row: prefer the encrypted
+ *  column, fall back to legacy plaintext. Returns null when neither yields a
+ *  usable 20-byte secret. */
+function totpSecretFromRow(u: { totpSecret: Uint8Array | null; totpSecretEnc: string | null }): Buffer | null {
+  if (u.totpSecretEnc) {
+    const plain = decryptSecretStrict(u.totpSecretEnc);
+    if (plain) {
+      const buf = Buffer.from(plain, 'base64');
+      if (buf.length === 20) return buf;
+    }
+  }
+  if (u.totpSecret) {
+    const buf = Buffer.from(u.totpSecret);
+    if (buf.length === 20) return buf;
+  }
+  return null;
+}
+
+/** Re-encrypt a legacy plaintext secret onto the key ring and clear the
+ *  plaintext column. Fire-and-forget — the in-memory secret keeps working
+ *  even if the write fails (it retries on next boot via the fallback). */
+function migrateTotpSecretToRing(userId: string, secret: Buffer): void {
+  prisma.user.update({
+    where: { id: userId },
+    data: { totpSecretEnc: encryptSecret(secret.toString('base64')), totpSecret: null },
+  }).catch(() => {});
+}
 
 // Load persisted 2FA enrollment state at startup
 void (async () => {
   try {
-    const enrolled = await prisma.user.findMany({ where: { totpEnrolled: true }, select: { id: true, totpSecret: true } });
+    const enrolled = await prisma.user.findMany({ where: { totpEnrolled: true }, select: { id: true, totpSecret: true, totpSecretEnc: true } });
     for (const u of enrolled) {
       twoFactorEnabled.add(u.id);
-      if (u.totpSecret) totpSecrets.set(u.id, Buffer.from(u.totpSecret));
+      const secret = totpSecretFromRow(u);
+      if (secret) {
+        totpSecrets.set(u.id, secret);
+        // Lazy migration: any row still carrying plaintext gets re-encrypted
+        // and the plaintext column cleared (covers enc+plaintext duplicates too).
+        if (u.totpSecret) migrateTotpSecretToRing(u.id, secret);
+      }
     }
     if (enrolled.length) console.log(`[auth] loaded ${enrolled.length} TOTP-enrolled user(s) from database`);
   } catch (e) {
@@ -564,7 +585,11 @@ function getOrCreateTotpSecret(userId: string): Buffer {
   if (!totpSecrets.has(userId)) {
     const secret = crypto.randomBytes(20);
     totpSecrets.set(userId, secret);
-    prisma.user.update({ where: { id: userId }, data: { totpSecret: secret } }).catch(() => {});
+    // Persist ring-encrypted; the legacy plaintext column stays null.
+    prisma.user.update({
+      where: { id: userId },
+      data: { totpSecretEnc: encryptSecret(secret.toString('base64')), totpSecret: null },
+    }).catch(() => {});
   }
   return totpSecrets.get(userId)!;
 }
@@ -777,7 +802,7 @@ app.post('/api/auth/2fa/disable', auth, async (req: Request, res) => {
   if (!verifyTotp(secret, code)) return res.status(401).json({ error: 'Invalid code — cannot disable 2FA' });
   twoFactorEnabled.delete(req.userId!);
   totpSecrets.delete(req.userId!);
-  await prisma.user.update({ where: { id: req.userId! }, data: { totpEnrolled: false, totpSecret: null } }).catch(() => {});
+  await prisma.user.update({ where: { id: req.userId! }, data: { totpEnrolled: false, totpSecret: null, totpSecretEnc: null } }).catch(() => {});
   appendAudit(req.userId!, 'security.2fa.disabled', 'user', req.userId!);
   res.json({ ok: true, enrolled: false });
 });
@@ -5262,6 +5287,41 @@ function allHooksFor(userId: string): WebhookRegistration[] {
 // active-content file renamed .txt-style is one UI change away from inline
 // rendering — keep the blocklist ahead of that.
 const BLOCKED_ATTACHMENT_TYPES = /\.(exe|dll|bat|cmd|sh|js|vbs|msi|scr|jar|html?|svg)$/i;
+const BLOCKED_ATTACHMENT_MIMES = new Set([
+  'text/html', 'image/svg+xml', 'text/javascript', 'application/javascript',
+  'application/ecmascript', 'text/ecmascript', 'application/x-msdownload',
+]);
+
+/** Content sniffing for chat attachments — the extension blocklist alone is
+ *  bypassed by renaming (evil.png that's really a script). Decodes the head of
+ *  the data URL and rejects executable magic bytes, markup documents and
+ *  script MIME types regardless of the declared filename. */
+function attachmentContentBlocked(dataUrl: string | undefined): boolean {
+  if (!dataUrl?.startsWith('data:')) return false;
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) return false;
+  const meta = dataUrl.slice(5, comma);
+  const mime = meta.split(';')[0].trim().toLowerCase();
+  if (BLOCKED_ATTACHMENT_MIMES.has(mime)) return true;
+  const isBase64 = /;base64$/i.test(meta);
+  const payload = dataUrl.slice(comma + 1);
+  let head: string;
+  let magic: Buffer;
+  try {
+    magic = Buffer.from(isBase64 ? payload.slice(0, 16) : payload.slice(0, 16), isBase64 ? 'base64' : 'latin1');
+    const body = isBase64 ? Buffer.from(payload.slice(0, 700), 'base64') : Buffer.from(decodeURIComponent(payload.slice(0, 700)), 'latin1');
+    head = body.subarray(0, 512).toString('latin1').toLowerCase();
+  } catch {
+    return true; // undecodable payload — refuse rather than guess
+  }
+  // Markup that executes when opened: HTML documents, SVG, script bodies, PHP.
+  if (/<\s*(html|!doctype|svg|script)[\s>]/.test(head) || head.includes('<?php')) return true;
+  // Executable / script magic bytes: MZ (PE/DOS), ELF, shebang.
+  if (magic[0] === 0x4d && magic[1] === 0x5a) return true;
+  if (magic[0] === 0x7f && magic[1] === 0x45 && magic[2] === 0x4c && magic[3] === 0x46) return true;
+  if (magic[0] === 0x23 && magic[1] === 0x21) return true;
+  return false;
+}
 
 app.get('/api/apikeys', auth, (req: Request, res) => {
   res.json(ownedApiKeys.filter(k => k.userId === req.userId)
@@ -6501,11 +6561,11 @@ app.post('/api/chat/threads/:id/messages', auth, (req: Request, res) => {
     type: String(a.type ?? 'application/octet-stream').slice(0, 60),
     size: a.size ?? 0,
     dataUrl: a.dataUrl?.startsWith('data:') ? a.dataUrl : undefined,
-  } satisfies ChatAttachment)).filter(a => !BLOCKED_ATTACHMENT_TYPES.test(a.name));
+  } satisfies ChatAttachment)).filter(a => !BLOCKED_ATTACHMENT_TYPES.test(a.name) && !attachmentContentBlocked(a.dataUrl));
   const totalSize = safeAttachments.reduce((a, x) => a + (x.size || 0), 0);
   if (totalSize > 500_000) return res.status(400).json({ error: 'Attachments exceed 500KB total' });
   if ((attachments ?? []).length !== safeAttachments.length) {
-    return res.status(400).json({ error: 'Executable file types are not allowed' });
+    return res.status(400).json({ error: 'File type or content is not allowed' });
   }
 
   const sender = db.users.find(u => u.id === req.userId);

@@ -1306,6 +1306,14 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-11.6', date: '2026-12-02', title: 'Test-key lockdown hardening + TOTP secrets encrypted at rest',
+    changes: [
+      { type: 'changed', text: '`sk_test_` keys now run on a fail-closed mutation allowlist (was: money-path denylist). Reads are unrestricted; writes are limited to non-money config surfaces. Newly blocked for test keys: the entire approvals workflow (create/decision/bulk/**execute** — execute replays approved wallet sends, converts and manual sweeps), credential provisioning (POST /api/apikeys could mint unrestricted `sk_live_` keys; POST /api/oauth/clients), POST /api/wallets/import (writes `receive` ledger rows), POST /api/bank-statements (`applyBalance` rebases the balance the nightly sweep engine funds from), POST /api/bny/fx/quote, and every money rail already covered. Manager keys keep the (now complete) money denylist.' },
+      { type: 'fixed', text: 'TOTP secrets are encrypted at rest with the shared AES-256-GCM key ring (User.totpSecretEnc). The legacy plaintext column is a read-only fallback: existing rows are re-encrypted and cleared at startup; new enrollments never touch plaintext. Disable clears both columns.' },
+      { type: 'fixed', text: 'Chat attachments now pass content sniffing in addition to the extension blocklist: data-URL MIME types (text/html, image/svg+xml, javascript), HTML/SVG/script markup signatures, PHP tags, and MZ/ELF/shebang magic bytes are rejected regardless of filename — a renamed payload can no longer ride through as "safe.png".' },
+    ],
+  },
+  {
     version: '2026-11.5', date: '2026-12-01', title: 'BNY Mellon bank connections (Global Payments & Trade)',
     changes: [
       { type: 'added', text: 'BNY Mellon is now a Bank Links provider: GET /api/linkable-accounts/bny returns the caller\'s linkable custody accounts — live balances from the Global Payments & Trade current-balances API when the OAuth2 client is configured (Admin → Integrations → BNY Mellon, or BNY_CLIENT_ID/BNY_CLIENT_SECRET), deterministic simulated fixtures otherwise. Linking rides the standard /api/accounts/link dedupe + server-side credential store; live-mode rows pull authoritative balances through the sync engine (GET includes the new `bny` flag on /api/bank-providers/status).' },

@@ -1969,7 +1969,7 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
       post: {
         tags: ['Developers'], operationId: 'createApiKey',
         summary: 'Create an API key',
-        description: 'Mints a restricted key. `mode: "test"` issues a test-prefixed key — sandbox rate limit (100 req/min) and hard-blocked from every money-moving endpoint (403 `TEST_KEY_MONEY_BLOCKED`); `mode: "live"` (also the default when omitted) issues a live-prefixed key at 1000 req/min. The `rawKey` is returned exactly once. Keys created by a liquidity_manager authenticate with the manager role and cannot move money.',
+        description: 'Mints a restricted key. `mode: "test"` issues a test-prefixed key — sandbox rate limit (100 req/min) and fail-closed mutation allowlist: reads are unrestricted, but only non-money config routes are writable; money movement, the approvals workflow, credential provisioning (API keys, OAuth clients) and statement balance-rebase are all refused with 403 `TEST_KEY_MONEY_BLOCKED`; `mode: "live"` (also the default when omitted) issues a live-prefixed key at 1000 req/min. The `rawKey` is returned exactly once. Keys created by a liquidity_manager authenticate with the manager role and cannot move money.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: {
           name: { type: 'string', example: 'Treasury reporting' },
           mode: { type: 'string', enum: ['live', 'test'], example: 'test' },
