@@ -1,22 +1,22 @@
 // Zod-based request validation helpers for SweepPro API routes.
 // Usage: const body = validate(req, res, MySchema); if (!body) return;
 
-import { z, ZodSchema } from 'zod';
+import { z } from 'zod';
 import type { Request, Response } from 'express';
 
-export function validate<T>(req: Request, res: Response, schema: ZodSchema<T>): T | null {
+export function validate<T>(req: Request, res: Response, schema: z.ZodType<T>): T | null {
   const result = schema.safeParse(req.body);
   if (!result.success) {
-    res.status(400).json({ error: 'Validation error', details: result.error.flatten().fieldErrors });
+    res.status(400).json({ error: 'Validation error', details: z.flattenError(result.error).fieldErrors });
     return null;
   }
   return result.data;
 }
 
-export function validateQuery<T>(req: Request, res: Response, schema: ZodSchema<T>): T | null {
+export function validateQuery<T>(req: Request, res: Response, schema: z.ZodType<T>): T | null {
   const result = schema.safeParse(req.query);
   if (!result.success) {
-    res.status(400).json({ error: 'Validation error', details: result.error.flatten().fieldErrors });
+    res.status(400).json({ error: 'Validation error', details: z.flattenError(result.error).fieldErrors });
     return null;
   }
   return result.data;
