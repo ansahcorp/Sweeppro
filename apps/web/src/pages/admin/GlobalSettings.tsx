@@ -113,6 +113,7 @@ export default function GlobalSettingsPage() {
   const [form, setForm] = useState<GlobalSettings | null>(null);
   const [section, setSection] = useState<Section>('branding');
   const [saved, setSaved] = useState(false);
+  const [newLanguage, setNewLanguage] = useState('');
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [testTo, setTestTo] = useState('');
   // Tracks the last logo URL that failed to load in the letterhead preview
@@ -267,10 +268,24 @@ export default function GlobalSettingsPage() {
                     )}
                   </span>
                 ))}
+                <input
+                  className="input !w-36 !py-1.5 text-xs"
+                  placeholder="Add language (e.g. 日本語)"
+                  value={newLanguage}
+                  onChange={e => setNewLanguage(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    const l = newLanguage.trim();
+                    if (l && !form.localization.enabledLanguages.includes(l)) set('localization', { enabledLanguages: [...form.localization.enabledLanguages, l] });
+                    setNewLanguage('');
+                  }}
+                />
                 <button type="button" className="rounded-full border border-dashed border-border px-3 py-1.5 text-xs text-accent"
                   onClick={() => {
-                    const l = prompt('Add language (e.g. 日本語)');
+                    const l = newLanguage.trim();
                     if (l && !form.localization.enabledLanguages.includes(l)) set('localization', { enabledLanguages: [...form.localization.enabledLanguages, l] });
+                    setNewLanguage('');
                   }}>+ Add</button>
               </div>
             </div>
