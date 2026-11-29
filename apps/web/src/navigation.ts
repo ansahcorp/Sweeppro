@@ -21,8 +21,18 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/app', label: 'Dashboard', icon: 'dashboard' },
           { to: '/app/fund-flow', label: "Today's Fund Flow", icon: 'monitor' },
+          { to: '/app/settlements', label: 'Settlements', icon: 'reports' },
           { to: '/app/monitor', label: 'Real-Time Monitor', icon: 'monitor' },
           { to: '/app/insights', label: 'Insights', icon: 'insights' },
+        ],
+      },
+      {
+        title: 'Sweeps',
+        icon: 'sweeps',
+        tabs: [
+          { to: '/app/rules', label: 'Sweep Rules', icon: 'rules' },
+          { to: '/app/banks', label: 'Bank Balances', icon: 'banks' },
+          { to: '/app/sweeps', label: 'Sweep Status', icon: 'monitor' },
         ],
       },
       {
@@ -30,7 +40,7 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         icon: 'wallets',
         tabs: [
           { to: '/app/wallets', label: 'Wallets', icon: 'wallets' },
-          { to: '/app/banks', label: 'Bank Connections', icon: 'banks' },
+          { to: '/app/investments', label: 'Investments', icon: 'portfolios' },
           { to: '/app/portfolios', label: 'Portfolios', icon: 'portfolios' },
           { to: '/app/repo', label: 'Repo Trading', icon: 'pools' },
           { to: '/app/analysis', label: 'Portfolio Analysis', icon: 'analysis' },
@@ -49,11 +59,11 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         title: 'Rules & Compliance',
         icon: 'rules',
         tabs: [
-          { to: '/app/rules', label: 'Sweep Rules', icon: 'rules' },
           { to: '/app/alerts', label: 'Alert Rules', icon: 'monitor' },
           { to: '/app/verification', label: 'Identity Verification', icon: 'users' },
           { to: '/app/onboarding', label: 'Compliance KYC/KYB', icon: 'audit' },
           { to: '/app/audit', label: 'Audit Trail', icon: 'audit' },
+          { to: '/app/reconciliation', label: 'Reconciliation', icon: 'audit' },
         ],
       },
       {
@@ -106,6 +116,13 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/manager/clients', label: 'Client Management', icon: 'users' },
         ],
       },
+      {
+        title: 'Developer',
+        icon: 'integrations',
+        tabs: [
+          { to: '/manager/developer', label: 'API Keys & Webhooks', icon: 'integrations' },
+        ],
+      },
     ],
   },
   '/admin': {
@@ -143,6 +160,7 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/admin/config', label: 'System Configuration', icon: 'config' },
           { to: '/admin/integrations', label: 'Integrations', icon: 'banks' },
+          { to: '/admin/ai', label: 'AI Administrator', icon: 'monitor' },
         ],
       },
     ],
@@ -151,7 +169,7 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
 
 /** True when a tab route owns a path — exact match for the portal root
  *  (`/app`, `/manager`, `/admin`), prefix match for deeper tab routes. */
-export function routeMatches(to: string, pathname: string): boolean {
+function routeMatches(to: string, pathname: string): boolean {
   return pathname === to || (to.split('/').length > 2 && pathname.startsWith(to + '/'));
 }
 

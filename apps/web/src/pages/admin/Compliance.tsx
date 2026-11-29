@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import type { ComplianceData } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, PageHeader, Spinner, StatCard, fmtDate } from '../../components/ui';
+import { Badge, PageHeader, Spinner, StatCard, TablePager, fmtDate, usePagedRows } from '../../components/ui';
 
 const STATUS_TONE = { compliant: 'green', review: 'gold', action_needed: 'red' } as const;
 const SEV_TONE = { low: 'gray', medium: 'gold', high: 'red' } as const;
@@ -22,6 +23,8 @@ export default function Compliance() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-compliance'] }),
   });
 
+  const violationRows = usePagedRows(data?.violations ?? [], [data?.violations?.length]);
+
   if (isLoading || !data) return <Spinner />;
 
   const openViolations = data.violations.filter(v => v.status !== 'resolved');
@@ -31,7 +34,7 @@ export default function Compliance() {
       <PageHeader
         title="Compliance Monitoring"
         subtitle="Regulatory status, audits, violations, and policy management."
-        action={<Link to="/admin/onboarding" className="btn-primary">Review Onboarding KYC Queue →</Link>}
+        action={<Link to="/admin/onboarding" className="btn-primary inline-flex items-center gap-1.5">Review Onboarding KYC Queue <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>}
       />
 
       <div className="grid gap-4 sm:grid-cols-4">
@@ -85,7 +88,7 @@ export default function Compliance() {
       <div className="card mt-6 p-5">
         <h2 className="mb-4 font-bold">Violation Tracking</h2>
         <div className="space-y-3">
-          {data.violations.map(v => (
+          {violationRows.pageRows.map(v => (
             <div key={v.id} className={`rounded-2xl border p-4 ${
               v.severity === 'high' && v.status !== 'resolved' ? 'border-red-500/40 bg-red-500/5'
               : v.severity === 'medium' && v.status !== 'resolved' ? 'border-yellow-500/40 bg-yellow-500/5'
@@ -108,6 +111,7 @@ export default function Compliance() {
             </div>
           ))}
         </div>
+        <TablePager page={violationRows.page} pageCount={violationRows.pageCount} total={violationRows.total} setPage={violationRows.setPage} label="violations" />
       </div>
 
       {/* Policies */}

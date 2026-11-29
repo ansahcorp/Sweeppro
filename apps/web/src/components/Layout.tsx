@@ -7,6 +7,7 @@ import { NavIcon } from './icons';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 import { Modal } from './ui';
+import ErrorBoundary from './ErrorBoundary';
 import { AccordionItem } from './Accordion';
 import { PORTAL_NAV, activeSection, activeTab, sectionMatches, NavSection } from '../navigation';
 
@@ -232,7 +233,9 @@ export default function Layout() {
         <main className="flex-1 p-6">
           <div className="mx-auto max-w-6xl">
             {section ? <GroupTabs section={section} /> : null}
-            <Outlet />
+            <ErrorBoundary>
+              <Outlet />
+            </ErrorBoundary>
           </div>
         </main>
       </div>

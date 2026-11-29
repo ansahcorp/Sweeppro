@@ -2,7 +2,8 @@ import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Beneficiary } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, EmptyState, Modal, PageHeader, Spinner, Td, Th, fmtDate } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, EmptyState, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'NGN', 'SGD'];
 
@@ -30,6 +31,8 @@ export default function Beneficiaries() {
     onSuccess: () => { flash('Removed'); qc.invalidateQueries({ queryKey: ['beneficiaries'] }); },
     onError: (e: Error) => setError(e.message),
   });
+
+  const rows = usePagedRows(list ?? [], [list]);
 
   const flash = (t: string) => { setMsg(t); setTimeout(() => setMsg(''), 2500); };
 
@@ -66,13 +69,14 @@ export default function Beneficiaries() {
         {(list ?? []).length === 0 ? (
           <EmptyState icon="◎" title="No beneficiaries yet" hint="Add payees so wallet sends can pick them from a verified address book." />
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-raised">
                 <tr><Th>Name</Th><Th>Account / IBAN</Th><Th>Institution</Th><Th>Currency</Th><Th>Status</Th><Th>Added</Th></tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {list!.map(b => (
+                {rows.pageRows.map(b => (
                   <tr key={b.id}>
                     <Td className="font-medium">{b.name}</Td>
                     <Td className="font-mono text-xs">{b.identifier}</Td>
@@ -96,6 +100,8 @@ export default function Beneficiaries() {
               </tbody>
             </table>
           </div>
+          <TablePager page={rows.page} pageCount={rows.pageCount} total={rows.total} setPage={rows.setPage} label="beneficiaries" />
+          </>
         )}
       </div>
 
@@ -116,9 +122,12 @@ export default function Beneficiaries() {
             </div>
             <div>
               <label className="label">Currency</label>
-              <select className="input" value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>
-                {CURRENCIES.map(c => <option key={c}>{c}</option>)}
-              </select>
+              <Combobox
+                value={form.currency}
+                onChange={v => setForm({ ...form, currency: v })}
+                ariaLabel="Currency"
+                options={CURRENCIES.map(c => ({ value: c, label: c }))}
+              />
             </div>
           </div>
           {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}

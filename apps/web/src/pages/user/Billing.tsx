@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check } from 'lucide-react';
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { BillingInfo, FeaturesResponse, Plan } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
 import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } from '../../components/charts';
 
 export default function Billing() {
@@ -29,6 +30,10 @@ export default function Billing() {
     return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
   }, [billing]);
 
+  // Hook stays unconditional: page the fee statement before the loading
+  // short-circuit so the hook count is identical across renders.
+  const statement = usePagedRows(billing?.recentFees ?? [], [billing?.recentFees.length]);
+
   if (isLoading || !billing) return <Spinner />;
 
   const plans: Plan[] = [
@@ -37,6 +42,7 @@ export default function Billing() {
     { id: 'enterprise', name: 'Enterprise', feePct: 0.06, features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'] },
   ];
   const current = plans.find(p => p.id === billing.plan.id) ?? plans[1];
+  // Fee statement: truncate the statement to 20 rows per display + pagination.
   const avgFee = billing.recentFees.length
     ? billing.recentFees.reduce((a, f) => a + f.fee, 0) / billing.recentFees.length
     : 0;
@@ -67,7 +73,7 @@ export default function Billing() {
             <div className="mt-1 text-sm text-muted">{current.feePct.toFixed(2)}% of each swept transaction · no subscription, no minimums</div>
             <ul className="mt-3 space-y-1 text-sm">
               {current.features.map(f => (
-                <li key={f} className="flex items-center gap-2"><span className="text-accent">✓</span>{f}</li>
+                <li key={f} className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-accent" strokeWidth={2.5} aria-hidden="true" />{f}</li>
               ))}
             </ul>
           </div>
@@ -85,7 +91,7 @@ export default function Billing() {
         <div className="card mt-6 p-5">
           <h2 className="font-bold">Feature availability</h2>
           <p className="mt-1 text-sm text-muted">Enabled features on your {featureInfo.planName} plan. Disabled features return “not available on your plan” if you try to use them.</p>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {featureInfo.features.map(f => (
               <div key={f.key} className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3">
                 <div className="min-w-0">
@@ -135,7 +141,7 @@ export default function Billing() {
               <tr><Th>Date</Th><Th>Sweep</Th><Th>Volume</Th><Th>Rate</Th><Th>Fee</Th></tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {billing.recentFees.map(f => (
+              {statement.pageRows.map(f => (
                 <tr key={f.id}>
                   <Td className="whitespace-nowrap text-muted">{fmtDate(f.date)}</Td>
                   <Td className="font-mono text-xs">{f.sweepId}</Td>
@@ -147,6 +153,7 @@ export default function Billing() {
             </tbody>
           </table>
         </div>
+        <TablePager page={statement.page} pageCount={statement.pageCount} total={statement.total} setPage={statement.setPage} label="fee records" />
       </div>
 
       {/* Payment methods */}
@@ -176,7 +183,7 @@ export default function Billing() {
                 <div className="font-extrabold text-accent">{p.feePct.toFixed(2)}%<span className="text-xs font-normal text-muted"> / sweep</span></div>
               </div>
               <ul className="mt-2 space-y-1 text-xs text-muted">
-                {p.features.map(f => <li key={f}>✓ {f}</li>)}
+                {p.features.map(f => <li key={f} className="flex items-start gap-1.5"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2.5} aria-hidden="true" />{f}</li>)}
               </ul>
               {p.id === current.id ? (
                 <div className="mt-3 text-center text-xs font-bold text-accent">Current plan</div>

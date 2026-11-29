@@ -14,7 +14,7 @@ export interface CookieConsentState {
 
 const CONSENT_KEY = 'sweeppro_consent';
 
-export function getConsent(): CookieConsentState | null {
+function getConsent(): CookieConsentState | null {
   try { return JSON.parse(localStorage.getItem(CONSENT_KEY) ?? 'null'); } catch { return null; }
 }
 

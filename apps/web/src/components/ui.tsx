@@ -1,23 +1,43 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import { GlyphIcon } from './icons';
 
 export function fmtMoney(n: number, currency = 'USD'): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
 }
 
-export function fmtNum(n: number, digits = 0): string {
-  return new Intl.NumberFormat('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n);
+/** Short money shorthand for tight card layouts: 700.85K, 98.19M, 4.58B, $1,250.
+ *  Keeps 3 significant digits (2 fractionals) wherever the magnitude suffix
+ *  applies; plain currency below $1M so small values never read cryptically.
+ *  Defensive: API DECIMALs can arrive as strings (MySQL plain()), and string
+ *  inputs fed into producer-side sums would otherwise concatenate — coerce to
+ *  a real number first and fail visibly (never scientific notation) on NaN. */
+export function fmtMoneyShort(n: number | string, currency = 'USD'): string {
+  const num = Number(n);
+  if (!Number.isFinite(num) || n === '') return '—';
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  const prefix = currency === 'USD' ? '$' : `${currency} `;
+  if (abs >= 1e9) return `${sign}${prefix}${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}${prefix}${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}${prefix}${(abs / 1e3).toFixed(2)}K`;
+  return `${sign}${prefix}${Math.round(abs).toLocaleString('en-US')}`;
 }
 
 export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-export function StatCard({ label, value, sub, icon, spark }: { label: string; value: string; sub?: string; icon?: string; spark?: ReactNode }) {
+export function StatCard({ label, value, sub, icon, spark }: { label: string; value: string; sub?: string; icon?: ReactNode; spark?: ReactNode }) {
   return (
     <div className="card group p-5 transition duration-300 hover:-translate-y-1 hover:border-accent/40 hover:shadow-card">
       <div className="flex items-start justify-between">
         <div className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</div>
-        {icon && <div className="text-lg text-accent transition-transform duration-300 group-hover:scale-110" aria-hidden="true">{icon}</div>}
+        {icon && (
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent transition-transform duration-300 group-hover:scale-110" aria-hidden="true">
+            {typeof icon === 'string' ? <GlyphIcon glyph={icon} className="h-4 w-4" /> : icon}
+          </div>
+        )}
       </div>
       <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{value}</div>
       {spark && <div className="mt-1 -mx-1">{spark}</div>}
@@ -56,7 +76,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
       <div className="card w-full max-w-lg p-6" onClick={e => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">{title}</h2>
-          <button onClick={onClose} className="rounded-lg px-2 py-1 text-muted hover:bg-raised">✕</button>
+          <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-muted transition hover:bg-raised hover:text-text"><X className="h-4 w-4" /></button>
         </div>
         {children}
       </div>
@@ -73,20 +93,99 @@ export function Spinner({ label = 'Loading…' }: { label?: string }) {
   );
 }
 
-export function EmptyState({ icon = '◍', title, hint }: { icon?: string; title: string; hint?: string }) {
+export function EmptyState({ icon = '◍', title, hint }: { icon?: ReactNode; title: string; hint?: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <div className="mb-3 text-3xl text-muted">{icon}</div>
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-raised text-muted" aria-hidden="true">
+        {typeof icon === 'string' ? <GlyphIcon glyph={icon} className="h-6 w-6" /> : icon}
+      </div>
       <div className="font-semibold">{title}</div>
       {hint && <div className="mt-1 max-w-sm text-sm text-muted">{hint}</div>}
     </div>
   );
 }
 
-export function Th({ children }: { children: ReactNode }) {
-  return <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">{children}</th>;
+export function Th({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <th className={`px-4 py-3 align-middle text-left text-xs font-semibold uppercase tracking-wide text-muted ${className}`}>{children}</th>;
+}
+
+/** Footer for cursor-paginated tables: shows the cumulative count and a
+ *  Load-more action that pulls the next page from the API envelope. */
+export function LoadMoreFooter({ shown, total, hasMore, loading, onLoadMore }: {
+  shown: number; total: number; hasMore: boolean; loading: boolean; onLoadMore: () => void;
+}) {
+  return (
+    <div className="border-t border-border">
+      <div className="flex items-center justify-between px-4 py-2.5 text-xs text-muted">
+        <span>Showing {shown} of {total}</span>
+        {hasMore && (
+          <button className="btn-ghost !px-3 !py-1.5 text-xs font-semibold text-accent" disabled={loading} onClick={onLoadMore}>
+            {loading ? 'Loading…' : `Load more (${total - shown} remaining)`}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function Td({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <td className={`px-4 py-3 text-sm ${className}`}>{children}</td>;
+  return <td className={`px-4 py-3 align-middle text-sm ${className}`}>{children}</td>;
+}
+
+/** Row of compact selectable filter pills (status / category filters). */
+export function FilterPills<T extends string>({ options, value, onChange, label }: {
+  options: { key: T; label: string; count?: number }[];
+  value: T;
+  onChange: (key: T) => void;
+  label?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={label ?? 'Filters'}>
+      {options.map(o => (
+        <button key={o.key}
+          aria-pressed={value === o.key}
+          onClick={() => onChange(o.key)}
+          className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+            value === o.key ? 'border-accent bg-accent text-surface' : 'border-border bg-raised text-muted hover:border-accent/40 hover:text-foreground'
+          }`}>
+          {o.label}{o.count != null && <span className="ml-1 opacity-70">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Client-side pagination hook: truncate any row list to PAGE_SIZE records per
+ *  display, paging through the rest. Resets the page when the row set or the
+ *  active filters change (e.g. new rows arrive from polling). */
+export function usePagedRows<T>(rows: T[], deps: unknown[] = []) {
+  const PAGE_SIZE = 20;
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setPage(0); }, deps);
+  const clamped = Math.min(page, pageCount - 1);
+  const slice = rows.slice(clamped * PAGE_SIZE, (clamped + 1) * PAGE_SIZE);
+  return { page: clamped, pageCount, pageRows: slice, setPage, total: rows.length };
+}
+
+/** Footer for client-side paginated tables: X–Y of Z + prev/next. */
+export function TablePager({ page, pageCount, total, setPage, label = 'rows' }: {
+  page: number; pageCount: number; total: number; setPage: (p: number) => void; label?: string;
+}) {
+  if (total === 0) return null;
+  const from = page * 20 + 1;
+  const to = Math.min(total, (page + 1) * 20);
+  return (
+    <div className="border-t border-border px-4 py-2.5">
+      <div className="flex items-center justify-between text-xs text-muted">
+        <span>Showing {from}–{to} of {total} {label}</span>
+        <div className="flex items-center gap-1">
+          <button className="btn-ghost !px-3 !py-1.5 text-xs" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page">‹ Prev</button>
+          <span className="px-1 tabular-nums">{page + 1} / {pageCount}</span>
+          <button className="btn-ghost !px-3 !py-1.5 text-xs" disabled={page >= pageCount - 1} onClick={() => setPage(page + 1)} aria-label="Next page">Next ›</button>
+        </div>
+      </div>
+    </div>
+  );
 }

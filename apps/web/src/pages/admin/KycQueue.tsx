@@ -1,19 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, ArrowRight } from 'lucide-react';
 import type { OnboardingCase } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
+import { StateBadge } from '../../components/StateBadge';
 
-const STATUS_TONE = {
-  not_started: 'gray',
-  identity_collection: 'gold',
-  verification: 'blue',
-  risk_assessment: 'blue',
-  edd_review: 'gold',
-  bank_verification: 'blue',
-  approved: 'green',
-  rejected: 'red',
-} as const;
+// Status label/tone come from the shared lifecycle registry (StateBadge).
 
 const TIER_TONE = {
   1: 'green',
@@ -60,9 +53,10 @@ export default function KycQueue() {
     },
   });
 
-  if (isLoading || !cases) return <Spinner label="Loading compliance onboarding queue…" />;
+  const filteredCases = (cases ?? []).filter(c => (filter === 'all' ? true : c.status === filter));
+  const queue = usePagedRows(filteredCases, [filter, filteredCases.length]);
 
-  const filteredCases = cases.filter(c => (filter === 'all' ? true : c.status === filter));
+  if (isLoading || !cases) return <Spinner label="Loading compliance onboarding queue…" />;
   const eddCount = cases.filter(c => c.status === 'edd_review').length;
   const approvedCount = cases.filter(c => c.status === 'approved').length;
   const pendingBankCount = cases.filter(c => c.status === 'bank_verification').length;
@@ -118,7 +112,7 @@ export default function KycQueue() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredCases.map(c => (
+              {queue.pageRows.map(c => (
                 <tr key={c.id} className="hover:bg-raised/50">
                   <Td className="font-semibold">
                     <div>{c.personal?.fullLegalName || c.corporate?.legalName || c.user?.name}</div>
@@ -136,11 +130,11 @@ export default function KycQueue() {
                     )}
                   </Td>
                   <Td>
-                    <Badge tone={STATUS_TONE[c.status]}>{c.status.replace(/_/g, ' ')}</Badge>
+                    <StateBadge lifecycle="onboarding" state={c.status} />
                   </Td>
                   <Td>
-                    <span className={c.bankVerified ? 'text-accent font-semibold' : 'text-muted'}>
-                      {c.bankVerified ? '✓ Verified' : 'Pending'}
+                    <span className={`inline-flex items-center gap-1 ${c.bankVerified ? 'text-accent font-semibold' : 'text-muted'}`}>
+                      {c.bankVerified && <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{c.bankVerified ? 'Verified' : 'Pending'}
                     </span>
                   </Td>
                   <Td className="text-muted">{c.submittedAt ? fmtDate(c.submittedAt) : 'Draft'}</Td>
@@ -152,7 +146,7 @@ export default function KycQueue() {
                         setReviewNote(c.reviewNotes ?? '');
                       }}
                     >
-                      Review File →
+                      <span className="inline-flex items-center gap-0.5">Review File <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /></span>
                     </button>
                   </Td>
                 </tr>
@@ -160,6 +154,7 @@ export default function KycQueue() {
             </tbody>
           </table>
         </div>
+        <TablePager page={queue.page} pageCount={queue.pageCount} total={queue.total} setPage={queue.setPage} label="applications" />
       </div>
 
       {/* Case Review Modal */}
@@ -168,7 +163,7 @@ export default function KycQueue() {
           <div className="space-y-5 text-xs max-h-[75vh] overflow-y-auto pr-1">
             {/* Header badges */}
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={STATUS_TONE[selectedCase.status]}>Status: {selectedCase.status.replace(/_/g, ' ')}</Badge>
+              <StateBadge lifecycle="onboarding" state={selectedCase.status} prefix="Status: " />
               {selectedCase.riskTier && (
                 <Badge tone={TIER_TONE[selectedCase.riskTier]}>
                   Risk Tier {selectedCase.riskTier} (Score {selectedCase.riskScore})

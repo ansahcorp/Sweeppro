@@ -141,7 +141,7 @@ export function EfficiencyGauge({ value, label, caption }: { value: number; labe
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-heading text-2xl font-extrabold text-accent">{Math.round(clamped * 100)}%</span>
+          <span className="font-heading text-2xl font-extrabold tabular-nums text-accent">{Math.round(clamped * 100)}%</span>
         </div>
       </div>
       <div>
@@ -301,44 +301,6 @@ export function FundFlowSankey({ links, height = 320 }: { links: FlowLink[]; hei
         <span>Hover a ribbon to trace a flow</span>
         <span className="font-heading text-sm font-bold text-accent">{fmtMoney(total)} swept</span>
       </div>
-    </div>
-  );
-}
-
-/* ---------- Flow funnel (admin / manager: inflows → sweeps → returns) ---------- */
-
-export interface FunnelStage { label: string; value: number; caption?: string }
-
-/** Horizontal funnel showing money contraction across processing stages. */
-export function FlowFunnel({ stages }: { stages: FunnelStage[] }) {
-  const max = Math.max(...stages.map(s => s.value), 1);
-  const gradients = [
-    'linear-gradient(90deg, rgb(var(--c-accent2)), rgb(var(--c-accent)))',
-    'linear-gradient(90deg, rgb(var(--c-accent)), rgb(99 102 241))',
-    'linear-gradient(90deg, rgb(99 102 241), rgb(139 92 246))',
-    'linear-gradient(90deg, rgb(139 92 246), rgb(236 72 153))',
-  ];
-  return (
-    <div className="space-y-4">
-      {stages.map((s, i) => {
-        const pct = Math.round((s.value / max) * 100);
-        return (
-          <div key={s.label}>
-            <div className="mb-1 flex items-baseline justify-between text-xs">
-              <span className="font-semibold">{s.label}</span>
-              <span className="text-muted">{s.caption}</span>
-            </div>
-            <div className="h-8 overflow-hidden rounded-lg bg-border/70">
-              <div
-                className="flex h-full items-center rounded-lg px-3"
-                style={{ width: `${pct}%`, background: gradients[i % gradients.length], transition: 'width 1s cubic-bezier(0.22, 1, 0.36, 1)' }}
-              >
-                <span className="text-xs font-bold text-black/70 drop-shadow-sm">{fmtMoney(s.value)}</span>
-              </div>
-            </div>
-          </div>
-        );
-      })}
     </div>
   );
 }

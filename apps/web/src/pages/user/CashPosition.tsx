@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { CashPositionSnapshot } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, EmptyState, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Badge, EmptyState, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
 import { GlassChartCard, GlassTooltip, chartAxisProps, chartGrid, compactNum } from '../../components/charts';
 
 export default function CashPosition() {
@@ -12,6 +12,10 @@ export default function CashPosition() {
     queryFn: () => api.get<CashPositionSnapshot>('/cash-position'),
     refetchInterval: 60_000,
   });
+
+  const banks = usePagedRows(snap?.banks ?? [], [snap]);
+  const wallets = usePagedRows(snap?.wallets ?? [], [snap]);
+  const portfolios = usePagedRows(snap?.portfolios ?? [], [snap]);
 
   const forecastData = useMemo(
     () => (snap?.forecast ?? []).map(f => ({
@@ -37,22 +41,22 @@ export default function CashPosition() {
       <div className="grid gap-4 md:grid-cols-4">
         <div className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Available</div>
-          <div className="mt-2 text-2xl font-extrabold tracking-tight">{fmtMoney(snap.totalAvailable)}</div>
+          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(snap.totalAvailable)}</div>
           <div className="mt-1 text-xs text-muted">Banks + wallets (liquid)</div>
         </div>
         <div className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Invested</div>
-          <div className="mt-2 text-2xl font-extrabold tracking-tight">{fmtMoney(snap.totalInvested)}</div>
+          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(snap.totalInvested)}</div>
           <div className="mt-1 text-xs text-muted">Portfolios + repo outstanding</div>
         </div>
         <div className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">In escrow</div>
-          <div className="mt-2 text-2xl font-extrabold tracking-tight">{fmtMoney(snap.totalEscrow)}</div>
+          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(snap.totalEscrow)}</div>
           <div className="mt-1 text-xs text-muted">Wallet escrow locks</div>
         </div>
         <div className="card border-accent/30 p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Net position</div>
-          <div className="mt-2 text-2xl font-extrabold tracking-tight text-accent">{fmtMoney(snap.netPosition)}</div>
+          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight text-accent">{fmtMoney(snap.netPosition)}</div>
           <div className="mt-1 text-xs text-muted">Available + invested + escrow</div>
         </div>
       </div>
@@ -71,7 +75,7 @@ export default function CashPosition() {
                     <Td><Badge tone="blue">{c.currency}</Badge></Td>
                     <Td>{fmtMoney(c.available, c.currency)}</Td>
                     <Td>{fmtMoney(c.invested, c.currency)}</Td>
-                    <Td className="font-semibold">{fmtMoney(c.available + c.invested, c.currency)}</Td>
+                    <Td className="font-semibold tabular-nums">{fmtMoney(c.available + c.invested, c.currency)}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -84,15 +88,15 @@ export default function CashPosition() {
           <div className="grid gap-4 p-5 sm:grid-cols-3">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Outstanding</div>
-              <div className="mt-1 text-xl font-extrabold">{fmtMoney(snap.repo.outstanding)}</div>
+              <div className="mt-1 font-heading text-xl font-extrabold tabular-nums">{fmtMoney(snap.repo.outstanding)}</div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Accrued interest</div>
-              <div className="mt-1 text-xl font-extrabold text-accent">{fmtMoney(snap.repo.accruedInterest)}</div>
+              <div className="mt-1 font-heading text-xl font-extrabold tabular-nums text-accent">{fmtMoney(snap.repo.accruedInterest)}</div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Open trades</div>
-              <div className="mt-1 text-xl font-extrabold">{snap.repo.openTrades}</div>
+              <div className="mt-1 font-heading text-xl font-extrabold tabular-nums">{snap.repo.openTrades}</div>
             </div>
           </div>
         </div>
@@ -135,17 +139,18 @@ export default function CashPosition() {
                 <tr><Th>Institution</Th><Th>Account</Th><Th>Balance</Th><Th>Health</Th></tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {snap.banks.map(b => (
+                {banks.pageRows.map(b => (
                   <tr key={b.id}>
                     <Td className="font-medium">{b.institutionName}</Td>
                     <Td className="font-mono text-xs text-muted">{b.accountName} ••{b.mask}</Td>
-                    <Td className="font-semibold">{fmtMoney(b.balance, b.currency)}</Td>
+                    <Td className="font-semibold tabular-nums">{fmtMoney(b.balance, b.currency)}</Td>
                     <Td><Badge tone={b.health === 'healthy' ? 'green' : b.health === 'attention' ? 'gold' : 'red'}>{b.health}</Badge></Td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <TablePager page={banks.page} pageCount={banks.pageCount} total={banks.total} setPage={banks.setPage} label="accounts" />
         </div>
       </div>
 
@@ -158,17 +163,18 @@ export default function CashPosition() {
                 <tr><Th>Wallet</Th><Th>Currency</Th><Th>Available</Th><Th>Escrow</Th></tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {snap.wallets.map(w => (
+                {wallets.pageRows.map(w => (
                   <tr key={w.id}>
                     <Td className="font-medium">{w.name}</Td>
                     <Td><Badge tone="blue">{w.currency}</Badge></Td>
-                    <Td className="font-semibold">{fmtMoney(w.balance, w.currency)}</Td>
-                    <Td className={w.escrowBalance > 0 ? 'text-accent2' : 'text-muted'}>{fmtMoney(w.escrowBalance, w.currency)}</Td>
+                    <Td className="font-semibold tabular-nums">{fmtMoney(w.balance, w.currency)}</Td>
+                    <Td className={`tabular-nums ${w.escrowBalance > 0 ? 'text-accent2' : 'text-muted'}`}>{fmtMoney(w.escrowBalance, w.currency)}</Td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <TablePager page={wallets.page} pageCount={wallets.pageCount} total={wallets.total} setPage={wallets.setPage} label="wallets" />
         </div>
 
         <div className="card overflow-hidden">
@@ -179,17 +185,18 @@ export default function CashPosition() {
                 <tr><Th>Portfolio</Th><Th>Type</Th><Th>Balance</Th><Th>Target APY</Th></tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {snap.portfolios.map(p => (
+                {portfolios.pageRows.map(p => (
                   <tr key={p.id}>
                     <Td className="font-medium">{p.name}</Td>
                     <Td className="text-muted">{p.type}</Td>
-                    <Td className="font-semibold">{fmtMoney(p.balance, p.currency)}</Td>
-                    <Td className="text-accent">{(p.targetApy * 100).toFixed(2)}%</Td>
+                    <Td className="font-semibold tabular-nums">{fmtMoney(p.balance, p.currency)}</Td>
+                    <Td className="tabular-nums text-accent">{(p.targetApy * 100).toFixed(2)}%</Td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <TablePager page={portfolios.page} pageCount={portfolios.pageCount} total={portfolios.total} setPage={portfolios.setPage} label="portfolios" />
         </div>
       </div>
     </div>

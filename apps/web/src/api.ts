@@ -6,7 +6,7 @@ export function getToken(): string | null { return localStorage.getItem(TOKEN_KE
 export function setToken(t: string) { localStorage.setItem(TOKEN_KEY, t); }
 export function clearToken() { localStorage.removeItem(TOKEN_KEY); }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
@@ -29,7 +29,10 @@ export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
   login: (email: string, password: string) => request<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   me: () => request<User>('/auth/me'),
+  /** Raw access to the stored JWT (used by the SSE stream which cannot set headers). */
+  token: getToken,
 };

@@ -1,3 +1,4 @@
+import { ArrowLeftRight, ArrowRight, Check, CircleDot, Landmark, Link2, Settings, Shapes, Sparkles, Square, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import SiteHeader from '../components/site/SiteHeader';
 import CookieConsent from '../components/site/CookieConsent';
@@ -7,13 +8,13 @@ import SiteFooter from '../components/site/SiteFooter';
 import IntegrationsSection from '../components/site/IntegrationsSection';
 import Reveal from '../components/Reveal';
 
-const FEATURES = [
-  { icon: '⇄', title: 'Automated Sweep Rules', desc: 'Set thresholds and schedules once — SweepPro moves excess funds into high-yield portfolios every night.' },
-  { icon: '✦', title: 'AI-Powered Optimization', desc: 'ML forecasts your cash flow and recommends optimal sweep strategies built on real engines.' },
-  { icon: '❖', title: 'Multi-Portfolio Investment', desc: 'Diversify across money market, bonds, and short-term instruments with one-click allocation.' },
-  { icon: '◉', title: 'Real-Time Monitoring', desc: 'Track every fund movement with live status updates, from debit to allocation to return.' },
-  { icon: '⌸', title: 'Bank Integration', desc: 'Secure connections via Plaid, Salt Edge, and Mono across 15,000+ institutions worldwide.' },
-  { icon: '⛓', title: 'Complete Audit Trail', desc: 'Blockchain-backed, hash-chained ledger gives you and your auditors complete transparency.' },
+const FEATURES: { icon: LucideIcon; title: string; desc: string }[] = [
+  { icon: ArrowLeftRight, title: 'Automated Sweep Rules', desc: 'Set thresholds and schedules once — SweepPro moves excess funds into high-yield portfolios every night.' },
+  { icon: Sparkles, title: 'AI-Powered Optimization', desc: 'ML forecasts your cash flow and recommends optimal sweep strategies built on real engines.' },
+  { icon: Shapes, title: 'Multi-Portfolio Investment', desc: 'Diversify across money market, bonds, and short-term instruments with one-click allocation.' },
+  { icon: CircleDot, title: 'Real-Time Monitoring', desc: 'Track every fund movement with live status updates, from debit to allocation to return.' },
+  { icon: Landmark, title: 'Bank Integration', desc: 'Secure connections via Plaid, Salt Edge, and Mono across 15,000+ institutions worldwide.' },
+  { icon: Link2, title: 'Complete Audit Trail', desc: 'Blockchain-backed, hash-chained ledger gives you and your auditors complete transparency.' },
 ];
 
 const STEPS = [
@@ -22,10 +23,10 @@ const STEPS = [
   { n: '03', title: 'Earn every night', desc: 'Excess funds sweep into high-yield portfolios after close and return with interest by 06:00. Full liquidity, zero effort.' },
 ];
 
-const PORTALS = [
-  { icon: '▣', title: 'User Portal', desc: 'Corporate treasurers and high-net-worth individuals manage sweeps, wallets, and portfolio allocations.' },
-  { icon: '❖', title: 'Liquidity Manager Portal', desc: 'Investment managers create and configure portfolios, set capacity, and monitor allocations.' },
-  { icon: '⚙', title: 'Admin Portal', desc: 'System administrators control platform settings, users, integrations, and compliance.' },
+const PORTALS: { icon: LucideIcon; title: string; desc: string }[] = [
+  { icon: Square, title: 'User Portal', desc: 'Corporate treasurers and high-net-worth individuals manage sweeps, wallets, and portfolio allocations.' },
+  { icon: Shapes, title: 'Liquidity Manager Portal', desc: 'Investment managers create and configure portfolios, set capacity, and monitor allocations.' },
+  { icon: Settings, title: 'Admin Portal', desc: 'System administrators control platform settings, users, integrations, and compliance.' },
 ];
 
 const PLANS = [
@@ -60,7 +61,7 @@ export default function Landing() {
         <div className="pointer-events-none absolute -bottom-40 -left-40 h-[28rem] w-[28rem] animate-float-slow rounded-full bg-accent2/10 blur-3xl" />
         <div className="mx-auto max-w-6xl px-6 py-24 text-center md:py-32">
           <div className="mx-auto mb-6 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">
-            ✦ Engine-powered liquidity management
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" /> Engine-powered liquidity management
           </div>
           <h1 className="h1-hero mx-auto max-w-3xl font-extrabold font-heading">
             Turn idle cash into <span className="text-accent">earning assets</span> — automatically.
@@ -70,7 +71,7 @@ export default function Landing() {
             portfolios overnight and returns them with interest by morning. Full liquidity. Full control.
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-            <Link to="/login" className="btn-primary px-8 py-3.5 text-base">Start earning →</Link>
+            <Link to="/login" className="btn-primary inline-flex items-center gap-1.5 px-8 py-3.5 text-base">Start earning <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>
             <a href="#how" className="btn-ghost px-8 py-3.5 text-base">See how it works</a>
           </div>
           <div className="mx-auto mt-16 grid max-w-3xl grid-cols-3 gap-4">
@@ -120,7 +121,7 @@ export default function Landing() {
           <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f, i) => (
               <Reveal key={f.title} variant="fade-up" delay={(i % 3) * 120} className="card group p-6 transition hover:-translate-y-1 hover:border-accent/40">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-xl text-accent">{f.icon}</div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent"><f.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
                 <h3 className="mt-4 font-bold">{f.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{f.desc}</p>
               </Reveal>
@@ -141,7 +142,7 @@ export default function Landing() {
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {PORTALS.map((p, i) => (
               <Reveal key={p.title} variant="fade-up" delay={i * 140} className="card p-6 transition hover:border-accent/40">
-                <div className="text-2xl text-accent">{p.icon}</div>
+                <div className="text-accent"><p.icon className="h-6 w-6" strokeWidth={2} aria-hidden="true" /></div>
                 <h3 className="mt-3 font-bold">{p.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{p.desc}</p>
               </Reveal>
@@ -185,7 +186,7 @@ export default function Landing() {
                 <ul className="mt-5 space-y-2.5 text-sm">
                   {p.features.map(f => (
                     <li key={f} className="flex items-start gap-2">
-                      <span className="text-accent">✓</span>
+                      <span className="mt-0.5 shrink-0 text-accent"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></span>
                       <span className="text-muted">{f}</span>
                     </li>
                   ))}
@@ -209,7 +210,7 @@ export default function Landing() {
           <p className="mx-auto mt-3 max-w-xl text-muted">
             Start the first sweep tonight. No setup fees, cancel anytime, funds always back by morning.
           </p>
-          <Link to="/login" className="btn-primary mt-8 inline-flex px-8 py-3.5 text-base">Sign in and start sweeping →</Link>
+          <Link to="/login" className="btn-primary mt-8 inline-flex items-center gap-1.5 px-8 py-3.5 text-base">Sign in and start sweeping <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>
         </div>
       </section>
 

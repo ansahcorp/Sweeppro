@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { MarketRate, Portfolio, PortfolioRate, RateTier } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, fmtMoney } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, TablePager, fmtMoney, usePagedRows } from '../../components/ui';
 import { GlassChartCard } from '../../components/charts';
 import Reveal from '../../components/Reveal';
 
@@ -39,6 +40,8 @@ export default function Rates() {
   const setTier = (i: number, patch: Partial<RateTier>) =>
     setTiers(ts => ts.map((t, j) => j === i ? { ...t, ...patch } : t));
 
+  const rateCards = usePagedRows(rates ?? [], [rates?.length]);
+
   if (isLoading) return <Spinner />;
 
   const tooltipStyle = { background: 'rgb(var(--c-surface))', border: '1px solid rgb(var(--c-border))', borderRadius: 12, fontSize: 12 };
@@ -48,7 +51,7 @@ export default function Rates() {
       <PageHeader title="Interest Rate Configuration" subtitle="Set base rates, volume tiers, and dynamic pricing per portfolio." />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {rates?.map((r, ri) => {
+        {rateCards.pageRows.map((r, ri) => {
           const p = portfolios?.find(x => x.id === r.portfolioId);
           return (
             <Reveal key={r.portfolioId} variant="fade-up" delay={ri * 100}>
@@ -90,6 +93,7 @@ export default function Rates() {
           );
         })}
       </div>
+      <TablePager page={rateCards.page} pageCount={rateCards.pageCount} total={rateCards.total} setPage={rateCards.setPage} label="portfolios" />
 
       {/* Competitive analysis */}
       {market && (
@@ -145,7 +149,7 @@ export default function Rates() {
                       onChange={e => setTier(i, { apy: Number(e.target.value) })} />
                     <span className="flex items-center text-sm text-muted">%</span>
                     {tiers.length > 1 && (
-                      <button className="px-1 text-muted hover:text-red-500" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}>✕</button>
+                      <button className="px-1 text-muted hover:text-red-500" aria-label="Remove tier" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}><X className="h-4 w-4" strokeWidth={2} aria-hidden="true" /></button>
                     )}
                   </div>
                 ))}

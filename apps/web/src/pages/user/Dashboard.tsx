@@ -1,15 +1,19 @@
 import { FormEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Alert, BankAccount, DashboardSummary, Portfolio, RepoMarketSnapshot, SweepTransaction, TodayFundFlow } from '@sweeppro/shared';
+import type { Alert, BankAccount, DashboardSummary, GoalProgress, Portfolio, RepoMarketSnapshot, SweepTransaction, TodayFundFlow, UpcomingRolloversResponse, Wallet } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
+import { StateBadge } from '../../components/StateBadge';
 import { EfficiencyGauge, GlassChartCard, GoalBar, Sparkline, TrendArea } from '../../components/charts';
 import { SankeyFlowDiagram } from '../../components/fundflow';
 import CountUp from '../../components/CountUp';
 import Reveal from '../../components/Reveal';
+import { useRealtime } from '../../hooks/useRealtime';
+import { ArrowLeftRight, ArrowRight, ArrowUpRight, Check, Circle, Diamond, Download, List, Phone, RefreshCw, Settings, Shapes, Timer, type LucideIcon } from 'lucide-react';
 
-const STATUS_TONE = { pending: 'gray', swept_out: 'gold', returned: 'blue', earned: 'green', failed: 'red' } as const;
+// Status label/tone come from the shared lifecycle registry (StateBadge).
 const SEV_STYLE = {
   red: 'border-l-red-500',
   yellow: 'border-l-yellow-500',
@@ -19,6 +23,13 @@ const SEV_STYLE = {
 
 export default function Dashboard() {
   const qc = useQueryClient();
+  // Real-time engine feed: SSE stream pushes a fresh balance snapshot on every
+  // money-moving event (sweep, wallet op, interest credit) and flips the live
+  // badge. Domain events also invalidate queries so charts re-render instantly.
+  const realtime = useRealtime((e) => {
+    if (e.event === 'sweep.completed') qc.invalidateQueries({ queryKey: ['dashboard'] });
+    if (e.event === 'wallet.update') qc.invalidateQueries({ queryKey: ['wallets'] });
+  });
   // Consolidated endpoint: dashboard summary + accounts + portfolios + recent sweeps + alerts
   // All from the same in-memory store — one round-trip instead of five.
   const { data: dash, isLoading } = useQuery({
@@ -40,6 +51,12 @@ export default function Dashboard() {
     queryFn: () => api.get<RepoMarketSnapshot>('/market/repo'),
     staleTime: 15 * 60_000,
     refetchInterval: 15 * 60_000,
+  });
+  // Upcoming auto-rollover events — open repo trades with the policy on.
+  const { data: rollovers } = useQuery({
+    queryKey: ['repo-rollovers-upcoming'],
+    queryFn: () => api.get<UpcomingRolloversResponse>('/repo/rollovers/upcoming'),
+    staleTime: 60_000,
   });
 
   // quick action modals
@@ -75,6 +92,8 @@ export default function Dashboard() {
     refetchInterval: 60_000,
   });
 
+  const sweepRows = usePagedRows(sweeps ?? [], [sweeps]);
+
   if (isLoading) return <Spinner />;
   if (!summary) return null;
 
@@ -86,7 +105,9 @@ export default function Dashboard() {
 
   // ---- decision-support derived metrics (idle cash is USD-normalized server-side) ----
   const idleCash = summary.idleCashUsd;
-  const totalBalance = summary.totalBalanceUsd;
+  // Live SSE snapshot corrects the polled summary in real time (the polled
+  // value wins until the stream connects, then the fresher one does).
+  const totalBalance = realtime.data?.totalBalance ?? summary.totalBalanceUsd;
   const sweepUtilization = totalBalance > 0 ? summary.totalSwept / totalBalance : 0;
   const annualizedYield = summary.totalSwept > 0 ? (summary.interestMtd * 12) / summary.totalSwept : 0;
   const yieldGoal = 0.05; // 5% blended APY target
@@ -96,7 +117,38 @@ export default function Dashboard() {
 
   return (
     <div>
-      <PageHeader title="Dashboard" subtitle="Complete visibility of your sweeps and portfolio performance." />
+      <PageHeader
+        title="Dashboard"
+        subtitle="Complete visibility of your sweeps and portfolio performance."
+        action={realtime.connected
+          ? <Badge tone="green"><span className="inline-flex items-center gap-1"><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />Live — streaming</span></Badge>
+          : <Badge tone="gold"><span className="inline-flex items-center gap-1"><Circle className="h-2 w-2" strokeWidth={2} aria-hidden="true" />Reconnecting…</span></Badge>}
+      />
+
+      {/* Quick actions — first thing on the dashboard */}
+      <div className="card p-5">
+        <h2 className="mb-3 font-bold">Quick Actions</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {([
+            { label: 'Initiate Manual Sweep', desc: 'Sweep funds now', icon: ArrowLeftRight, onClick: openSweepModal, primary: true },
+            { label: 'Modify Sweep Rules', desc: 'Adjust thresholds & schedules', icon: Settings, to: '/app/rules' },
+            { label: 'Generate Report', desc: 'Export performance summary', icon: List, onClick: () => setReportModal(true) },
+            { label: 'Contact Support', desc: 'We reply within 1 hour', icon: Phone, onClick: () => { setSupportSent(false); setSupportModal(true); } },
+          ] as { label: string; desc: string; icon: LucideIcon; onClick?: () => void; to?: string; primary?: boolean }[]).map(a => a.to ? (
+            <Link key={a.label} to={a.to} className="group rounded-xl border border-border p-4 transition hover:border-accent/50">
+              <div className="text-accent"><a.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
+              <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
+              <div className="text-xs text-muted">{a.desc}</div>
+            </Link>
+          ) : (
+            <button key={a.label} onClick={a.onClick} className={`group rounded-xl border p-4 text-left transition hover:border-accent/50 ${a.primary ? 'border-accent/30 bg-accent/5' : 'border-border'}`}>
+              <div className="text-accent"><a.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
+              <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
+              <div className="text-xs text-muted">{a.desc}</div>
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Market rates ticker — real-time SOFR/CORRA with sparklines */}
       {repoMarkets && (() => {
@@ -117,7 +169,7 @@ export default function Dashboard() {
                   <div key={r.key} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3">
                     <div>
                       <div className="text-xs font-semibold uppercase tracking-wide text-muted">{r.label}</div>
-                      <div className="font-heading text-2xl font-extrabold text-accent">{r.rate.toFixed(2)}%</div>
+                      <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{r.rate.toFixed(2)}%</div>
                       <div className="text-[11px] text-muted">as of {r.asOf} · {r.source}</div>
                     </div>
                     <div className="w-20">
@@ -152,6 +204,48 @@ export default function Dashboard() {
         </Reveal>
       </div>
 
+      {/* Upcoming auto-rollover events — chain continues at maturity with no action needed */}
+      {rollovers && rollovers.upcoming.length > 0 && (
+        <Reveal delay={100} className="mt-6">
+          <GlassChartCard
+            title="Upcoming auto-rollovers"
+            subtitle="Trades that re-deploy principal + interest automatically at maturity — no action needed"
+            badge={<Badge tone="green">{rollovers.upcoming.length} queued</Badge>}
+          >
+            <div className="space-y-2.5">
+              {rollovers.upcoming.slice(0, 4).map(r => (
+                <div key={r.tradeId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <RefreshCw className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />
+                    <div>
+                      <div className="text-sm font-semibold">
+                        {fmtMoney(r.rolledAmount, r.currency)}
+                        <span className="ml-1.5 text-xs font-normal text-muted">rolls into a fresh {r.ratePct >= 0 ? `${r.ratePct}%` : ''} trade</span>
+                      </div>
+                      <div className="text-xs text-muted">
+                        {r.providerId.toUpperCase()} · trade …{r.tradeId.slice(-6)}
+                        {r.rolloverCount > 0 && <span className="ml-1 font-semibold text-accent">#{r.rolloverCount + 1}</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs font-semibold">
+                      {r.daysUntil === 0 ? 'Today' : r.daysUntil === 1 ? 'Tomorrow' : `in ${r.daysUntil} days`}
+                    </div>
+                    <div className="text-xs text-muted">matures {r.maturityDate}</div>
+                  </div>
+                </div>
+              ))}
+              <div className="pt-1 text-right text-xs text-muted">
+                Next roll {rollovers.totals.nextMaturityDate ? fmtDate(rollovers.totals.nextMaturityDate) : '—'}
+                {rollovers.totals.nextMaturityAmount != null && <> · {fmtMoney(rollovers.totals.nextMaturityAmount)} redeployed</>}
+                {' · '}<Link to="/app/repo" className="inline-flex items-center gap-0.5 text-accent hover:underline">manage in Repo Trading <ArrowRight className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" /></Link>
+              </div>
+            </div>
+          </GlassChartCard>
+        </Reveal>
+      )}
+
       {/* Decision cockpit: efficiency gauge + goals + idle-cash opportunity */}
       <Reveal delay={150} className="mt-6">
         <GlassChartCard title="Sweep Decision Cockpit" subtitle="Where your cash stands right now — and what to do next">
@@ -177,17 +271,17 @@ export default function Dashboard() {
             </div>
             <div className="space-y-3">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Insight highlights</div>
-              {[
+              {([
                 idleCash > 10_000
-                  ? { icon: '◆', text: `${fmtMoney(idleCash)} sitting idle across ${accounts?.length ?? 0} accounts — raise thresholds or add a rule.` }
-                  : { icon: '✓', text: 'Balances fully deployed — nearly all cash is earning overnight.' },
+                  ? { icon: Diamond, text: `${fmtMoney(idleCash)} sitting idle across ${accounts?.length ?? 0} accounts — raise thresholds or add a rule.` }
+                  : { icon: Check, text: 'Balances fully deployed — nearly all cash is earning overnight.' },
                 bestPortfolio
-                  ? { icon: '↗', text: `${bestPortfolio.name} leads open portfolios at ${(bestPortfolio.targetApy * 100).toFixed(1)}% target APY.` }
-                  : { icon: '❖', text: 'No open portfolios — ask your liquidity manager to open capacity.' },
-                { icon: '⏱', text: summary.nextSweepAt ? `Next sweep ${fmtDate(summary.nextSweepAt)}; funds back by 06:00.` : 'No sweep scheduled — create a rule to start earning tonight.' },
-              ].map((it, i) => (
+                  ? { icon: ArrowUpRight, text: `${bestPortfolio.name} leads open portfolios at ${(bestPortfolio.targetApy * 100).toFixed(1)}% target APY.` }
+                  : { icon: Shapes, text: 'No open portfolios — ask your liquidity manager to open capacity.' },
+                { icon: Timer, text: summary.nextSweepAt ? `Next sweep ${fmtDate(summary.nextSweepAt)}; funds back by 06:00.` : 'No sweep scheduled — create a rule to start earning tonight.' },
+              ] as { icon: LucideIcon; text: string }[]).map((it, i) => (
                 <div key={i} className="flex items-start gap-2.5 rounded-xl bg-raised/70 px-3 py-2.5 text-xs leading-relaxed text-muted transition hover:text-text">
-                  <span className="mt-0.5 text-accent">{it.icon}</span>
+                  <span className="mt-0.5 shrink-0 text-accent"><it.icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" /></span>
                   <span>{it.text}</span>
                 </div>
               ))}
@@ -200,14 +294,11 @@ export default function Dashboard() {
           No scroll-entrance Reveal here: live-data cards should paint
           immediately, and the height-adapting chart confuses the observer. */}
       <div className="mt-6">
-        <div className="card p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">Today's Fund Flow</h2>
-              <p className="text-sm text-muted">Accounts → portfolios · last 24 hours</p>
-            </div>
-            <Badge tone="green">Live</Badge>
-          </div>
+        <GlassChartCard
+          title="Today's Fund Flow"
+          subtitle="Accounts → portfolios · last 24 hours"
+          badge={<Badge tone="green">Live</Badge>}
+        >
           {fundFlow && fundFlow.flows.length > 0 ? (
             <SankeyFlowDiagram
               flows={fundFlow.flows}
@@ -221,7 +312,7 @@ export default function Dashboard() {
               No fund movements today yet — sweeps return with interest by 06:00.
             </div>
           )}
-        </div>
+        </GlassChartCard>
       </div>
 
       {/* Account balances */}
@@ -235,35 +326,10 @@ export default function Dashboard() {
                 <div className="text-xs text-muted">{a.accountName} ••{a.mask}</div>
               </div>
               <div className="text-right">
-                <div className="font-bold">{fmtMoney(a.balance, a.currency)}</div>
-                <div className={`text-xs ${a.health === 'healthy' ? 'text-accent' : a.health === 'attention' ? 'text-yellow-500' : 'text-red-500'}`}>● {a.health}</div>
+                <div className="font-bold tabular-nums">{fmtMoney(a.balance, a.currency)}</div>
+                <div className={`flex items-center gap-1 text-xs ${a.health === 'healthy' ? 'text-accent' : a.health === 'attention' ? 'text-yellow-500' : 'text-red-500'}`}><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />{a.health}</div>
               </div>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Quick actions */}
-      <div className="card mt-6 p-5">
-        <h2 className="mb-3 font-bold">Quick Actions</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { label: 'Initiate Manual Sweep', desc: 'Sweep funds now', icon: '⇄', onClick: openSweepModal, primary: true },
-            { label: 'Modify Sweep Rules', desc: 'Adjust thresholds & schedules', icon: '⚙', to: '/app/rules' },
-            { label: 'Generate Report', desc: 'Export performance summary', icon: '▤', onClick: () => setReportModal(true) },
-            { label: 'Contact Support', desc: 'We reply within 1 hour', icon: '☏', onClick: () => { setSupportSent(false); setSupportModal(true); } },
-          ].map(a => a.to ? (
-            <Link key={a.label} to={a.to} className="group rounded-xl border border-border p-4 transition hover:border-accent/50">
-              <div className="text-xl text-accent">{a.icon}</div>
-              <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
-              <div className="text-xs text-muted">{a.desc}</div>
-            </Link>
-          ) : (
-            <button key={a.label} onClick={a.onClick} className={`group rounded-xl border p-4 text-left transition hover:border-accent/50 ${a.primary ? 'border-accent/30 bg-accent/5' : 'border-border'}`}>
-              <div className="text-xl text-accent">{a.icon}</div>
-              <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
-              <div className="text-xs text-muted">{a.desc}</div>
-            </button>
           ))}
         </div>
       </div>
@@ -293,11 +359,14 @@ export default function Dashboard() {
         </GlassChartCard>
       </Reveal>
 
-      {/* Recent activity — last 10 transactions */}
+      {/* Savings goals — server-derived funding progress (P1) */}
+      <GoalsCard />
+
+      {/* Recent activity */}
       <div className="card mt-6 overflow-hidden">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <span className="font-bold">Recent Activity</span>
-          <Link to="/app/rules" className="text-xs font-semibold text-accent hover:underline">View all →</Link>
+          <Link to="/app/rules" className="inline-flex items-center gap-0.5 text-xs font-semibold text-accent hover:underline">View all <ArrowRight className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" /></Link>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -305,7 +374,7 @@ export default function Dashboard() {
               <tr><Th>Type</Th><Th>Amount</Th><Th>Portfolio</Th><Th>Status</Th><Th>Timestamp</Th></tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {(sweeps ?? []).slice(0, 10).map(s => {
+              {sweepRows.pageRows.map(s => {
                 const account = accounts?.find(a => a.id === s.accountId);
                 return (
                   <tr key={s.id}>
@@ -318,7 +387,7 @@ export default function Dashboard() {
                       {s.interestAmount > 0 && <span className="block text-xs text-accent">+{fmtMoney(s.interestAmount)} interest</span>}
                     </Td>
                     <Td className="text-muted">{portfolios?.find(p => p.id === s.portfolioId)?.name ?? '—'}</Td>
-                    <Td><Badge tone={STATUS_TONE[s.status]}>{s.status.replace('_', ' ')}</Badge></Td>
+                    <Td><StateBadge lifecycle="sweep" state={s.status} /></Td>
                     <Td className="whitespace-nowrap text-muted">{fmtDate(s.sweptOutAt)}</Td>
                   </tr>
                 );
@@ -326,6 +395,7 @@ export default function Dashboard() {
             </tbody>
           </table>
         </div>
+        <TablePager page={sweepRows.page} pageCount={sweepRows.pageCount} total={sweepRows.total} setPage={sweepRows.setPage} label="transactions" />
       </div>
 
       {/* Manual sweep modal */}
@@ -333,17 +403,31 @@ export default function Dashboard() {
         <form onSubmit={(e: FormEvent) => { e.preventDefault(); manualSweep.mutate(); }} className="space-y-4">
           <div>
             <label className="label">Source account</label>
-            <select className="input" value={sweepForm.accountId} onChange={e => setSweepForm({ ...sweepForm, accountId: e.target.value })}>
-              {accounts?.map(a => <option key={a.id} value={a.id}>{a.institutionName} ••{a.mask} — {fmtMoney(a.balance, a.currency)}</option>)}
-            </select>
+            <Combobox
+              value={sweepForm.accountId}
+              onChange={v => setSweepForm({ ...sweepForm, accountId: v })}
+              ariaLabel="Source account"
+              options={(accounts ?? []).map(a => ({
+                value: a.id,
+                label: a.institutionName,
+                hint: `••${a.mask} — ${fmtMoney(a.balance, a.currency)}`,
+                keywords: `${a.accountName} ${a.currency}`,
+              }))}
+            />
           </div>
           <div>
             <label className="label">Destination portfolio</label>
-            <select className="input" value={sweepForm.portfolioId} onChange={e => setSweepForm({ ...sweepForm, portfolioId: e.target.value })}>
-              {portfolios?.filter(p => p.status === 'open').map(p => (
-                <option key={p.id} value={p.id}>{p.name} — {(p.targetApy * 100).toFixed(1)}% APY</option>
-              ))}
-            </select>
+            <Combobox
+              value={sweepForm.portfolioId}
+              onChange={v => setSweepForm({ ...sweepForm, portfolioId: v })}
+              ariaLabel="Destination portfolio"
+              options={(portfolios ?? []).filter(p => p.status === 'open').map(p => ({
+                value: p.id,
+                label: p.name,
+                hint: `${(p.targetApy * 100).toFixed(1)}% APY`,
+                keywords: `${p.riskLevel} ${p.type}`,
+              }))}
+            />
           </div>
           <div>
             <label className="label">Amount (USD)</label>
@@ -400,7 +484,7 @@ export default function Dashboard() {
                 URL.revokeObjectURL(url);
               }}
             >
-              ⬇ Download report
+              <Download className="mr-1.5 inline h-4 w-4 align-[-2px]" strokeWidth={2} aria-hidden="true" />Download report
             </button>
           </div>
         </div>
@@ -410,7 +494,7 @@ export default function Dashboard() {
       <Modal open={supportModal} onClose={() => setSupportModal(false)} title="Contact Support">
         {supportSent ? (
           <div className="py-4 text-center">
-            <div className="text-3xl text-accent">✓</div>
+            <Check className="mx-auto h-8 w-8 text-accent" strokeWidth={2} aria-hidden="true" />
             <p className="mt-2 font-semibold">Message sent</p>
             <p className="text-sm text-muted">Our team replies within 1 hour during business hours.</p>
           </div>
@@ -418,9 +502,12 @@ export default function Dashboard() {
           <form onSubmit={e => { e.preventDefault(); sendSupport.mutate(); }} className="space-y-4">
             <div>
               <label className="label">Topic</label>
-              <select className="input" value={supportForm.topic} onChange={e => setSupportForm({ ...supportForm, topic: e.target.value })}>
-                <option>Sweep issue</option><option>Bank connection</option><option>Billing</option><option>Other</option>
-              </select>
+              <Combobox
+                value={supportForm.topic}
+                onChange={v => setSupportForm({ ...supportForm, topic: v })}
+                ariaLabel="Topic"
+                options={['Sweep issue', 'Bank connection', 'Billing', 'Other'].map(t => ({ value: t, label: t }))}
+              />
             </div>
             <div>
               <label className="label">Message</label>
@@ -436,6 +523,122 @@ export default function Dashboard() {
             </div>
           </form>
         )}
+      </Modal>
+    </div>
+  );
+}
+
+// ── Savings goals card (P1 roadmap) ─────────────────────────────────────────
+// CRUD against /api/goals with SERVER-DERIVED progress (funded/progressPct/
+// onTrack never come from the client). Fallback when the plan disables the
+// feature (403 PLAN_FEATURE_DISABLED) is a quiet no-render — core dashboard
+// must never break because engagement features are gated.
+
+function GoalsCard() {
+  const qc = useQueryClient();
+  const { data: goals, isError } = useQuery({ queryKey: ['goals'], queryFn: () => api.get<GoalProgress[]>('/goals'), retry: false });
+  const { data: wallets } = useQuery({ queryKey: ['wallets'], queryFn: () => api.get<Wallet[]>('/wallets') });
+  const [modal, setModal] = useState<null | 'new'>(null);
+  const [fundingWallet, setFundingWallet] = useState('');
+  const create = useMutation({
+    mutationFn: (b: { name: string; currency: string; targetAmount: number; targetDate?: string; accountId?: string; monthlyPlanned: number }) => api.post<GoalProgress>('/goals', b),
+    onSuccess: () => { setModal(null); setFundingWallet(''); qc.invalidateQueries({ queryKey: ['goals'] }); },
+  });
+
+  const goalRows = usePagedRows(goals ?? [], [goals?.length]);
+
+  if (isError) return null; // plan-gated — quietly absent
+  const list = goals ?? [];
+
+  return (
+    <div className="card mt-6 p-5" data-testid="goals-card">
+      <div className="flex items-center justify-between">
+        <div>
+          <span className="font-bold">Savings goals</span>
+          <span className="ml-2 text-xs text-muted">progress from live balances</span>
+        </div>
+        <button onClick={() => setModal('new')} className="btn-ghost !py-2 text-sm">+ New goal</button>
+      </div>
+      {list.length === 0 ? (
+        <div className="mt-4 rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted">
+          No goals yet — set a target and fund it from any wallet.
+        </div>
+      ) : (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {goalRows.pageRows.map(g => (
+            <div key={g.id} className="rounded-xl border border-border p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold">{g.name}</div>
+                  <div className="text-[11px] text-muted">
+                    {g.targetDate ? <>target {new Date(g.targetDate).toLocaleDateString()} · </> : null}
+                    {g.monthlyPlanned > 0 ? <>planned {fmtMoney(g.monthlyPlanned)}/mo</> : null}
+                    {g.targetDate && g.monthsLeft !== null ? <> · {g.monthsLeft} mo left</> : ''}
+                  </div>
+                </div>
+                <Badge tone={g.onTrack ? 'green' : 'gold'}>{g.onTrack ? 'on track' : 'behind'}</Badge>
+              </div>
+              <div className="mt-2"><GoalBar value={g.targetAmount ? g.funded / g.targetAmount : 0} label={`${fmtMoney(g.funded)} of ${fmtMoney(g.targetAmount)}`} hint={`${g.progressPct}%`} /></div>
+            </div>
+          ))}
+        </div>
+      )}
+      <TablePager page={goalRows.page} pageCount={goalRows.pageCount} total={goalRows.total} setPage={goalRows.setPage} label="goals" />
+
+      <Modal open={modal === 'new'} onClose={() => setModal(null)} title="New savings goal">
+        <form data-testid="goal-form" onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          const f = e.currentTarget as unknown as Record<string, { value: string }>;
+          const name = (f.gname?.value ?? '');
+          const targetAmount = Number(f.gtarget?.value ?? 0);
+          const monthlyPlanned = Number(f.gmonthly?.value ?? 0);
+          const targetDate = f.gdate?.value ? f.gdate.value : '';
+          const accountId = fundingWallet;
+          create.mutate({
+            name: name.replace(/[<>]/g, ''), currency: 'USD', targetAmount: Math.abs(Number.isFinite(targetAmount) ? targetAmount : 0),
+            monthlyPlanned: Math.abs(Number.isFinite(monthlyPlanned) ? monthlyPlanned : 0),
+            ...(targetDate ? { targetDate } : {}), ...(accountId ? { accountId } : {}),
+          });
+        }} className="space-y-3">
+          <div>
+            <label className="label">Goal name</label>
+            <input name="gname" className="input" required placeholder="e.g. Ops reserve buffer" data-testid="goal-name" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Target (USD)</label>
+              <input name="gtarget" type="number" className="input" min={1} step="0.01" required data-testid="goal-target" />
+            </div>
+            <div>
+              <label className="label">Monthly plan</label>
+              <input name="gmonthly" type="number" className="input" min={0} step="0.01" defaultValue={0} data-testid="goal-monthly" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Target date</label>
+              <input name="gdate" type="date" className="input" data-testid="goal-date" />
+            </div>
+            <div>
+              <label className="label">Funding wallet</label>
+              <select
+                data-testid="goal-wallet"
+                aria-label="Funding wallet"
+                className="input"
+                value={fundingWallet}
+                onChange={e => setFundingWallet(e.target.value)}
+              >
+                <option value="">— fund later —</option>
+                {(wallets ?? []).map((w: Wallet) => <option key={w.id} value={w.id}>{w.label} · {w.currency}</option>)}
+              </select>
+            </div>
+          </div>
+          {create.isError && <div className="text-xs font-medium text-red-500">{create.error instanceof Error ? create.error.message : 'Create failed'}</div>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-ghost !py-2 text-sm" onClick={() => { setModal(null); setFundingWallet(''); }}>Cancel</button>
+            <button className="btn-primary !py-2 text-sm" disabled={create.isPending}>{create.isPending ? 'Creating…' : 'Create goal'}</button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

@@ -7,7 +7,7 @@
 // Data comes from GET /api/fund-flow/today (features.ts), not hardcoded.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Building2, Landmark, Wallet } from 'lucide-react';
+import { Activity, Building2, Landmark, TrendingDown, TrendingUp, TriangleAlert, Wallet } from 'lucide-react';
 import type { TodayFundFlow } from '@sweeppro/shared';
 import { fmtMoney } from './ui';
 import { Sparkline } from './charts';
@@ -41,10 +41,11 @@ export function FundFlowKpis({ kpis }: { kpis: TodayFundFlow['kpis'] }) {
         <div key={t.label} className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">{t.label}</div>
           <div className="mt-1 flex items-end justify-between gap-2">
-            <div className="font-heading text-2xl font-extrabold">{t.value}</div>
+            <div className="font-heading text-2xl font-extrabold tabular-nums tracking-tight">{t.value}</div>
             {t.delta != null && t.delta !== 0 && (
-              <span className={`text-xs font-bold ${t.delta >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-                {t.delta >= 0 ? '▲' : '▼'} {Math.abs(t.delta).toFixed(1)}%
+              <span className={`inline-flex items-center gap-0.5 text-xs font-bold ${t.delta >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                {t.delta >= 0 ? <TrendingUp className="h-3 w-3" aria-hidden="true" /> : <TrendingDown className="h-3 w-3" aria-hidden="true" />}
+                {Math.abs(t.delta).toFixed(1)}%
               </span>
             )}
           </div>
@@ -152,9 +153,9 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
   }
 
   return (
-    <div className={embedded ? '' : 'card p-6'}>
+    <div className={embedded ? '' : 'card p-5'}>
       {/* header */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           {!embedded && <Activity size={20} className="text-accent" />}
           {!embedded && <h2 className="text-lg font-semibold">Fund Flow Visualization</h2>}
@@ -247,6 +248,7 @@ const FEED_STATUS: Record<string, { dot: string; label: string }> = {
   returned: { dot: 'bg-blue-500', label: 'Returned' },
   earned: { dot: 'bg-emerald-500', label: 'Completed' },
   failed: { dot: 'bg-red-500', label: 'Failed' },
+  cancelled: { dot: 'bg-gray-500', label: 'Cancelled' },
 };
 
 export function LiveTransactionFeed({ items }: { items: TodayFundFlow['recent'] }) {
@@ -273,7 +275,7 @@ export function LiveTransactionFeed({ items }: { items: TodayFundFlow['recent'] 
                   <div className="text-xs text-muted">{new Date(t.at).toLocaleTimeString()}</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-sm font-bold">{usd(t.amount)}</div>
+                  <div className="text-sm font-bold tabular-nums">{usd(t.amount)}</div>
                   <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[11px] text-muted">
                     <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
                     {st.label}
@@ -295,7 +297,7 @@ export function ViolationsStrip({ violations }: { violations: TodayFundFlow['vio
   return (
     <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
       <div className="mb-2 flex items-center gap-2 text-sm font-bold text-amber-600 dark:text-amber-400">
-        ⚠ {violations.length} alert{violations.length > 1 ? 's' : ''} firing
+        <TriangleAlert className="h-4 w-4" aria-hidden="true" /> {violations.length} alert{violations.length > 1 ? 's' : ''} firing
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {violations.map(v => (

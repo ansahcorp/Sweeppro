@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Download } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AuditEvent } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, Td, Th, fmtDate } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
 import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps } from '../../components/charts';
 
 const CATEGORIES = [
@@ -33,6 +35,10 @@ export default function AuditTrail() {
   const filtered = events?.filter(e =>
     !search || `${e.action} ${e.entity} ${e.entityId} ${e.detail ?? ''}`.toLowerCase().includes(search.toLowerCase())
   ) ?? [];
+  // Truncate the (already filtered) table to 20 rows per display; the pager
+  // resets whenever category/status/search change so users never land on an
+  // empty page after adjusting filters.
+  const tablePage = usePagedRows(filtered, [category, status, search, filtered.length]);
 
   // Event activity — counts per category, stacked by status, from the loaded audit page.
   const activity = useMemo(() => {
@@ -68,7 +74,7 @@ export default function AuditTrail() {
       <PageHeader
         title="Audit Trail"
         subtitle="Immutable, hash-chained log of every action on your account."
-        action={<button className="btn-ghost" onClick={exportLogs}>⬇ Export logs</button>}
+        action={<button className="btn-ghost inline-flex items-center gap-1.5" onClick={exportLogs}><Download className="h-4 w-4" strokeWidth={2} aria-hidden="true" />Export logs</button>}
       />
 
       {/* Filters */}
@@ -79,11 +85,18 @@ export default function AuditTrail() {
             {label}
           </button>
         ))}
-        <select className="input ml-auto !w-32 !py-2 text-xs" value={status} onChange={e => setStatus(e.target.value)}>
-          <option value="all">All statuses</option>
-          <option value="success">Success</option>
-          <option value="failed">Failed</option>
-        </select>
+        <span className="ml-auto !w-32">
+          <Combobox
+            value={status}
+            onChange={setStatus}
+            ariaLabel="Status filter"
+            options={[
+              { value: 'all', label: 'All statuses' },
+              { value: 'success', label: 'Success' },
+              { value: 'failed', label: 'Failed' },
+            ]}
+          />
+        </span>
         <input className="input !w-56 !py-2 text-xs" placeholder="Search events…" value={search} onChange={e => setSearch(e.target.value)} />
       </div>
 
@@ -116,7 +129,7 @@ export default function AuditTrail() {
                 <tr><Th>Timestamp</Th><Th>Event</Th><Th>Category</Th><Th>IP</Th><Th>Status</Th><Th>Hash</Th></tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filtered.map(e => (
+                {tablePage.pageRows.map(e => (
                   <tr key={e.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(e)}>
                     <Td className="whitespace-nowrap text-muted">{fmtDate(e.createdAt)}</Td>
                     <Td className="font-medium">{e.action}<span className="block text-xs text-muted">{e.entity}:{e.entityId}</span></Td>
@@ -128,7 +141,11 @@ export default function AuditTrail() {
                 ))}
               </tbody>
             </table>
+            {tablePage.pageRows.length === 0 && (
+              <div className="py-10 text-center text-sm text-muted">No events match your filters.</div>
+            )}
           </div>
+          <TablePager page={tablePage.page} pageCount={tablePage.pageCount} total={tablePage.total} setPage={tablePage.setPage} label="events" />
         </div>
       )}
 

@@ -1,9 +1,15 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, X } from 'lucide-react';
 import type { GlobalSettings } from '@sweeppro/shared';
 import { PLAN_FEATURES } from '@sweeppro/shared';
 import { api } from '../../api';
+import { Combobox } from '../../components/Combobox';
 import { Badge, PageHeader, Spinner } from '../../components/ui';
+import LegalDocEditor from './LegalDocEditor';
+import BrandingUploader from './BrandingUploader';
+
+const TZ_OPTIONS = ['America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Africa/Lagos', 'Asia/Singapore', 'UTC'];
 
 type Section = 'branding' | 'localization' | 'email' | 'sms' | 'notifications' | 'security' | 'api' | 'pricing' | 'legal' | 'data';
 
@@ -19,6 +25,78 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'legal', label: 'Legal' },
   { id: 'data', label: 'Data Management' },
 ];
+
+/** Faithful HTML mirror of the branded executive-report PDF's letterhead
+ *  (reports.ts drawRunningHeader / drawRunningFooter): 4px brand bar, admin
+ *  logo image with the S-mark fallback, wordmark + custom domain, report-
+ *  title/window meta recolored live, hairline rule, and the system-info
+ *  footer with page numbering. Rendered from the LIVE form values so admins
+ *  preview exactly what scheduled PDFs will carry before they hit Save.
+ *  PDF fidelity note baked into the callout: PDFKit can only embed
+ *  PNG/JPEG — SVG/broken URLs fall back to the S-mark, mirrored here via
+ *  the same fallback rule (the preview's onerror reproduces it). */
+const SAMPLE_REPORT = { title: 'Weekly Performance Digest', window: '2026-10-05 → 2026-10-11' };
+
+function LetterheadPreview({ form, brokenLogo, onLogoError, onLogoLoad }: {
+  form: GlobalSettings;
+  brokenLogo: string;
+  onLogoError: () => void;
+  onLogoLoad: () => void;
+}) {
+  const b = form.branding;
+  const logoUrl = (b.logoUrl ?? '').trim();
+  const showLogo = !!logoUrl && brokenLogo !== logoUrl;
+  const domain = (b.customDomain ?? '').trim() || 'app.sweeppro.com';
+  return (
+    <div className="rounded-2xl border border-border p-4 bg-raised/60">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-semibold uppercase tracking-wide text-muted">Letterhead preview — branded PDF header</div>
+        <span className="text-[10px] text-muted">live as you edit · applied to reports on Save</span>
+      </div>
+      <div className="mt-3 overflow-hidden rounded-xl border border-border bg-white text-[#111827] shadow-sm">
+        {/* Brand bar (drawn across the top of every PDF page) */}
+        <div className="h-1" style={{ background: b.primaryColor }} />
+        {/* Running header */}
+        <div className="flex items-start justify-between px-5 pt-2.5 pb-2">
+          <div className="flex items-center gap-2">
+            {showLogo ? (
+              <img key={logoUrl} src={logoUrl} alt="" className="h-6 w-6 object-contain" onError={onLogoError} onLoad={onLogoLoad} />
+            ) : (
+              <div className="flex h-6 w-6 items-center justify-center rounded" style={{ background: b.primaryColor }}>
+                <span className="text-sm font-extrabold text-white">S</span>
+              </div>
+            )}
+            <div className="leading-tight">
+              <div className="text-[11px] font-extrabold" style={{ color: b.primaryColor }}>{b.platformName || 'SweepPro'}</div>
+              <div className="text-[8px] text-gray-500">{domain}</div>
+            </div>
+          </div>
+          <div className="text-right leading-tight">
+            <div className="text-[8px] text-gray-500">Report: {SAMPLE_REPORT.title}</div>
+            <div className="text-[8px] font-semibold" style={{ color: b.accentColor }}>{SAMPLE_REPORT.window}</div>
+          </div>
+        </div>
+        <div className="mx-5 border-t border-gray-200" />
+        {/* Sample body so the block reads as a document, not a toolbar */}
+        <div className="px-5 py-1.5 text-center text-[8px] uppercase tracking-widest text-gray-400">
+          1. Executive summary — sweeps · volume · interest · fees
+        </div>
+        {/* Footer (second pass, every page) */}
+        <div className="px-5 pb-2.5">
+          <div className="border-t border-gray-200 pt-1.5 flex items-center justify-between text-[8px] text-gray-500">
+            <span>{b.platformName || 'SweepPro'} · {domain} · generated 07:00 UTC</span>
+            <span className="font-bold" style={{ color: b.primaryColor }}>Page 1 of 1</span>
+          </div>
+        </div>
+      </div>
+      <p className="mt-2 text-[10px] text-muted">
+        PNG/JPEG logos embed in the PDF directly; SVG or unreachable URLs fall back to the S-mark —
+        a failed preview logo collapses the same way. Colors drive the brand bar, wordmark, report
+        window and page numbers.
+      </p>
+    </div>
+  );
+}
 
 function Toggle({ on, onClick, disabledLabel }: { on: boolean; onClick: () => void; disabledLabel?: string }) {
   return (
@@ -37,6 +115,10 @@ export default function GlobalSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [testTo, setTestTo] = useState('');
+  // Tracks the last logo URL that failed to load in the letterhead preview
+  // (PNG/JPEG can render in <img>; failed/broken URLs fall back to the S-mark,
+  // mirroring how the PDF renderer falls back when a logo is unfetchable).
+  const [brokenLogo, setBrokenLogo] = useState('');
 
   useEffect(() => { if (gs) setForm({ ...gs }); }, [gs]);
 
@@ -66,8 +148,9 @@ export default function GlobalSettingsPage() {
         title="Global Settings"
         subtitle="Platform-wide configuration: branding, localization, email/SMS providers, security, pricing, legal, and data."
         action={
-          <button className="btn-primary" form="gs-form" type="submit" disabled={save.isPending}>
-            {save.isPending ? 'Saving…' : saved ? '✓ Saved' : `Save ${SECTIONS.find(s => s.id === section)?.label}`}
+          <button className="btn-primary inline-flex items-center gap-1.5" form="gs-form" type="submit" disabled={save.isPending}>
+            {!save.isPending && saved && <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />}
+            {save.isPending ? 'Saving…' : saved ? 'Saved' : `Save ${SECTIONS.find(s => s.id === section)?.label}`}
           </button>
         }
       />
@@ -102,6 +185,15 @@ export default function GlobalSettingsPage() {
                 <label className="label">Favicon URL</label>
                 <input className="input" value={form.branding.faviconUrl} onChange={e => set('branding', { faviconUrl: e.target.value })} placeholder="https://…/favicon.ico" />
               </div>
+              <div className="sm:col-span-2">
+                <label className="label">Or upload from a file</label>
+                <BrandingUploader
+                  logoUrl={form.branding.logoUrl ?? ''}
+                  faviconUrl={form.branding.faviconUrl ?? ''}
+                  onLogo={v => set('branding', { logoUrl: v })}
+                  onFavicon={v => set('branding', { faviconUrl: v })}
+                />
+              </div>
               <div>
                 <label className="label">Primary color</label>
                 <div className="flex gap-2">
@@ -117,22 +209,11 @@ export default function GlobalSettingsPage() {
                 </div>
               </div>
             </div>
-            {/* Live brand preview */}
-            <div className="rounded-2xl border border-border p-5" style={{ background: `linear-gradient(135deg, ${form.branding.primaryColor}14, ${form.branding.accentColor}14)` }}>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted">Live preview</div>
-              <div className="mt-3 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl text-lg font-extrabold text-white" style={{ background: form.branding.primaryColor }}>
-                  {form.branding.platformName[0] ?? 'S'}
-                </div>
-                <div>
-                  <div className="font-extrabold">{form.branding.platformName || 'Platform'}</div>
-                  <div className="text-xs text-muted">{form.branding.tagline}</div>
-                </div>
-                <span className="ml-auto rounded-full px-3 py-1 text-xs font-bold text-white" style={{ background: form.branding.accentColor }}>
-                  5.1% APY
-                </span>
-              </div>
-            </div>
+            {/* Live letterhead preview — mirrors the branded executive-report
+                PDF's running header + footer (reports.ts drawRunningHeader /
+                drawRunningFooter) 1:1, driven by the LIVE form values so admins
+                see exactly what every scheduled PDF will carry as they edit. */}
+            <LetterheadPreview form={form} brokenLogo={brokenLogo} onLogoError={() => setBrokenLogo(form.branding.logoUrl ?? '')} onLogoLoad={() => setBrokenLogo('')} />
             <div>
               <label className="label">Login hero headline</label>
               <input className="input" value={form.branding.loginHeroHeadline} onChange={e => set('branding', { loginHeroHeadline: e.target.value })} />
@@ -152,7 +233,9 @@ export default function GlobalSettingsPage() {
               </div>
               <div className="flex items-end gap-2">
                 <Badge tone={form.branding.customDomainVerified ? 'green' : 'gold'}>
-                  {form.branding.customDomainVerified ? '✓ Domain verified' : 'DNS verification pending'}
+                  {form.branding.customDomainVerified
+                    ? <span className="inline-flex items-center gap-1"><Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />Domain verified</span>
+                    : 'DNS verification pending'}
                 </Badge>
               </div>
             </div>
@@ -164,9 +247,12 @@ export default function GlobalSettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label">Default language</label>
-              <select className="input" value={form.localization.defaultLanguage} onChange={e => set('localization', { defaultLanguage: e.target.value })}>
-                {form.localization.enabledLanguages.map(l => <option key={l}>{l}</option>)}
-              </select>
+              <Combobox
+                value={form.localization.defaultLanguage}
+                onChange={v => set('localization', { defaultLanguage: v })}
+                ariaLabel="Default language"
+                options={form.localization.enabledLanguages.map(l => ({ value: l, label: l }))}
+              />
             </div>
             <div>
               <label className="label">Enabled languages</label>
@@ -176,7 +262,8 @@ export default function GlobalSettingsPage() {
                     {l}
                     {form.localization.enabledLanguages.length > 1 && (
                       <button type="button" className="text-muted hover:text-red-500"
-                        onClick={() => set('localization', { enabledLanguages: form.localization.enabledLanguages.filter(x => x !== l) })}>✕</button>
+                        aria-label={`Remove ${l}`}
+                        onClick={() => set('localization', { enabledLanguages: form.localization.enabledLanguages.filter(x => x !== l) })}><X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" /></button>
                     )}
                   </span>
                 ))}
@@ -189,33 +276,48 @@ export default function GlobalSettingsPage() {
             </div>
             <div>
               <label className="label">Default timezone</label>
-              <select className="input" value={form.localization.defaultTimezone} onChange={e => set('localization', { defaultTimezone: e.target.value })}>
-                {['America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Africa/Lagos', 'Asia/Singapore', 'UTC'].map(tz => <option key={tz}>{tz}</option>)}
-              </select>
+              <Combobox
+                value={form.localization.defaultTimezone}
+                onChange={v => set('localization', { defaultTimezone: v })}
+                ariaLabel="Default timezone"
+                options={TZ_OPTIONS.map(tz => ({ value: tz, label: tz }))}
+              />
             </div>
             <div>
               <label className="label">Default currency</label>
-              <select className="input" value={form.localization.defaultCurrency} onChange={e => set('localization', { defaultCurrency: e.target.value })}>
-                {['USD', 'EUR', 'GBP', 'NGN', 'SGD'].map(c => <option key={c}>{c}</option>)}
-              </select>
+              <Combobox
+                value={form.localization.defaultCurrency}
+                onChange={v => set('localization', { defaultCurrency: v })}
+                ariaLabel="Default currency"
+                options={['USD', 'EUR', 'GBP', 'NGN', 'SGD'].map(c => ({ value: c, label: c }))}
+              />
             </div>
             <div>
               <label className="label">Date format</label>
-              <select className="input" value={form.localization.dateFormat} onChange={e => set('localization', { dateFormat: e.target.value as GlobalSettings['localization']['dateFormat'] })}>
-                {['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'].map(f => <option key={f}>{f}</option>)}
-              </select>
+              <Combobox
+                value={form.localization.dateFormat}
+                onChange={v => set('localization', { dateFormat: v as GlobalSettings['localization']['dateFormat'] })}
+                ariaLabel="Date format"
+                options={['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'].map(f => ({ value: f, label: f }))}
+              />
             </div>
             <div>
               <label className="label">Number format</label>
-              <select className="input" value={form.localization.numberFormat} onChange={e => set('localization', { numberFormat: e.target.value as GlobalSettings['localization']['numberFormat'] })}>
-                {['1,234.56', '1.234,56', "1'234.56"].map(f => <option key={f}>{f}</option>)}
-              </select>
+              <Combobox
+                value={form.localization.numberFormat}
+                onChange={v => set('localization', { numberFormat: v as GlobalSettings['localization']['numberFormat'] })}
+                ariaLabel="Number format"
+                options={['1,234.56', '1.234,56', "1'234.56"].map(f => ({ value: f, label: f }))}
+              />
             </div>
             <div>
               <label className="label">First day of week</label>
-              <select className="input" value={form.localization.firstDayOfWeek} onChange={e => set('localization', { firstDayOfWeek: e.target.value as 'monday' | 'sunday' })}>
-                <option value="monday">Monday</option><option value="sunday">Sunday</option>
-              </select>
+              <Combobox
+                value={form.localization.firstDayOfWeek}
+                onChange={v => set('localization', { firstDayOfWeek: v as 'monday' | 'sunday' })}
+                ariaLabel="First day of week"
+                options={[{ value: 'monday', label: 'Monday' }, { value: 'sunday', label: 'Sunday' }]}
+              />
             </div>
           </div>
         )}
@@ -233,10 +335,16 @@ export default function GlobalSettingsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="label">Provider</label>
-                <select className="input" value={form.email.provider} onChange={e => set('email', { provider: e.target.value as GlobalSettings['email']['provider'] })}>
-                  <option value="smtp">SMTP (generic)</option><option value="sendgrid">SendGrid</option>
-                  <option value="postmark">Postmark</option><option value="ses">Amazon SES</option>
-                </select>
+                <Combobox
+                  value={form.email.provider}
+                  onChange={v => set('email', { provider: v as GlobalSettings['email']['provider'] })}
+                  ariaLabel="Email provider"
+                  options={[
+                    { value: 'smtp', label: 'SMTP (generic)' }, { value: 'maildog', label: 'MailDog (production relay)' },
+                    { value: 'sendgrid', label: 'SendGrid' }, { value: 'postmark', label: 'Postmark' },
+                    { value: 'ses', label: 'Amazon SES' },
+                  ]}
+                />
               </div>
               <div>
                 <label className="label">SMTP host</label>
@@ -252,9 +360,12 @@ export default function GlobalSettingsPage() {
               </div>
               <div>
                 <label className="label">Encryption</label>
-                <select className="input" value={form.email.encryption} onChange={e => set('email', { encryption: e.target.value as GlobalSettings['email']['encryption'] })}>
-                  <option value="tls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">None</option>
-                </select>
+                <Combobox
+                  value={form.email.encryption}
+                  onChange={v => set('email', { encryption: v as GlobalSettings['email']['encryption'] })}
+                  ariaLabel="Encryption"
+                  options={[{ value: 'tls', label: 'STARTTLS' }, { value: 'ssl', label: 'SSL/TLS' }, { value: 'none', label: 'None' }]}
+                />
               </div>
               <div>
                 <label className="label">From address</label>
@@ -298,10 +409,15 @@ export default function GlobalSettingsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="label">Provider</label>
-                <select className="input" value={form.sms.provider} onChange={e => set('sms', { provider: e.target.value as GlobalSettings['sms']['provider'] })}>
-                  <option value="twilio">Twilio</option><option value="africastalking">Africa's Talking</option>
-                  <option value="vonage">Vonage</option><option value="termii">Termii</option>
-                </select>
+                <Combobox
+                  value={form.sms.provider}
+                  onChange={v => set('sms', { provider: v as GlobalSettings['sms']['provider'] })}
+                  ariaLabel="SMS provider"
+                  options={[
+                    { value: 'twilio', label: 'Twilio' }, { value: 'africastalking', label: "Africa's Talking" },
+                    { value: 'vonage', label: 'Vonage' }, { value: 'termii', label: 'Termii' },
+                  ]}
+                />
               </div>
               <div>
                 <label className="label">Sender ID</label>
@@ -358,9 +474,12 @@ export default function GlobalSettingsPage() {
               </div>
               <div>
                 <label className="label">Weekly digest day</label>
-                <select className="input" value={form.notifications.digestDay} onChange={e => set('notifications', { digestDay: e.target.value as GlobalSettings['notifications']['digestDay'] })}>
-                  <option value="monday">Monday</option><option value="friday">Friday</option><option value="sunday">Sunday</option>
-                </select>
+                <Combobox
+                  value={form.notifications.digestDay}
+                  onChange={v => set('notifications', { digestDay: v as GlobalSettings['notifications']['digestDay'] })}
+                  ariaLabel="Weekly digest day"
+                  options={[{ value: 'monday', label: 'Monday' }, { value: 'friday', label: 'Friday' }, { value: 'sunday', label: 'Sunday' }]}
+                />
               </div>
             </div>
           </div>
@@ -449,9 +568,12 @@ export default function GlobalSettingsPage() {
             <div className="grid gap-4 sm:grid-cols-4">
               <div>
                 <label className="label">Billing currency</label>
-                <select className="input" value={form.pricing.currency} onChange={e => set('pricing', { currency: e.target.value })}>
-                  {['USD', 'EUR', 'GBP'].map(c => <option key={c}>{c}</option>)}
-                </select>
+                <Combobox
+                  value={form.pricing.currency}
+                  onChange={v => set('pricing', { currency: v })}
+                  ariaLabel="Billing currency"
+                  options={['USD', 'EUR', 'GBP'].map(c => ({ value: c, label: c }))}
+                />
               </div>
               <div>
                 <label className="label">Billing day of month</label>
@@ -521,33 +643,37 @@ export default function GlobalSettingsPage() {
           </>
         )}
 
-        {/* ---------------- Legal ---------------- */}
+        {/* ---------------- Legal — admin-editable text documents (CMS) ------- */}
         {section === 'legal' && (
           <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <LegalDocEditor />
+            <div className="rounded-xl border border-border p-4">
+              <div className="font-semibold">External links & banners</div>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                {([
+                  ['termsUrl', 'Terms of Service URL'],
+                  ['privacyUrl', 'Privacy Policy URL'],
+                  ['dpaUrl', 'Data Processing Agreement URL'],
+                ] as const).map(([key, label]) => (
+                  <div key={key}>
+                    <label className="label">{label}</label>
+                    <input className="input" value={form.legal[key]} onChange={e => set('legal', { [key]: e.target.value } as Partial<GlobalSettings['legal']>)} />
+                  </div>
+                ))}
+              </div>
               {([
-                ['termsUrl', 'Terms of Service URL'],
-                ['privacyUrl', 'Privacy Policy URL'],
-                ['dpaUrl', 'Data Processing Agreement URL'],
-              ] as const).map(([key, label]) => (
-                <div key={key}>
-                  <label className="label">{label}</label>
-                  <input className="input" value={form.legal[key]} onChange={e => set('legal', { [key]: e.target.value } as Partial<GlobalSettings['legal']>)} />
+                ['cookieBannerEnabled', 'Cookie consent banner', 'Shown to all EU/UK visitors on first visit'],
+                ['marketingOptOutLink', 'Marketing opt-out link', 'One-click unsubscribe link in all marketing email'],
+              ] as const).map(([key, label, hint]) => (
+                <div key={key} className="mt-3 flex items-center justify-between rounded-xl border border-border p-4">
+                  <div>
+                    <div className="font-semibold">{label}</div>
+                    <div className="text-xs text-muted">{hint}</div>
+                  </div>
+                  <Toggle on={form.legal[key] as unknown as boolean} onClick={() => set('legal', { [key]: !form.legal[key] } as Partial<GlobalSettings['legal']>)} />
                 </div>
               ))}
             </div>
-            {([
-              ['cookieBannerEnabled', 'Cookie consent banner', 'Shown to all EU/UK visitors on first visit'],
-              ['marketingOptOutLink', 'Marketing opt-out link', 'One-click unsubscribe link in all marketing email'],
-            ] as const).map(([key, label, hint]) => (
-              <div key={key} className="flex items-center justify-between rounded-xl border border-border p-4">
-                <div>
-                  <div className="font-semibold">{label}</div>
-                  <div className="text-xs text-muted">{hint}</div>
-                </div>
-                <Toggle on={form.legal[key]} onClick={() => set('legal', { [key]: !form.legal[key] } as Partial<GlobalSettings['legal']>)} />
-              </div>
-            ))}
           </div>
         )}
 
@@ -573,9 +699,12 @@ export default function GlobalSettingsPage() {
               </div>
               <div>
                 <label className="label">Data export format</label>
-                <select className="input" value={form.data.exportFormat} onChange={e => set('data', { exportFormat: e.target.value as GlobalSettings['data']['exportFormat'] })}>
-                  <option value="json">JSON</option><option value="csv">CSV</option><option value="both">Both</option>
-                </select>
+                <Combobox
+                  value={form.data.exportFormat}
+                  onChange={v => set('data', { exportFormat: v as GlobalSettings['data']['exportFormat'] })}
+                  ariaLabel="Data export format"
+                  options={[{ value: 'json', label: 'JSON' }, { value: 'csv', label: 'CSV' }, { value: 'both', label: 'Both' }]}
+                />
               </div>
             </div>
             <div className="flex items-center justify-between rounded-xl border border-border p-4">

@@ -1,21 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, CircleCheck } from 'lucide-react';
 import type { DiditStatusDto } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner } from '../../components/ui';
+import { StateBadge } from '../../components/StateBadge';
 
-const STATUS_TONE: Record<string, 'green' | 'gold' | 'blue' | 'red' | 'gray'> = {
-  Approved: 'green',
-  'In Review': 'blue',
-  Declined: 'red',
-  'Not Started': 'gray',
-  'In Progress': 'gold',
-  'Awaiting User': 'gold',
-  Resubmitted: 'gold',
-  Abandoned: 'gray',
-  Expired: 'red',
-  'Kyc Expired': 'red',
-};
+// Status label/tone come from the shared Didit lifecycle (StateBadge).
 
 export default function Verification() {
   const qc = useQueryClient();
@@ -58,10 +49,11 @@ export default function Verification() {
         subtitle="A one-time government-ID check that keeps your treasury account secure"
         action={
           session ? (
-            <Badge tone={STATUS_TONE[session.status] ?? 'gray'}>
-              {session.status}
-              {session.environment === 'sandbox' ? ' · sandbox' : ''}
-            </Badge>
+            <StateBadge
+              lifecycle="didit"
+              state={session.status}
+              suffix={session.environment === 'sandbox' ? ' · sandbox' : ''}
+            />
           ) : undefined
         }
       />
@@ -69,7 +61,7 @@ export default function Verification() {
       {data.verified ? (
         <div className="card space-y-4 p-6">
           <div className="flex items-center gap-3">
-            <span className="text-2xl">✅</span>
+            <CircleCheck className="h-8 w-8 text-accent" strokeWidth={1.75} aria-hidden="true" />
             <div>
               <h2 className="font-semibold">Identity verified</h2>
               <p className="text-sm text-muted">Your account is fully unlocked — no further action needed.</p>
@@ -97,7 +89,7 @@ export default function Verification() {
                 You have an unfinished verification session
                 {session.completedAt ? '' : ' — you can resume it right where you left off'}.
               </span>
-              <Badge tone={STATUS_TONE[session.status] ?? 'gold'}>{session.status}</Badge>
+              <StateBadge lifecycle="didit" state={session.status} />
             </div>
           )}
 
@@ -139,7 +131,8 @@ export default function Verification() {
               disabled={!consented || start.isPending || !data.configured}
               onClick={() => start.mutate()}
             >
-              {start.isPending ? 'Starting…' : active ? 'Resume verification →' : 'Start verification →'}
+              {start.isPending ? 'Starting…' : active ? 'Resume verification' : 'Start verification'}
+              {!start.isPending && <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />}
             </button>
             {!data.configured && (
               <span className="text-xs text-muted">Verification is temporarily unavailable — try again later.</span>

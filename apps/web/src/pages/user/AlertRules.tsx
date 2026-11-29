@@ -1,8 +1,9 @@
 import { FormEvent, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AlertRule, AlertRuleType } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, EmptyState, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, EmptyState, LoadMoreFooter, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
 
 const TYPES: { value: AlertRuleType; label: string; hint: string; needsThreshold: boolean }[] = [
   { value: 'balance_below', label: 'Balance falls below', hint: 'Fire when an account or wallet drops under a floor', needsThreshold: true },
@@ -18,7 +19,16 @@ const TYPE_TONE: Record<AlertRuleType, 'green' | 'gold' | 'blue' | 'red' | 'gray
 
 export default function AlertRules() {
   const qc = useQueryClient();
-  const { data: rules, isLoading } = useQuery({ queryKey: ['alert-rules'], queryFn: () => api.get<AlertRule[]>('/alert-rules') });
+  // Cursor-paginated rules list: 20 per page, Load-more pulls the rest.
+  const { data: pages, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['alert-rules'],
+    queryFn: ({ pageParam }) => api.get<{ data: AlertRule[]; nextCursor?: string; total: number }>(
+      `/alert-rules?limit=20${pageParam ? `&cursor=${pageParam}` : ''}`),
+    initialPageParam: '' as string,
+    getNextPageParam: last => last.nextCursor ?? undefined,
+  });
+  const rules = pages?.pages.flatMap(p => p.data);
+  const rulesTotal = pages?.pages[0]?.total ?? 0;
 
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState<{ type: AlertRuleType; label: string; threshold: number; currency: string; inApp: boolean; email: boolean }>({
@@ -72,6 +82,7 @@ export default function AlertRules() {
         {(rules ?? []).length === 0 ? (
           <EmptyState icon="◔" title="No alert rules" hint="Create a rule to get notified before idle cash or shortfalls become a problem." />
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-raised">
@@ -97,6 +108,16 @@ export default function AlertRules() {
               </tbody>
             </table>
           </div>
+          {(rules?.length ?? 0) > 0 && (
+            <LoadMoreFooter
+              shown={rules?.length ?? 0}
+              total={rulesTotal}
+              hasMore={!!hasNextPage}
+              loading={isFetchingNextPage}
+              onLoadMore={() => fetchNextPage()}
+            />
+          )}
+          </>
         )}
       </div>
 
@@ -104,9 +125,12 @@ export default function AlertRules() {
         <form onSubmit={submit} className="space-y-4">
           <div>
             <label className="label">Rule type</label>
-            <select className="input" value={form.type} onChange={e => setForm({ ...form, type: e.target.value as AlertRuleType })}>
-              {TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </select>
+            <Combobox
+              value={form.type}
+              onChange={v => setForm({ ...form, type: v as AlertRuleType })}
+              ariaLabel="Rule type"
+              options={TYPES.map(t => ({ value: t.value, label: t.label, keywords: t.hint }))}
+            />
             <div className="mt-1 text-xs text-muted">{TYPES.find(t => t.value === form.type)?.hint}</div>
           </div>
           <div>
@@ -123,9 +147,12 @@ export default function AlertRules() {
               {(form.type === 'balance_below' || form.type === 'balance_above') && (
                 <div>
                   <label className="label">Currency</label>
-                  <select className="input" value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>
-                    {['USD', 'EUR', 'GBP', 'CAD', 'NGN', 'SGD'].map(c => <option key={c}>{c}</option>)}
-                  </select>
+                  <Combobox
+                    value={form.currency}
+                    onChange={v => setForm({ ...form, currency: v })}
+                    ariaLabel="Currency"
+                    options={['USD', 'EUR', 'GBP', 'CAD', 'NGN', 'SGD'].map(c => ({ value: c, label: c }))}
+                  />
                 </div>
               )}
             </div>

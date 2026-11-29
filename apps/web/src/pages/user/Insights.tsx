@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarDays, Check, Sparkles, Target, TrendingUp, TriangleAlert, Trophy, type LucideIcon } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AiSuggestion, AnomalyAlert, EngineForecastResponse, EngineOptimization, Portfolio, RepoMarketSnapshot, ScenarioResult } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, PageHeader, Spinner, StatCard, fmtMoney } from '../../components/ui';
+import { Badge, PageHeader, Spinner, StatCard, TablePager, fmtMoney, usePagedRows } from '../../components/ui';
 import { GlassChartCard, Sparkline } from '../../components/charts';
 import Reveal from '../../components/Reveal';
 
@@ -118,6 +119,8 @@ export default function Insights() {
 
   const tooltipStyle = { background: 'rgb(var(--c-surface))', border: '1px solid rgb(var(--c-border))', borderRadius: 12, fontSize: 12 };
   const openSuggestions = suggestions?.filter(s => !s.applied && !s.dismissed) ?? [];
+  const suggestionRows = usePagedRows(openSuggestions, [openSuggestions.length]);
+  const anomalyRows = usePagedRows(anomalies ?? [], [anomalies]);
   const efficiencyScore = 78;
 
   // Derived forecast stats — only valid when forecast is loaded
@@ -125,7 +128,15 @@ export default function Insights() {
   const maxBal = forecastReady ? Math.max(...f.points.map(p => p.projectedBalance)) : 0;
   const avgInflow = forecastReady ? f.points.reduce((a, p) => a + p.inflow, 0) / f.points.length : 0;
   const avgOutflow = forecastReady ? f.points.reduce((a, p) => a + p.outflow, 0) / f.points.length : 0;
-  const bandData = forecastReady ? f.points.map(p => ({ ...p, band: [p.lower ?? p.projectedBalance, p.upper ?? p.projectedBalance] as [number, number] })) : [];
+  // Confidence band in recharts-safe form: a TUPLE for dataKey is not
+  // supported by <Area> — recharts coerces it to NaN and breaks the Y domain
+  // ('$NaN' ticks under the Engine badge). The standard pattern is a stacked
+  // pair: invisible lower baseline + band height = upper − lower.
+  const bandData = forecastReady ? f.points.map(p => ({
+    ...p,
+    lower: p.lower ?? p.projectedBalance,
+    bandSize: Math.max(0, (p.upper ?? p.projectedBalance) - (p.lower ?? p.projectedBalance)),
+  })) : [];
 
   return (
     <div>
@@ -188,7 +199,8 @@ export default function Insights() {
                     <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" />
                     <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`} />
                     <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoney(v)} />
-                    <Area type="monotone" dataKey="band" stroke="#6366f1" strokeWidth={0} fill="#6366f1" fillOpacity={0.12} name="95% band" />
+                    <Area type="monotone" dataKey="lower" stackId="band" stroke="none" fill="none" isAnimationActive={false} />
+                    <Area type="monotone" dataKey="bandSize" stackId="band" stroke="none" fill="#6366f1" fillOpacity={0.12} name="95% band" />
                     <Area type="monotone" dataKey="projectedBalance" stroke="#10b981" strokeWidth={2} fill="url(#balGrad)" name="Projected balance" />
                   </AreaChart>
                 </ResponsiveContainer>
@@ -202,11 +214,11 @@ export default function Insights() {
                 ].map(([k, v]) => (
                   <div key={k} className="rounded-xl bg-raised px-3 py-2">
                     <div className="text-muted">{k}</div>
-                    <div className="mt-0.5 font-bold">{v}</div>
+                    <div className="mt-0.5 font-bold tabular-nums">{v}</div>
                   </div>
                 ))}
               </div>
-              <p className="mt-3 text-xs text-muted">✦ {f.method}</p>
+              <p className="mt-3 flex items-center gap-1 text-xs text-muted"><Sparkles className="h-3.5 w-3.5 text-accent" strokeWidth={2} aria-hidden="true" />{f.method}</p>
             </GlassChartCard>
           </Reveal>
 
@@ -229,7 +241,7 @@ export default function Insights() {
                 </ResponsiveContainer>
               </div>
               <p className="mt-3 text-sm text-muted">
-                ✦ Seasonal pattern: {f.weekdayProfile.filter(w => w.index > 1).sort((a, b) => b.index - a.index)[0]?.day ?? '—'}s run hottest (index {(f.weekdayProfile.filter(w => w.index > 1).sort((a, b) => b.index - a.index)[0]?.index ?? 1).toFixed(2)}) — consider a weekday-specific rule.
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={2} aria-hidden="true" /> Seasonal pattern: {f.weekdayProfile.filter(w => w.index > 1).sort((a, b) => b.index - a.index)[0]?.day ?? '—'}s run hottest (index {(f.weekdayProfile.filter(w => w.index > 1).sort((a, b) => b.index - a.index)[0]?.index ?? 1).toFixed(2)}) — consider a weekday-specific rule.
               </p>
             </GlassChartCard>
           </Reveal>
@@ -242,7 +254,7 @@ export default function Insights() {
             <Reveal variant="fade-up">
               <div className="card mb-6 border-accent/30 bg-gradient-to-br from-accent/5 to-transparent p-5">
                 <div className="flex items-center gap-2">
-                  <span className="text-lg text-accent">✦</span>
+                  <Sparkles className="h-5 w-5 text-accent" strokeWidth={2} aria-hidden="true" />
                   <h3 className="font-bold">{recommendation.headline}</h3>
                 </div>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{recommendation.detail}</p>
@@ -255,7 +267,7 @@ export default function Insights() {
                   ].map(([k, v]) => (
                     <div key={k} className="rounded-xl bg-raised px-3 py-2">
                       <div className="text-xs text-muted">{k}</div>
-                      <div className="mt-0.5 font-bold">{v}</div>
+                      <div className="mt-0.5 font-bold tabular-nums">{v}</div>
                     </div>
                   ))}
                 </div>
@@ -279,7 +291,7 @@ export default function Insights() {
           </Reveal>
           <Reveal variant="fade-up" delay={200}>
             <div className="space-y-4">
-            {openSuggestions.map(s => (
+            {suggestionRows.pageRows.map(s => (
               <div key={s.id} className="card p-5">
                 <div className="flex items-start justify-between gap-4">
                   <h3 className="font-bold">{s.title}</h3>
@@ -294,14 +306,15 @@ export default function Insights() {
               </div>
             ))}
             {openSuggestions.length === 0 && (
-              <div className="card p-8 text-center text-sm text-muted">All suggestions handled — your strategy is fully optimized. ✦</div>
+              <div className="card p-8 text-center text-sm text-muted">All suggestions handled — your strategy is fully optimized. <Sparkles className="ml-1 inline h-4 w-4 align-[-3px] text-accent" strokeWidth={2} aria-hidden="true" /></div>
             )}
             {suggestions?.filter(s => s.applied).map(s => (
               <div key={s.id} className="rounded-2xl border border-accent/20 bg-accent/5 p-4 text-sm">
-                ✓ Applied — {s.title}
+                <span className="inline-flex items-center gap-1"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Applied</span> — {s.title}
               </div>
             ))}
             </div>
+            <TablePager page={suggestionRows.page} pageCount={suggestionRows.pageCount} total={suggestionRows.total} setPage={suggestionRows.setPage} label="suggestions" />
           </Reveal>
         </>
       )}
@@ -313,14 +326,14 @@ export default function Insights() {
               <h2 className="mb-1 font-bold">Pattern Recognition</h2>
             <p className="mb-4 text-sm text-muted">Recurring behaviors identified in your sweep activity by the trend engine.</p>
             <div className="space-y-3">
-              {[
-                { icon: '📅', insight: `Sweeps on ${(() => { const top = f.weekdayProfile.slice(1, 6).sort((a, b) => b.avg - a.avg)[0]; return top?.day ?? '—'; })()}s run ${(() => { const wd = f.weekdayProfile.slice(1, 6); const top = [...wd].sort((a, b) => b.avg - a.avg)[0]; const avg = wd.reduce((a, w) => a + w.avg, 0) / wd.length; return top && avg ? Math.round(((top.avg - avg) / avg) * 100) : 0; })()}% higher than your weekday average.` },
-                { icon: '🎯', insight: `Your modelled optimal sweep threshold is ${fmtMoney(recommendation?.optimalThreshold ?? 500000)} — excess cash above your current rule sits idle ${Math.round(65)}% of nights.` },
-                { icon: '📈', insight: `Balance trend is ${f.trendPerDay >= 0 ? 'rising' : 'declining'} ${fmtMoney(Math.abs(f.trendPerDay))}/day — ${f.trendPerDay >= 0 ? 'consider raising thresholds to sweep more' : 'tighten buffers to preserve liquidity'}.` },
-                { icon: '🏆', insight: 'Efficiency rank: top 25% of comparable corporate treasurers (anonymized peer benchmark).', },
-              ].map((t, i) => (
+              {([
+                { icon: CalendarDays, insight: `Sweeps on ${(() => { const top = f.weekdayProfile.slice(1, 6).sort((a, b) => b.avg - a.avg)[0]; return top?.day ?? '—'; })()}s run ${(() => { const wd = f.weekdayProfile.slice(1, 6); const top = [...wd].sort((a, b) => b.avg - a.avg)[0]; const avg = wd.reduce((a, w) => a + w.avg, 0) / wd.length; return top && avg ? Math.round(((top.avg - avg) / avg) * 100) : 0; })()}% higher than your weekday average.` },
+                { icon: Target, insight: `Your modelled optimal sweep threshold is ${fmtMoney(recommendation?.optimalThreshold ?? 500000)} — excess cash above your current rule sits idle ${Math.round(65)}% of nights.` },
+                { icon: TrendingUp, insight: `Balance trend is ${f.trendPerDay >= 0 ? 'rising' : 'declining'} ${fmtMoney(Math.abs(f.trendPerDay))}/day — ${f.trendPerDay >= 0 ? 'consider raising thresholds to sweep more' : 'tighten buffers to preserve liquidity'}.` },
+                { icon: Trophy, insight: 'Efficiency rank: top 25% of comparable corporate treasurers (anonymized peer benchmark).', },
+              ] as { icon: LucideIcon; insight: string }[]).map((t, i) => (
                 <div key={i} className="flex items-start gap-3 rounded-xl bg-raised px-4 py-3">
-                  <span className="text-lg">{t.icon}</span>
+                  <span className="mt-0.5 shrink-0 text-accent"><t.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></span>
                   <p className="text-sm leading-relaxed">{t.insight}</p>
                 </div>
               ))}
@@ -412,7 +425,7 @@ export default function Insights() {
                 ].map(([k, v]) => (
                   <div key={k} className="flex items-center justify-between rounded-xl bg-raised px-4 py-3">
                     <span className="text-sm text-muted">{k}</span>
-                    <span className="text-lg font-extrabold text-accent">{v}</span>
+                    <span className="text-lg font-extrabold tabular-nums text-accent">{v}</span>
                   </div>
                 ))}
                 {/* Deployment-basis breakdown — makes the number auditable */}
@@ -448,7 +461,7 @@ export default function Insights() {
 
       {tab === 'anomalies' && (
         <div className="space-y-4">
-          {anomalies?.map(a => (
+          {anomalyRows.pageRows.map(a => (
             <div key={a.id} className={`card border-l-4 p-5 ${a.severity === 'red' ? 'border-l-red-500' : a.severity === 'yellow' ? 'border-l-yellow-500' : 'border-l-blue-500'}`}>
               <div className="flex items-center justify-between">
                 <h3 className="font-bold">{a.title}</h3>
@@ -458,6 +471,7 @@ export default function Insights() {
               <p className="mt-2 text-sm"><span className="font-semibold">Suggested action:</span> {a.suggestedAction}</p>
             </div>
           ))}
+          <TablePager page={anomalyRows.page} pageCount={anomalyRows.pageCount} total={anomalyRows.total} setPage={anomalyRows.setPage} label="alerts" />
         </div>
       )}
     </div>
@@ -490,6 +504,8 @@ function RepoMarketsTab({ data, loading, error }: {
   loading: boolean;
   error: unknown;
 }) {
+  const opRows = usePagedRows(data?.operations ?? [], [data]);
+
   if (loading) return <Spinner />;
   if (error || !data) return (
     <div className="card p-8 text-center text-sm text-muted">
@@ -524,8 +540,9 @@ function RepoMarketsTab({ data, loading, error }: {
     <div className="space-y-6">
       {/* Stale-data banner */}
       {data.stale && (
-        <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-4 text-sm">
-          ⚠ Live sources partially unreachable — showing the last successful snapshot (fetched {new Date(data.fetchedAt).toLocaleString()}).
+        <div className="flex items-center gap-2 rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-4 text-sm">
+          <TriangleAlert className="h-4 w-4 shrink-0 text-yellow-500" strokeWidth={2} aria-hidden="true" />
+          <span>Live sources partially unreachable — showing the last successful snapshot (fetched {new Date(data.fetchedAt).toLocaleString()}).</span>
         </div>
       )}
 
@@ -637,7 +654,7 @@ function RepoMarketsTab({ data, loading, error }: {
         <Reveal variant="fade-up" delay={250}>
           <GlassChartCard title="Fed overnight reverse-repo operations" subtitle="Recent award rates and accepted amounts">
             <div className="space-y-2">
-              {data.operations.map(op => (
+              {opRows.pageRows.map(op => (
                 <div key={op.operationId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3 text-sm">
                   <div className="flex items-center gap-3">
                     <span className="font-mono text-xs text-muted">{op.operationId}</span>
@@ -652,6 +669,7 @@ function RepoMarketsTab({ data, loading, error }: {
                 </div>
               ))}
             </div>
+            <TablePager page={opRows.page} pageCount={opRows.pageCount} total={opRows.total} setPage={opRows.setPage} label="operations" />
           </GlassChartCard>
         </Reveal>
       )}
@@ -710,6 +728,7 @@ function BacktestTab() {
     queryKey: ['backtest'],
     queryFn: () => api.get<BacktestResult>('/market/repo/backtest'),
   });
+  const dayRows = usePagedRows(data?.days ?? [], [data]);
 
   if (isLoading) return <Spinner />;
   if (error) return (
@@ -796,7 +815,7 @@ function BacktestTab() {
                 </tr>
               </thead>
               <tbody>
-                {data.days.map(d => (
+                {dayRows.pageRows.map(d => (
                   <tr key={d.date} className="border-t border-border/50 transition hover:bg-accent/5">
                     <td className="py-1.5 pr-3 font-mono text-xs">{d.date}</td>
                     <td className="py-1.5 pr-3 text-right">{fmtMoney(d.sweptBalance)}</td>
@@ -816,6 +835,7 @@ function BacktestTab() {
               </tbody>
             </table>
           </div>
+          <TablePager page={dayRows.page} pageCount={dayRows.pageCount} total={dayRows.total} setPage={dayRows.setPage} label="days" />
         </GlassChartCard>
       </Reveal>
     </div>

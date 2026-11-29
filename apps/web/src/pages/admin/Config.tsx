@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, TriangleAlert } from 'lucide-react';
 import type { SystemConfig } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner } from '../../components/ui';
@@ -32,16 +33,17 @@ export default function Config() {
         title="System Configuration"
         subtitle="Core platform settings, feature flags, and global configurations."
         action={
-          <button className="btn-primary" onClick={() => save.mutate(undefined)} disabled={save.isPending}>
-            {save.isPending ? 'Saving…' : saved ? '✓ Saved' : 'Save configuration'}
+          <button className="btn-primary inline-flex items-center gap-1.5" onClick={() => save.mutate(undefined)} disabled={save.isPending}>
+            {!save.isPending && saved && <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />}
+            {save.isPending ? 'Saving…' : saved ? 'Saved' : 'Save configuration'}
           </button>
         }
       />
 
       {/* Maintenance mode banner */}
       {form.maintenance.enabled && (
-        <div className="mb-6 rounded-2xl border border-blue-500/40 bg-blue-500/5 px-4 py-3 text-sm font-semibold text-blue-500">
-          ⚠ Maintenance mode is ENABLED — new sweeps are paused platform-wide.
+        <div className="mb-6 flex items-center gap-2 rounded-2xl border border-blue-500/40 bg-blue-500/5 px-4 py-3 text-sm font-semibold text-blue-500">
+          <TriangleAlert className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" /> Maintenance mode is ENABLED — new sweeps are paused platform-wide.
         </div>
       )}
 

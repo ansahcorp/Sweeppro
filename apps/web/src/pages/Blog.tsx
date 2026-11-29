@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import SiteHeader from '../components/site/SiteHeader';
 import SiteFooter from '../components/site/SiteFooter';
 import CookieConsent from '../components/site/CookieConsent';
@@ -116,7 +117,7 @@ export default function Blog() {
           </div>
           <h2 className="mt-3 text-2xl font-extrabold tracking-tight md:text-3xl">{featured.title}</h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-muted">{featured.excerpt}</p>
-          <div className="mt-4 text-sm font-semibold text-accent">Read article →</div>
+          <div className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent">Read article <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></div>
         </button>
 
         {/* Category filter */}
@@ -140,7 +141,7 @@ export default function Blog() {
               <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">{p.excerpt.slice(0, 120)}…</p>
               <div className="mt-4 flex items-center justify-between text-xs text-muted">
                 <span>{p.author} · {p.readMinutes} min</span>
-                <span className="font-semibold text-accent">Read →</span>
+                <span className="inline-flex items-center gap-1 font-semibold text-accent">Read <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /></span>
               </div>
             </button>
           ))}

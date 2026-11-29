@@ -6,7 +6,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:4000',
+      // API_PORT lets a preview/dev session point at an API on another port
+      // (4000 stays the default for the standard setup).
+      '/api': `http://localhost:${process.env.API_PORT ?? 4000}`,
     },
   },
   build: {

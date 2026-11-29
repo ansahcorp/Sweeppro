@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DeliverySettings, GeneratedReport, ReportTemplate } from '@sweeppro/shared';
-import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, fmtDate, fmtMoney } from '../../components/ui';
+import { Download, Printer } from 'lucide-react';
+import type { DeliverySettings, GeneratedReport, ReportDeliveryRecord, ReportTemplate } from '@sweeppro/shared';
+import { api, getToken } from '../../api';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
+import { Cashflow13wChart } from '../../components/Cashflow13wChart';
 
 function downloadBlob(content: BlobPart, type: string, filename: string) {
   const blob = new Blob([content], { type });
@@ -12,7 +15,18 @@ function downloadBlob(content: BlobPart, type: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function downloadPdf(r: GeneratedReport) {
+async function downloadPdf(r: GeneratedReport) {
+  // Preferred path: the server-stored PDF (survives restarts, works for every
+  // persisted report). Falls back to the inline base64 on the report object.
+  try {
+    const res = await fetch(`/api/reports/${r.id}/pdf`, {
+      headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+    });
+    if (res.ok) {
+      downloadBlob(await res.blob(), 'application/pdf', `sweeppro-${r.templateId}-${r.from}_to_${r.to}.pdf`);
+      return;
+    }
+  } catch { /* fall through to inline base64 */ }
   if (!r.pdfBase64) return;
   const bin = atob(r.pdfBase64);
   const bytes = new Uint8Array(bin.length);
@@ -46,6 +60,14 @@ export default function Reports() {
   const { data: templates, isLoading } = useQuery({ queryKey: ['report-templates'], queryFn: () => api.get<ReportTemplate[]>('/reports/templates') });
   const { data: history } = useQuery({ queryKey: ['report-history'], queryFn: () => api.get<GeneratedReport[]>('/reports/history') });
   const { data: delivery } = useQuery({ queryKey: ['report-delivery'], queryFn: () => api.get<DeliverySettings>('/reports/delivery') });
+  // Scheduler's ledger of every branded-PDF delivery attempt (sent + failed).
+  const { data: deliveryHistory } = useQuery({
+    queryKey: ['report-delivery-history'],
+    queryFn: () => api.get<ReportDeliveryRecord[]>('/reports/delivery/history'),
+  });
+
+  const deliveryRows = usePagedRows(deliveryHistory ?? [], [deliveryHistory]);
+  const reportRows = usePagedRows(history ?? [], [history]);
 
   const [preview, setPreview] = useState<GeneratedReport | null>(null);
   const [range, setRange] = useState({ from: '', to: '' });
@@ -71,7 +93,7 @@ export default function Reports() {
     <div>
       <PageHeader title="Executive Reports" subtitle="Institutional-grade reporting computed from your live ledger — performance, risk, liquidity, fees, and recommendations, with PDF download and automated delivery." />
 
-      {/* Date range */}
+      {/* Date range filter — presets + explicit clear so the window is always visible */}
       <div className="card mb-6 flex flex-wrap items-end gap-4 p-5">
         <div>
           <label className="label">From</label>
@@ -81,9 +103,49 @@ export default function Reports() {
           <label className="label">To</label>
           <input className="input !w-44" type="date" value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} />
         </div>
-        <div className="text-xs text-muted">Optional — defaults to the last 30 days. Applies to all generated reports.</div>
+        <div className="flex flex-wrap gap-2">
+          {[
+            ['7d', 7],
+            ['30d', 30],
+            ['90d', 90],
+            ['WTD', 'wtd'],
+            ['MTD', 'mtd'],
+            ['QTD', 'qtd'],
+            ['YTD', 'ytd'],
+          ].map(([label, kind]) => (
+            <button key={label as string} type="button"
+              onClick={() => {
+                const now = new Date();
+                const to = now.toISOString().slice(0, 10);
+                let from: Date;
+                if (kind === 'wtd') { from = new Date(now); from.setDate(now.getDate() - ((now.getDay() + 6) % 7)); }
+                else if (kind === 'mtd') { from = new Date(now.getFullYear(), now.getMonth(), 1); }
+                else if (kind === 'qtd') { from = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1); }
+                else if (kind === 'ytd') { from = new Date(now.getFullYear(), 0, 1); }
+                else { from = new Date(now.getTime() - (kind as number) * 86400_000); }
+                setRange({ from: from.toISOString().slice(0, 10), to });
+              }}
+              className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted transition hover:border-accent/40 hover:text-accent">
+              {label}
+            </button>
+          ))}
+          {(range.from || range.to) && (
+            <button type="button" onClick={() => setRange({ from: '', to: '' })}
+              className="rounded-xl px-3 py-2 text-xs font-semibold text-muted hover:text-red-500">
+              Clear
+            </button>
+          )}
+        </div>
+        <div className="text-xs text-muted">
+          {range.from && range.to && range.from > range.to
+            ? <span className="text-red-500">From date is after To date — fix the range before generating.</span>
+            : (range.from || range.to ? `Window: ${range.from || '…'} → ${range.to || '…'}` : 'Optional — defaults to the last 30 days.')}
+        </div>
         {generate.isError && <div className="text-xs text-red-500">{(generate.error as Error).message}</div>}
       </div>
+
+      {/* 13-week cash-flow projection */}
+      <Cashflow13wChart className="mb-6" />
 
       {/* Templates */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -95,9 +157,10 @@ export default function Reports() {
             </div>
             <p className="mt-2 flex-1 text-sm text-muted">{t.description}</p>
             <div className="mt-3 text-xs text-muted">Audience: {t.audience}</div>
-            <button className="btn-primary mt-4 !py-2 text-xs" disabled={generate.isPending}
+            <button className="btn-primary mt-4 !py-2 text-xs"
+              disabled={generate.isPending || (!!range.from && !!range.to && range.from > range.to)}
               onClick={() => generate.mutate(t.id)}>
-              {generate.isPending ? 'Generating…' : 'Generate now'}
+              {generate.isPending ? 'Generating…' : range.from || range.to ? `Generate · ${range.from || '30d ago'} → ${range.to || 'today'}` : 'Generate now'}
             </button>
           </div>
         ))}
@@ -118,10 +181,25 @@ export default function Reports() {
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="label">Frequency</label>
-              <select className="input" value={delivery.frequency}
-                onChange={e => saveDelivery.mutate({ frequency: e.target.value as DeliverySettings['frequency'] })}>
-                <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
-              </select>
+              <Combobox
+                value={delivery.frequency}
+                onChange={v => saveDelivery.mutate({ frequency: v as DeliverySettings['frequency'] })}
+                ariaLabel="Report frequency"
+                options={[{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }]}
+              />
+            </div>
+            <div className="sm:col-span-1">
+              <label className="label">Report template</label>
+              <Combobox
+                value={delivery.templateId ?? 'auto'}
+                onChange={v => saveDelivery.mutate({ templateId: v === 'auto' ? '' : v })}
+                ariaLabel="Scheduled report template"
+                options={[
+                  { value: 'auto', label: `Auto (schedule default)` },
+                  ...(templates ?? []).map(t => ({ value: t.id, label: t.name, keywords: t.description })),
+                ]}
+              />
+              <div className="mt-1 text-xs text-muted">Choose which report the schedule emails — or leave it matching the frequency.</div>
             </div>
             <div>
               <label className="label">Recipients (comma-separated)</label>
@@ -138,12 +216,63 @@ export default function Reports() {
         </div>
       )}
 
+      {/* Delivery history — when the scheduler fired, who got the PDF, how big */}
+      {delivery && (
+        <div className="card mt-6 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4">
+            <h2 className="font-bold">Delivery history</h2>
+            <span className="text-xs text-muted">Scheduled deliveries · newest first</span>
+          </div>
+          {deliveryHistory && deliveryHistory.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-raised">
+                  <tr>
+                    <Th>Timestamp</Th>
+                    <Th>Schedule</Th>
+                    <Th>Recipients</Th>
+                    <Th className="text-right">PDF size</Th>
+                    <Th>Status</Th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {deliveryRows.pageRows.map((h, i) => (
+                    <tr key={`${h.at}-${i}`}>
+                      <Td className="whitespace-nowrap text-muted">{fmtDate(h.at)}</Td>
+                      <Td>
+                        <span className="font-semibold capitalize">{h.frequency}</span>
+                        <span className="block text-xs text-muted">{h.template}</span>
+                      </Td>
+                      <Td className="max-w-[260px] text-xs text-muted">
+                        <span title={h.recipients.join(', ')}>{h.recipients.join(', ') || '—'}</span>
+                      </Td>
+                      <Td className="text-right tabular-nums">{h.pdfSizeBytes > 0 ? `${Math.round(h.pdfSizeBytes / 1024)} KB` : '—'}</Td>
+                      <Td>
+                        <Badge tone={h.status === 'sent' ? 'green' : 'red'}>{h.status === 'sent' ? 'Delivered' : `Failed${h.error ? '' : ''}`}</Badge>
+                        {h.error && <span className="ml-2 text-xs text-red-500" title={h.error}>{h.error.slice(0, 60)}…</span>}
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-5 py-10 text-center text-sm text-muted">
+              {delivery.enabled
+                ? 'Scheduled — the next delivery will appear here after it fires.'
+                : 'Delivery is disabled — turn it on above to receive scheduled reports.'}
+            </div>
+          )}
+          <TablePager page={deliveryRows.page} pageCount={deliveryRows.pageCount} total={deliveryRows.total} setPage={deliveryRows.setPage} label="deliveries" />
+        </div>
+      )}
+
       {/* History */}
       <div className="card mt-6 overflow-hidden">
         <div className="border-b border-border px-5 py-4 font-bold">Report history</div>
         {history && history.length > 0 ? (
           <div className="divide-y divide-border">
-            {history.map(r => (
+            {reportRows.pageRows.map(r => (
               <div key={r.id} className="px-5 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -152,12 +281,10 @@ export default function Reports() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => setPreview(r)}>View</button>
-                    {r.pdfBase64 && (
-                      <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent" onClick={() => downloadPdf(r)}>⬇ PDF</button>
-                    )}
-                    <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40"
-                      onClick={() => downloadBlob(r.content, 'text/plain', `sweeppro-${r.templateId}-${r.to}.txt`)}>⬇ TXT</button>
-                    <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => printReport(r)}>🖨 Print</button>
+                    <button className="inline-flex items-center gap-1 rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent" onClick={() => downloadPdf(r)}><Download className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />PDF</button>
+                    <button className="inline-flex items-center gap-1 rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40"
+                      onClick={() => downloadBlob(r.content, 'text/plain', `sweeppro-${r.templateId}-${r.to}.txt`)}><Download className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />TXT</button>
+                    <button className="inline-flex items-center gap-1 rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => printReport(r)}><Printer className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />Print</button>
                   </div>
                 </div>
                 {r.meta && (
@@ -174,6 +301,7 @@ export default function Reports() {
         ) : (
           <div className="px-5 py-10 text-center text-sm text-muted">No reports generated yet — pick a template above.</div>
         )}
+        <TablePager page={reportRows.page} pageCount={reportRows.pageCount} total={reportRows.total} setPage={reportRows.setPage} label="reports" />
       </div>
 
       {/* Preview modal */}
@@ -198,11 +326,9 @@ export default function Reports() {
             <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap rounded-xl bg-raised p-4 font-mono text-xs leading-relaxed">{preview.content}</pre>
             <div className="flex flex-wrap justify-end gap-2">
               <button className="btn-ghost" onClick={() => setPreview(null)}>Close</button>
-              <button className="btn-ghost" onClick={() => printReport(preview)}>🖨 Print</button>
-              <button className="btn-ghost" onClick={() => downloadBlob(preview.content, 'text/plain', `sweeppro-${preview.templateId}-${preview.to}.txt`)}>⬇ TXT</button>
-              {preview.pdfBase64 && (
-                <button className="btn-primary" onClick={() => downloadPdf(preview)}>⬇ Download PDF</button>
-              )}
+              <button className="btn-ghost inline-flex items-center gap-1.5" onClick={() => printReport(preview)}><Printer className="h-4 w-4" strokeWidth={2} aria-hidden="true" />Print</button>
+              <button className="btn-ghost inline-flex items-center gap-1.5" onClick={() => downloadBlob(preview.content, 'text/plain', `sweeppro-${preview.templateId}-${preview.to}.txt`)}><Download className="h-4 w-4" strokeWidth={2} aria-hidden="true" />TXT</button>
+              <button className="btn-primary inline-flex items-center gap-1.5" onClick={() => downloadPdf(preview)}><Download className="h-4 w-4" strokeWidth={2} aria-hidden="true" />Download PDF</button>
             </div>
           </div>
         )}

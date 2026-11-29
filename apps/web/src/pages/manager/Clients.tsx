@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ManagerClient, Portfolio } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, fmtDate, fmtMoney } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, fmtDate, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
 
 const TIER_TONE = { institutional: 'green', professional: 'blue', standard: 'gray' } as const;
 const STATUS_TONE = { active: 'green', onboarding: 'gold', suspended: 'red' } as const;
@@ -34,9 +35,16 @@ export default function Clients() {
   const [commNote, setCommNote] = useState('');
   const [commChannel, setCommChannel] = useState('call');
 
+  const onboardingRows = (clients ?? []).filter(c => c.status === 'onboarding');
+  const onboarding = usePagedRows(onboardingRows, [onboardingRows.length]);
+  const clientTable = usePagedRows(clients ?? [], [clients?.length]);
+
   if (isLoading || !clients) return <Spinner />;
 
-  const totalManaged = clients.reduce((a, c) => a + c.totalAllocated, 0);
+  // Number()-coerce: manager API DECIMAL fields can arrive as strings, and
+  // string + number would concatenate the sum (same bug class fixed on
+  // Portfolios/Allocations).
+  const totalManaged = clients.reduce((a, c) => a + Number(c.totalAllocated), 0);
   const portName = (id: string) => portfolios?.find(p => p.id === id)?.name ?? id;
 
   return (
@@ -45,17 +53,17 @@ export default function Clients() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Total Clients" value={String(clients.length)} sub={`${clients.filter(c => c.status === 'onboarding').length} onboarding`} icon="☰" />
-        <StatCard label="Managed Allocations" value={fmtMoney(totalManaged)} icon="◈" />
+        <StatCard label="Managed Allocations" value={fmtMoneyShort(totalManaged)} icon="◈" />
         <StatCard label="Institutional" value={String(clients.filter(c => c.tier === 'institutional').length)} icon="❖" />
-        <StatCard label="Avg Allocation" value={fmtMoney(totalManaged / Math.max(1, clients.filter(c => c.status === 'active').length))} icon="≑" />
+        <StatCard label="Avg Allocation" value={fmtMoneyShort(totalManaged / Math.max(1, clients.filter(c => c.status === 'active').length))} icon="≑" />
       </div>
 
       {/* Onboarding queue */}
-      {clients.filter(c => c.status === 'onboarding').length > 0 && (
+      {onboardingRows.length > 0 && (
         <div className="card mt-6 p-5">
-          <h2 className="mb-3 font-bold">Onboarding Queue <span className="ml-1 rounded-full bg-yellow-500/10 px-2 py-0.5 text-xs text-yellow-600">{clients.filter(c => c.status === 'onboarding').length} pending</span></h2>
+          <h2 className="mb-3 font-bold">Onboarding Queue <span className="ml-1 rounded-full bg-yellow-500/10 px-2 py-0.5 text-xs text-yellow-600">{onboardingRows.length} pending</span></h2>
           <div className="space-y-2">
-            {clients.filter(c => c.status === 'onboarding').map(c => (
+            {onboarding.pageRows.map(c => (
               <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised px-4 py-3">
                 <div>
                   <div className="text-sm font-semibold">{c.name} — {c.organization}</div>
@@ -72,6 +80,7 @@ export default function Clients() {
               </div>
             ))}
           </div>
+          <TablePager page={onboarding.page} pageCount={onboarding.pageCount} total={onboarding.total} setPage={onboarding.setPage} label="pending" />
         </div>
       )}
 
@@ -84,17 +93,17 @@ export default function Clients() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {clients.map(c => (
+              {clientTable.pageRows.map(c => (
                 <tr key={c.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(c)}>
                   <td className="px-4 py-3">
                     <div className="text-sm font-medium">{c.name}</div>
                     <div className="text-xs text-muted">{c.organization}</div>
                   </td>
                   <td className="px-4 py-3"><Badge tone={TIER_TONE[c.tier]}>{c.tier}</Badge></td>
-                  <td className="px-4 py-3 text-sm font-semibold">{fmtMoney(c.totalAllocated)}</td>
+                  <td className="px-4 py-3 text-sm font-semibold">{fmtMoneyShort(c.totalAllocated)}</td>
                   <td className="px-4 py-3 text-xs text-muted">
                     {c.allocations.length
-                      ? c.allocations.map(a => `${portName(a.portfolioId)} (${fmtMoney(a.amount)})`).join(', ')
+                      ? c.allocations.map(a => `${portName(a.portfolioId)} (${fmtMoneyShort(a.amount)})`).join(', ')
                       : '—'}
                   </td>
                   <td className="px-4 py-3 text-sm capitalize text-muted">{c.preferences.riskAppetite}</td>
@@ -105,6 +114,7 @@ export default function Clients() {
             </tbody>
           </table>
         </div>
+        <TablePager page={clientTable.page} pageCount={clientTable.pageCount} total={clientTable.total} setPage={clientTable.setPage} label="clients" />
       </div>
 
       <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? `${detail.name} — ${detail.organization}` : ''}>
@@ -114,7 +124,7 @@ export default function Clients() {
               {[
                 ['Email', detail.email],
                 ['Tier', detail.tier],
-                ['Total allocated', fmtMoney(detail.totalAllocated)],
+                ['Total allocated', fmtMoneyShort(detail.totalAllocated)],
                 ['Client since', fmtDate(detail.since)],
                 ['Risk appetite', detail.preferences.riskAppetite],
                 ['Liquidity need', `${detail.preferences.liquidityNeedDays} days`],
@@ -134,7 +144,7 @@ export default function Clients() {
                   {detail.allocations.map(a => (
                     <div key={a.portfolioId} className="flex justify-between rounded-xl bg-raised px-3 py-2">
                       <span>{portName(a.portfolioId)}</span>
-                      <span className="font-semibold">{fmtMoney(a.amount)}</span>
+                      <span className="font-semibold">{fmtMoneyShort(a.amount)}</span>
                     </div>
                   ))}
                 </div>
@@ -156,9 +166,17 @@ export default function Clients() {
                 {!detail.commLog?.length && <div className="text-xs text-muted">No interactions logged yet.</div>}
               </div>
               <div className="mt-3 flex gap-2">
-                <select className="input !w-28 !py-2 text-xs" value={commChannel} onChange={e => setCommChannel(e.target.value)}>
-                  <option value="call">Call</option><option value="email">Email</option><option value="meeting">Meeting</option><option value="in-app">In-app</option>
-                </select>
+                <span className="!w-28 [&>div>button]:!py-2 [&>div>button]:text-xs">
+                  <Combobox
+                    value={commChannel}
+                    onChange={setCommChannel}
+                    ariaLabel="Communication channel"
+                    options={[
+                      { value: 'call', label: 'Call' }, { value: 'email', label: 'Email' },
+                      { value: 'meeting', label: 'Meeting' }, { value: 'in-app', label: 'In-app' },
+                    ]}
+                  />
+                </span>
                 <input className="input flex-1 !py-2 text-xs" placeholder="Log an interaction…" value={commNote}
                   onChange={e => setCommNote(e.target.value)} />
                 <button className="btn-primary !px-3 !py-2 text-xs" disabled={!commNote || logComm.isPending}

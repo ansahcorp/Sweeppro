@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChatAttachment, ChatMessage, ChatThreadInfo } from '@sweeppro/shared';
 import { api } from '../../api';
 import { useAuth } from '../../auth';
-import { Lock, Paperclip, Send, Smile, X } from 'lucide-react';
-import { Badge, Modal, PageHeader, Spinner } from '../../components/ui';
+import { Check, Lock, Paperclip, Send, Smile, X } from 'lucide-react';
+import { Badge, Modal, PageHeader, Spinner, TablePager, usePagedRows } from '../../components/ui';
 
 const EMOJIS = ['👍', '🎉', '💰', '📈', '✅', '⚠️', '🙏', '🔥', '😄', '😎', '🤝', '💡', '🚀', '⏰', '🏦', '💳', '✦', '❤️'];
 
@@ -30,6 +30,16 @@ export default function Messages() {
   const [newChat, setNewChat] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [error, setError] = useState('');
+
+  // People-picker directory: searchable platform users instead of raw email entry.
+  const [pickerQuery, setPickerQuery] = useState('');
+  const { data: directory, isLoading: directoryLoading } = useQuery({
+    queryKey: ['user-directory', pickerQuery],
+    queryFn: () => api.get<{ data: { id: string; name: string; email: string; organization: string; role: string }[]; hasMore: boolean }>(
+      `/users/directory?q=${encodeURIComponent(pickerQuery)}&limit=50`,
+    ),
+    enabled: newChat,
+  });
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -86,6 +96,8 @@ export default function Messages() {
     }
   };
 
+  const threadRows = usePagedRows(threads ?? [], [threads]);
+
   if (isLoading) return <Spinner />;
 
   const activeThread = threads?.find(t => t.id === activeId);
@@ -95,7 +107,7 @@ export default function Messages() {
       <PageHeader
         title="Messages"
         subtitle="End-to-end encrypted team chat — messages are stored AES-256-GCM encrypted."
-        action={<button className="btn-primary" onClick={() => { setNewEmail(''); setError(''); setNewChat(true); }}>+ New conversation</button>}
+        action={<button className="btn-primary" onClick={() => { setNewEmail(''); setPickerQuery(''); setError(''); setNewChat(true); }}>+ New conversation</button>}
       />
 
       <div className="grid gap-4 lg:grid-cols-[20rem_1fr]">
@@ -103,7 +115,7 @@ export default function Messages() {
         <div className="card overflow-hidden">
           <div className="border-b border-border px-4 py-3 text-sm font-bold">Conversations <Badge tone="green"><Lock className="mr-1 inline h-3 w-3" aria-hidden="true" /> encrypted</Badge></div>
           <div className="divide-y divide-border">
-            {threads?.map(t => (
+            {threadRows.pageRows.map(t => (
               <button key={t.id} onClick={() => setActiveId(t.id)}
                 className={`w-full px-4 py-3 text-left transition ${t.id === activeId ? 'bg-accent/5' : 'hover:bg-raised'}`}>
                 <div className="flex items-center gap-2">
@@ -123,6 +135,7 @@ export default function Messages() {
               <div className="px-4 py-8 text-center text-sm text-muted">No conversations yet — start one with a teammate.</div>
             )}
           </div>
+          <TablePager page={threadRows.page} pageCount={threadRows.pageCount} total={threadRows.total} setPage={threadRows.setPage} label="conversations" />
         </div>
 
         {/* Message pane */}
@@ -192,7 +205,7 @@ export default function Messages() {
                     {attachments.map((a, i) => (
                       <span key={i} className="flex items-center gap-1.5 rounded-full bg-raised px-2.5 py-1 text-xs">
                         <Paperclip className="inline h-3 w-3" aria-hidden="true" /> {a.name} ({Math.round(a.size / 1024)}KB)
-                        <button type="button" className="text-muted hover:text-red-500" onClick={() => setAttachments(list => list.filter((_, j) => j !== i))}>✕</button>
+                        <button type="button" className="text-muted hover:text-red-500" aria-label={`Remove ${a.name}`} onClick={() => setAttachments(list => list.filter((_, j) => j !== i))}><X className="h-3 w-3" strokeWidth={2} aria-hidden="true" /></button>
                       </span>
                     ))}
                   </div>
@@ -217,19 +230,50 @@ export default function Messages() {
         </div>
       </div>
 
-      {/* New conversation modal */}
+      {/* New conversation modal — people picker */}
       <Modal open={newChat} onClose={() => setNewChat(false)} title="Start encrypted conversation">
         <form onSubmit={e => { e.preventDefault(); startChat.mutate(); }} className="space-y-4">
           <div>
-            <label className="label">Teammate's platform email</label>
-            <input className="input" value={newEmail} onChange={e => setNewEmail(e.target.value)}
-              placeholder="e.g. user2@sweep.pro, manager@sweep.pro" required />
-            <div className="mt-1 text-xs text-muted">Only existing platform users can be reached. Demo: user@sweep.pro, user2@sweep.pro, manager@sweep.pro, admin@sweep.pro</div>
+            <label className="label">Choose a teammate</label>
+            <input
+              className="input mb-2"
+              value={pickerQuery}
+              onChange={e => setPickerQuery(e.target.value)}
+              placeholder="Search by name, email, or organization…"
+              aria-label="Search platform users"
+            />
+            <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-xl border border-border">
+              {directoryLoading && <div className="px-3 py-4 text-center text-xs text-muted">Searching…</div>}
+              {directory?.data.length === 0 && !directoryLoading && (
+                <div className="px-3 py-4 text-center text-xs text-muted">No matching platform users</div>
+              )}
+              {directory?.data.map(u => (
+                <button
+                  type="button"
+                  key={u.id}
+                  onClick={() => setNewEmail(u.email)}
+                  className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition ${newEmail === u.email ? 'bg-accent/10' : 'hover:bg-raised'}`}>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-raised text-xs font-bold">
+                    {u.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold">{u.name}</div>
+                    <div className="truncate text-xs text-muted">{u.organization || u.email}</div>
+                  </div>
+                  <Badge tone={u.role === 'admin' ? 'gold' : u.role === 'liquidity_manager' ? 'blue' : 'gray'}>{u.role.replace('_', ' ')}</Badge>
+                  {newEmail === u.email && <Check className="h-4 w-4 text-accent" strokeWidth={2.5} aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+            {newEmail && (
+              <div className="mt-2 text-xs text-muted">Selected: <span className="font-semibold text-ink">{newEmail}</span></div>
+            )}
+            <div className="mt-1 text-xs text-muted">Only existing platform users can be reached.</div>
           </div>
           {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setNewChat(false)}>Cancel</button>
-            <button className="btn-primary" disabled={startChat.isPending}>Start chat</button>
+            <button className="btn-primary" disabled={startChat.isPending || !newEmail}>Start chat</button>
           </div>
         </form>
       </Modal>

@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ManagerDashboardSummary } from '@sweeppro/shared';
 import { api } from '../../api';
-import { PageHeader, Spinner, StatCard, fmtMoney } from '../../components/ui';
+import { PageHeader, Spinner, StatCard, TablePager, fmtMoneyShort, usePagedRows } from '../../components/ui';
 import { GlassChartCard, TrendArea } from '../../components/charts';
 import Reveal from '../../components/Reveal';
 
 export default function ManagerDashboard() {
   const { data: d, isLoading } = useQuery({ queryKey: ['manager-dashboard'], queryFn: () => api.get<ManagerDashboardSummary>('/manager/dashboard') });
+  const activity = usePagedRows(d?.activityToday ?? [], [d?.activityToday?.length]);
   if (isLoading || !d) return <Spinner />;
 
   const tooltipStyle = { background: 'rgb(var(--c-surface))', border: '1px solid rgb(var(--c-border))', borderRadius: 12, fontSize: 12 };
@@ -18,14 +19,14 @@ export default function ManagerDashboard() {
 
       <Reveal variant="fade-up" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Active Portfolios" value={String(d.activePortfolios)} sub="Open for allocation" icon="❖" />
-        <StatCard label="Total AUM" value={fmtMoney(d.totalAum)} sub="Across all portfolios" icon="◈" />
+        <StatCard label="Total AUM" value={fmtMoneyShort(d.totalAum)} sub="Across all portfolios" icon="◈" />
         <StatCard label="Average Yield" value={`${d.avgYield.toFixed(2)}%`} sub="Weighted by utilization" icon="↗" />
         <StatCard label="Active Clients" value={String(d.clientCount)} sub="Institutional & professional" icon="☰" />
       </Reveal>
 
       {/* Performance summary */}
       <Reveal variant="fade-up" delay={100} className="mt-4 grid gap-4 sm:grid-cols-3">
-        <StatCard label="Total Interest Paid (60d)" value={fmtMoney(d.performance.totalInterest)} sub="Credited to clients nightly" icon="✦" />
+        <StatCard label="Total Interest Paid (60d)" value={fmtMoneyShort(d.performance.totalInterest)} sub="Credited to clients nightly" icon="✦" />
         <StatCard label="Realized APY" value={`${d.performance.realizedApy.toFixed(2)}%`} sub="Across executed sweeps" icon="↗" />
         <StatCard label="vs Market Benchmark" value={`${d.performance.benchmarkDelta >= 0 ? '+' : ''}${d.performance.benchmarkDelta.toFixed(2)}%`} sub="Money-market average 3.90%" icon="≡" />
       </Reveal>
@@ -76,11 +77,11 @@ export default function ManagerDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {d.activityToday.map(a => (
+                {activity.pageRows.map(a => (
                   <tr key={a.id}>
                     <td className="px-4 py-2.5 text-sm font-medium">{a.clientName}</td>
                     <td className="px-4 py-2.5 text-sm text-muted">{a.portfolioName}</td>
-                    <td className="px-4 py-2.5 text-sm font-semibold">{fmtMoney(a.amount)}</td>
+                    <td className="px-4 py-2.5 text-sm font-semibold">{fmtMoneyShort(a.amount)}</td>
                     <td className="px-4 py-2.5 text-xs"><span className="rounded-full bg-accent/10 px-2 py-0.5 font-semibold text-accent">{a.status.replace('_', ' ')}</span></td>
                     <td className="px-4 py-2.5 text-xs text-muted">{new Date(a.at).toLocaleTimeString()}</td>
                   </tr>
@@ -90,6 +91,7 @@ export default function ManagerDashboard() {
           ) : (
             <div className="px-5 py-8 text-center text-sm text-muted">No sweep activity in the last 24 hours.</div>
           )}
+          <TablePager page={activity.page} pageCount={activity.pageCount} total={activity.total} setPage={activity.setPage} label="events" />
         </div>
       </Reveal>
 
@@ -107,7 +109,7 @@ export default function ManagerDashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--c-border))" />
                 <XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="rgb(var(--c-muted))" />
                 <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `$${(v / 1e6).toFixed(0)}M`} />
-                <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoney(v)} />
+                <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoneyShort(v)} />
                 <Bar dataKey="aum" fill="#10b981" radius={[4, 4, 0, 0]} name="AUM" />
               </BarChart>
             </ResponsiveContainer>

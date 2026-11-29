@@ -1,25 +1,27 @@
 import { FormEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { WebhookInfo } from '@sweeppro/shared';
+import type { ApiKeyInfo, WebhookInfo } from '@sweeppro/shared';
 import { api } from '../../api';
 
-interface SandboxKeyInfo {
-  id: string;
-  name: string;
-  maskedKey: string;
-  createdAt: string;
-  lastUsedAt?: string;
+interface ApiKeyCreated extends ApiKeyInfo {
+  rawKey: string;
 }
 
-interface SandboxKeyCreated extends SandboxKeyInfo {
-  rawKey: string;
+interface ScopeInfo {
+  scope: string;
+  label: string;
+  writes: boolean;
 }
 import { Badge, Modal, PageHeader, Spinner, Td, Th, fmtDate } from '../../components/ui';
 
+// Mirrors ALL_WEBHOOK_EVENTS in the API — canonical names first, legacy aliases after.
 const WEBHOOK_EVENTS = [
-  'sweep.completed', 'sweep.failed', 'interest.received', 'rule.triggered',
-  'account.synced', 'onboarding.approved', 'onboarding.rejected',
+  'sweep.executed', 'trade.filled', 'settlement.completed', 'balance.updated',
+  'sweep.completed', 'sweep.failed', 'sweep.triggered', 'interest.received', 'rule.triggered',
+  'account.synced', 'onboarding.approved', 'onboarding.rejected', 'wallet.activity',
+  'platform.alert', 'repo.order.settled', 'repo.order.failed', 'repo.order.cancelled', 'repo.interest.credited',
+  'report.generated', 'integration.connected', 'reconciliation.exception',
 ];
 
 type UsageSeries = { date: string; requests: number; errors: number; latencyP50: number; latencyP99: number };
@@ -61,31 +63,43 @@ export default function DevPortal() {
     ? window.location.origin.replace('5173', '4000').replace('4173', '4000')
     : 'http://localhost:4000';
 
-  // ── Sandbox keys (sk_test_ — authenticate all /api endpoints at sandbox rate limits) ──
-  const { data: keys = [], isLoading: keysLoading } = useQuery<SandboxKeyInfo[]>({
-    queryKey: ['sandbox-keys'],
-    queryFn: () => api.get<SandboxKeyInfo[]>('/sandbox-keys'),
+  // ── API keys (sk_live_ / sk_test_ — mode picked at creation) ──────────────
+  const { data: keys = [], isLoading: keysLoading } = useQuery<ApiKeyInfo[]>({
+    queryKey: ['api-keys'],
+    queryFn: () => api.get<ApiKeyInfo[]>('/apikeys'),
+  });
+
+  const { data: scopeCatalog } = useQuery<{ scopes: ScopeInfo[] }>({
+    queryKey: ['api-scopes'],
+    queryFn: () => api.get<{ scopes: ScopeInfo[] }>('/scopes'),
+    staleTime: 10 * 60_000,
   });
 
   const [createKeyOpen, setCreateKeyOpen] = useState(false);
   const [keyName, setKeyName] = useState('');
+  const [keyMode, setKeyMode] = useState<'live' | 'test'>('test');
+  const [keyScopes, setKeyScopes] = useState<string[] | null>(null);
   const [newKeyReveal, setNewKeyReveal] = useState<string | null>(null);
 
+  // Default selection: every read scope (writes stay opt-in).
+  const effectiveScopes = keyScopes ?? (scopeCatalog?.scopes ?? []).filter(s => !s.writes).map(s => s.scope);
+
   const createKey = useMutation({
-    mutationFn: (body: { name: string }) =>
-      api.post<SandboxKeyCreated>('/sandbox-keys', body),
+    mutationFn: (body: { name: string; mode: 'live' | 'test'; scopes: string[] }) =>
+      api.post<ApiKeyCreated>('/apikeys', body),
     onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: ['sandbox-keys'] });
+      qc.invalidateQueries({ queryKey: ['api-keys'] });
       setNewKeyReveal(data.rawKey);
       setCreateKeyOpen(false);
       setKeyName('');
+      setKeyScopes(null);
     },
   });
 
   function handleCreateKey(e: FormEvent) {
     e.preventDefault();
     if (!keyName.trim()) return;
-    createKey.mutate({ name: keyName.trim() });
+    createKey.mutate({ name: keyName.trim(), mode: keyMode, scopes: effectiveScopes });
   }
 
   // ── Webhooks ────────────────────────────────────────────────────────────────
@@ -116,8 +130,8 @@ export default function DevPortal() {
   });
 
   const deleteKey = useMutation({
-    mutationFn: (id: string) => api.del(`/sandbox-keys/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['sandbox-keys'] }),
+    mutationFn: (id: string) => api.del(`/apikeys/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['api-keys'] }),
   });
 
   // ── Usage ───────────────────────────────────────────────────────────────────
@@ -222,27 +236,28 @@ export default function DevPortal() {
         ) : null}
       </section>
 
-      {/* Sandbox keys */}
+      {/* API keys */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold">Sandbox keys</h2>
+          <h2 className="text-base font-bold">API keys</h2>
           <button className="btn-primary text-sm" onClick={() => setCreateKeyOpen(true)}>+ New key</button>
         </div>
         {keysLoading ? <Spinner /> : keys.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted">
-            No sandbox keys yet. Create one to start integrating against the API.
+            No API keys yet. Create one to start integrating against the API.
           </div>
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-border">
             <table className="w-full text-sm">
               <thead className="border-b border-border bg-raised">
-                <tr><Th>Name</Th><Th>Key</Th><Th>Created</Th><Th>Last used</Th><Th> </Th></tr>
+                <tr><Th>Name</Th><Th>Key</Th><Th>Mode</Th><Th>Created</Th><Th>Last used</Th><Th> </Th></tr>
               </thead>
               <tbody className="divide-y divide-border/50">
                 {keys.map(k => (
                   <tr key={k.id} className="transition-colors hover:bg-raised/60">
                     <Td><span className="font-medium">{k.name}</span></Td>
                     <Td><code className="font-mono text-xs text-muted">{k.maskedKey}</code></Td>
+                    <Td><Badge tone={k.mode === 'test' ? 'gold' : 'green'}>{k.mode ?? 'live'}</Badge></Td>
                     <Td>{fmtDate(k.createdAt)}</Td>
                     <Td>{k.lastUsedAt ? fmtDate(k.lastUsedAt) : <span className="text-muted">Never</span>}</Td>
                     <Td>
@@ -306,10 +321,11 @@ export default function DevPortal() {
         <div className="flex items-start gap-3">
           <span className="text-2xl" aria-hidden="true">🧪</span>
           <div>
-            <div className="font-semibold">Sandbox environment</div>
+            <div className="font-semibold">Test vs live keys</div>
             <div className="mt-1 text-sm text-muted">
-              Use <code className="rounded bg-raised px-1 font-mono text-xs">sk_test_••••••••</code> keys against the
-              sandbox base URL to test integrations without affecting live data. Sandbox resets every 24 hours.
+              <code className="rounded bg-raised px-1 font-mono text-xs">sk_test_…</code> keys run at 100 req/min and are
+              hard-blocked from every money-moving endpoint — use them to build against the same engine safely.
+              <code className="rounded bg-raised px-1 font-mono text-xs">sk_live_…</code> keys run at 1000 req/min with full access.
             </div>
             <a
               href={`${API_BASE}/docs`}
@@ -324,7 +340,7 @@ export default function DevPortal() {
       </section>
 
       {/* Create key modal */}
-      <Modal open={createKeyOpen} onClose={() => setCreateKeyOpen(false)} title="Create sandbox key">
+      <Modal open={createKeyOpen} onClose={() => setCreateKeyOpen(false)} title="Create API key">
         <form onSubmit={handleCreateKey} className="space-y-5">
           <div>
             <label className="mb-1 block text-sm font-medium">Key name</label>
@@ -337,14 +353,57 @@ export default function DevPortal() {
               required
             />
           </div>
+          <div>
+            <label className="mb-2 block text-sm font-medium">Mode</label>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { id: 'test' as const, title: 'Test', desc: 'sk_test_ · 100 req/min · no money movement' },
+                { id: 'live' as const, title: 'Live', desc: 'sk_live_ · 1000 req/min · full access' },
+              ]).map(m => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setKeyMode(m.id)}
+                  className={`rounded-xl border p-3 text-left transition-colors ${
+                    keyMode === m.id ? 'border-accent bg-accent/10' : 'border-border hover:bg-raised'
+                  }`}
+                >
+                  <div className="text-sm font-semibold">{m.title}</div>
+                  <div className="mt-0.5 text-xs text-muted">{m.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+          {scopeCatalog && scopeCatalog.scopes.length > 0 && (
+            <div>
+              <label className="mb-2 block text-sm font-medium">Scopes</label>
+              <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-xl border border-border p-3 sm:grid-cols-2">
+                {scopeCatalog.scopes.map(s => (
+                  <label key={s.scope} className="flex cursor-pointer items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      className="accent-accent"
+                      checked={effectiveScopes.includes(s.scope)}
+                      onChange={e => setKeyScopes(prev => {
+                        const base = prev ?? effectiveScopes;
+                        return e.target.checked ? [...base, s.scope] : base.filter(x => x !== s.scope);
+                      })}
+                    />
+                    <code className="font-mono">{s.scope}</code>
+                    {s.writes && <span className="text-muted">(write)</span>}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="rounded-xl border border-border bg-raised/60 p-3 text-xs leading-relaxed text-muted">
-            Sandbox keys (<code className="font-mono">sk_test_…</code>) authenticate every <code className="font-mono">/api</code> endpoint
-            at the sandbox rate limit of 100 req/min — use them to build against the same engine without live credentials.
-            Maximum of 5 keys.
+            {keyMode === 'test'
+              ? <>Test keys (<code className="font-mono">sk_test_…</code>) authenticate every <code className="font-mono">/api</code> endpoint at the sandbox rate limit of 100 req/min, but money-moving endpoints return 403.</>
+              : <>Live keys (<code className="font-mono">sk_live_…</code>) run at 1000 req/min with full endpoint access. Treat them like passwords.</>}
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setCreateKeyOpen(false)}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={createKey.isPending || !keyName.trim()}>
+            <button type="submit" className="btn-primary" disabled={createKey.isPending || !keyName.trim() || effectiveScopes.length === 0}>
               {createKey.isPending ? 'Creating…' : 'Create key'}
             </button>
           </div>

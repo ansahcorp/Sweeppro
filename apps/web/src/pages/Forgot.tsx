@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowLeft, Check } from 'lucide-react';
 import { api } from '../api';
 import AuthLayout from '../components/auth/AuthLayout';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
@@ -30,12 +31,12 @@ export default function Forgot() {
     <AuthLayout
       title="Forgot your password?"
       subtitle="Enter your account email and we'll send a reset link."
-      footer={<Link to="/login" className="font-semibold text-accent hover:underline">← Back to sign in</Link>}
+      footer={<Link to="/login" className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"><ArrowLeft className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />Back to sign in</Link>}
     >
       {sent ? (
         <div className="space-y-4" role="status">
           <div className="rounded-2xl bg-accent/10 p-4 text-sm">
-            <div className="font-bold text-accent">✓ Check your email</div>
+            <div className="inline-flex items-center gap-1.5 font-bold text-accent"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Check your email</div>
             <p className="mt-1 text-muted">
               If an account exists for {email}, a reset link is on its way. The link expires in 30 minutes.
             </p>

@@ -1,9 +1,10 @@
+import { ArrowLeftRight, Landmark, Settings, TrendingUp, type LucideIcon } from 'lucide-react';
 import Reveal from '../Reveal';
 
 type IntegrationGroup = {
   key: string;
   label: string;
-  icon: string;
+  icon: LucideIcon;
   partners: string[];
   feature: {
     name: string;
@@ -18,7 +19,7 @@ const GROUPS: IntegrationGroup[] = [
   {
     key: 'banking',
     label: 'Banking & Treasury',
-    icon: '🏛',
+    icon: Landmark,
     partners: ['Plaid', 'Salt Edge', 'Mono', 'Fiserv', 'FIS', 'Jack Henry', 'GS Bank', 'J.P. Morgan'],
     feature: {
       name: 'Plaid',
@@ -31,7 +32,7 @@ const GROUPS: IntegrationGroup[] = [
   {
     key: 'tms',
     label: 'TMS',
-    icon: ' ⟷',
+    icon: ArrowLeftRight,
     partners: ['Kyriba', 'FIS Quantum', 'ION Treasury', 'Kyriba API', 'GTreasury', 'Corpay'],
     feature: {
       name: 'Kyriba',
@@ -44,7 +45,7 @@ const GROUPS: IntegrationGroup[] = [
   {
     key: 'crm',
     label: 'CRM & Accounting',
-    icon: '⚙',
+    icon: Settings,
     partners: ['QuickBooks', 'Xero', 'Salesforce', 'HubSpot', 'Zoho', 'Sage', 'NetSuite'],
     feature: {
       name: 'QuickBooks',
@@ -57,7 +58,7 @@ const GROUPS: IntegrationGroup[] = [
   {
     key: 'market',
     label: 'Market Data',
-    icon: '📈',
+    icon: TrendingUp,
     partners: ['Bloomberg', 'Refinitiv', 'FactSet', 'S&P Global', 'Morningstar', 'ICE'],
     feature: {
       name: 'Bloomberg',
@@ -88,28 +89,6 @@ function MarqueeRow({ items, reverse = false }: { items: string[]; reverse?: boo
         ))}
       </div>
     </div>
-  );
-}
-
-/** Mini animated flow: source system → SweepPro → yield destination */
-function FlowDiagram() {
-  return (
-    <svg viewBox="0 0 320 90" className="h-24 w-full" role="img" aria-label="Data flows from your systems into SweepPro and out to high-yield destinations">
-      <path d="M8 45 C 60 45, 80 18, 128 18" fill="none" stroke="rgb(var(--c-border))" strokeWidth="6" strokeLinecap="round" />
-      <path d="M8 45 C 60 45, 80 72, 128 72" fill="none" stroke="rgb(var(--c-border))" strokeWidth="6" strokeLinecap="round" />
-      <path d="M192 18 C 240 18, 260 32, 308 32" fill="none" stroke="rgb(var(--c-border))" strokeWidth="6" strokeLinecap="round" />
-      <path d="M192 72 C 240 72, 260 58, 308 58" fill="none" stroke="rgb(var(--c-border))" strokeWidth="6" strokeLinecap="round" />
-      {/* animated particles along each path */}
-      <path d="M8 45 C 60 45, 80 18, 128 18" fill="none" stroke="rgb(var(--c-neon))" strokeWidth="2" strokeLinecap="round" className="flow-line" />
-      <path d="M8 45 C 60 45, 80 72, 128 72" fill="none" stroke="rgb(var(--c-neon))" strokeWidth="2" strokeLinecap="round" className="flow-line" />
-      <path d="M192 18 C 240 18, 260 32, 308 32" fill="none" stroke="rgb(var(--c-neon))" strokeWidth="2" strokeLinecap="round" className="flow-line" />
-      <path d="M192 72 C 240 72, 260 58, 308 58" fill="none" stroke="rgb(var(--c-neon))" strokeWidth="2" strokeLinecap="round" className="flow-line" />
-      <circle cx="8" cy="45" r="6" fill="rgb(var(--c-accent))" opacity="0.85" />
-      <rect x="132" y="6" width="56" height="78" rx="10" fill="rgb(var(--c-accent) / 0.15)" stroke="rgb(var(--c-accent) / 0.5)" strokeWidth="1.5" />
-      <text x="160" y="49" textAnchor="middle" className="fill-text font-heading" fontSize="10" fontWeight="700">Sweep</text>
-      <circle cx="312" cy="32" r="5" fill="rgb(var(--c-accent2))" opacity="0.8" />
-      <circle cx="312" cy="58" r="5" fill="rgb(var(--c-accent2))" opacity="0.8" />
-    </svg>
   );
 }
 
@@ -146,7 +125,7 @@ export default function IntegrationsSection() {
               <div className="pointer-events-none absolute inset-0 shimmer-bg opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 text-lg text-accent">{g.icon}</span>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 text-accent"><g.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></span>
                   <h3 className="font-bold">{g.label}</h3>
                 </div>
                 <span className="badge bg-raised text-muted">{g.partners.length}+ partners</span>
@@ -156,14 +135,9 @@ export default function IntegrationsSection() {
                 <div className="text-xs font-semibold uppercase tracking-wide text-accent">Featured · {g.feature.name}</div>
                 <div className="mt-1 font-heading font-bold">{g.feature.headline}</div>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{g.feature.desc}</p>
-                <div className="mt-4 flex items-end justify-between gap-4">
-                  <div>
-                    <div className="font-heading text-2xl font-extrabold text-accent">{g.feature.stat}</div>
-                    <div className="text-xs text-muted">{g.feature.statLabel}</div>
-                  </div>
-                  <div className="w-40 shrink-0 opacity-80">
-                    <FlowDiagram />
-                  </div>
+                <div className="mt-4">
+                  <div className="font-heading text-2xl font-extrabold text-accent">{g.feature.stat}</div>
+                  <div className="text-xs text-muted">{g.feature.statLabel}</div>
                 </div>
               </div>
 

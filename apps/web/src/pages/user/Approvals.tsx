@@ -1,14 +1,14 @@
 import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Settings } from 'lucide-react';
 import type { ApprovalRequest, ApprovalStatus } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, EmptyState, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Badge, EmptyState, FilterPills, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
+import { StateBadge } from '../../components/StateBadge';
 
 interface DualAuthSettings { enabled: boolean; threshold: number }
 
-const STATUS_TONE: Record<ApprovalStatus, 'green' | 'gold' | 'blue' | 'red' | 'gray'> = {
-  pending: 'gold', approved: 'blue', rejected: 'red', executed: 'green', cancelled: 'gray',
-};
+// Status label/tone come from the shared lifecycle registry (StateBadge).
 
 export default function Approvals() {
   const qc = useQueryClient();
@@ -57,6 +57,13 @@ export default function Approvals() {
     setSettingsModal(true);
   };
 
+  // Hooks stay unconditional: the history table's state + pagination run
+  // before the loading short-circuit (same hook count in every render).
+  const [historyFilter, setHistoryFilter] = useState<'all' | ApprovalStatus>('all');
+  const historyRows = (approvals ?? [])
+    .filter(a => a.status !== 'pending' && (historyFilter === 'all' || a.status === historyFilter));
+  const history = usePagedRows(historyRows, [historyFilter, historyRows.length]);
+
   if (isLoading) return <Spinner />;
 
   const pending = (approvals ?? []).filter(a => a.status === 'pending');
@@ -68,8 +75,8 @@ export default function Approvals() {
         title="Approvals"
         subtitle="Dual authorization (maker/checker) for high-value operations."
         action={
-          <button className="btn-ghost !py-2 text-sm" onClick={openSettings}>
-            ⚙ Dual-auth settings
+          <button className="btn-ghost inline-flex items-center gap-1.5 !py-2 text-sm" onClick={openSettings}>
+            <Settings className="h-4 w-4" strokeWidth={2} aria-hidden="true" /> Dual-auth settings
           </button>
         }
       />
@@ -134,24 +141,43 @@ export default function Approvals() {
 
       {decided.length > 0 && (
         <div className="card mt-6 overflow-hidden">
-          <div className="border-b border-border px-5 py-4 font-bold">History</div>
+          <div className="border-b border-border px-5 py-4">
+            <div className="font-bold">History</div>
+            <div className="mt-2">
+              <FilterPills
+                label="History status filter"
+                value={historyFilter}
+                onChange={setHistoryFilter}
+                options={[
+                  { key: 'all' as const, label: 'All', count: decided.length },
+                  ...(['approved', 'rejected', 'executed', 'cancelled'] as ApprovalStatus[])
+                    .filter(s => decided.some(a => a.status === s))
+                    .map(s => ({ key: s, label: s, count: decided.filter(a => a.status === s).length })),
+                ]}
+              />
+            </div>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-raised">
                 <tr><Th>Request</Th><Th>Status</Th><Th>Decided</Th><Th>Transaction</Th></tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {decided.map(a => (
+                {history.pageRows.map(a => (
                   <tr key={a.id}>
                     <Td className="font-medium">{a.summary}</Td>
-                    <Td><Badge tone={STATUS_TONE[a.status]}>{a.status}</Badge></Td>
+                    <Td><StateBadge lifecycle="approval" state={a.status} /></Td>
                     <Td className="text-muted">{a.decidedAt ? fmtDate(a.decidedAt) : '—'}</Td>
                     <Td className="font-mono text-xs text-muted">{a.executedTransactionId ? `${a.executedTransactionId.slice(0, 12)}…` : '—'}</Td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {history.pageRows.length === 0 && (
+              <div className="py-10 text-center text-sm text-muted">No records match this filter.</div>
+            )}
           </div>
+          <TablePager page={history.page} pageCount={history.pageCount} total={history.total} setPage={history.setPage} label="decisions" />
         </div>
       )}
 

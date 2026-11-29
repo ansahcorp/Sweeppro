@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
 import type { Portfolio } from '@sweeppro/shared';
+import { utilizationPct } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, PageHeader, Spinner, fmtMoney } from '../../components/ui';
 import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps } from '../../components/charts';
@@ -81,7 +82,7 @@ export default function UserPortfolios() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {portfolios?.map(p => {
-          const utilization = Math.round((p.utilized / p.capacity) * 100);
+          const utilization = utilizationPct(p.utilized, p.capacity).pct;
           return (
             <div key={p.id} className="card p-5">
               <div className="flex items-start justify-between gap-3">
@@ -104,7 +105,7 @@ export default function UserPortfolios() {
                   <span>Capacity utilization</span><span>{utilization}% · {fmtMoney(p.utilized)} of {fmtMoney(p.capacity)}</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-raised">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, utilization)}%` }} />
+                  <div className="h-full rounded-full bg-accent" style={{ width: `${utilization}%` }} />
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-1.5">

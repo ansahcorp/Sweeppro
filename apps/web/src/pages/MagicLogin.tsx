@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Check, X } from 'lucide-react';
 import { api, setToken } from '../api';
 import type { AuthResponse } from '@sweeppro/shared';
 
@@ -41,14 +42,14 @@ export default function MagicLogin() {
         )}
         {state === 'ok' && (
           <>
-            <div className="mx-auto text-3xl text-accent">✓</div>
+            <Check className="mx-auto h-8 w-8 text-accent" strokeWidth={2} aria-hidden="true" />
             <h1 className="mt-3 font-heading text-lg font-extrabold">You're in</h1>
             <p className="mt-1 text-sm text-muted">Taking you to your dashboard…</p>
           </>
         )}
         {state === 'error' && (
           <>
-            <div className="mx-auto text-3xl text-red-500">✕</div>
+            <X className="mx-auto h-8 w-8 text-red-500" strokeWidth={2} aria-hidden="true" />
             <h1 className="mt-3 font-heading text-lg font-extrabold">Link didn't work</h1>
             <p className="mt-1 text-sm text-muted">{error}</p>
             <button className="btn-primary mt-5" onClick={() => nav('/login', { replace: true })}>Back to sign in</button>

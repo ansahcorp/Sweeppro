@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, ArrowRight, Check, Circle, Paperclip, X } from 'lucide-react';
 import type {
   BeneficialOwner,
   CorporateKybData,
@@ -13,7 +14,9 @@ import type {
 } from '@sweeppro/shared';
 import { api } from '../../api';
 import { useAuth } from '../../auth';
+import { Combobox } from '../../components/Combobox';
 import { Badge, PageHeader, Spinner, StatCard, fmtDate, fmtMoney } from '../../components/ui';
+import { StateBadge } from '../../components/StateBadge';
 
 const STAGES = [
   { id: 'prescreen', label: 'Stage 0', title: 'Pre-Screening' },
@@ -24,12 +27,6 @@ const STAGES = [
   { id: 'active', label: 'Stage 6', title: 'Activation' },
 ] as const;
 
-const CHECK_TONE = {
-  passed: 'green',
-  flagged: 'gold',
-  failed: 'red',
-  pending: 'gray',
-} as const;
 
 const TIER_STYLE = {
   1: { badge: 'green', label: 'Tier 1 — Low Risk', refresh: 'Annual review' },
@@ -263,7 +260,11 @@ export default function Onboarding() {
                 <div className="text-[10px] font-bold uppercase tracking-wider text-muted">{s.label}</div>
                 <div className="mt-1 text-xs font-bold truncate">{s.title}</div>
                 <div className="mt-1 text-[11px] text-muted">
-                  {completed ? '✓ Completed' : active ? '● In progress' : 'Pending'}
+                  {completed
+                    ? <span className="inline-flex items-center gap-1"><Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />Completed</span>
+                    : active
+                      ? <span className="inline-flex items-center gap-1"><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />In progress</span>
+                      : 'Pending'}
                 </div>
               </button>
             );
@@ -312,16 +313,17 @@ export default function Onboarding() {
           <div className="grid gap-4 md:grid-cols-2">
             <div>
               <label className="label">Entity Type</label>
-              <select
-                className="input"
+              <Combobox
                 value={entityType}
-                onChange={e => setEntityType(e.target.value as KycEntityType)}
+                onChange={v => setEntityType(v as KycEntityType)}
                 disabled={isLocked}
-              >
-                <option value="corporate">Corporate (Operating business, LLC, Ltd, Corp)</option>
-                <option value="individual">High-Net-Worth Individual (HNW / Personal Treasury)</option>
-                <option value="trust">Family Office / Trust Entity</option>
-              </select>
+                ariaLabel="Entity type"
+                options={[
+                  { value: 'corporate', label: 'Corporate', hint: 'LLC, Ltd, Corp' },
+                  { value: 'individual', label: 'High-Net-Worth Individual', hint: 'HNW / Personal Treasury' },
+                  { value: 'trust', label: 'Family Office / Trust Entity' },
+                ]}
+              />
               <span className="mt-1 block text-[11px] text-muted">
                 Corporate entities require 25%+ Ultimate Beneficial Owner (UBO) disclosure.
               </span>
@@ -351,7 +353,7 @@ export default function Onboarding() {
 
           <div className="flex justify-end pt-2">
             <button className="btn-primary" disabled={prescreenMutation.isPending || isLocked}>
-              {prescreenMutation.isPending ? 'Checking eligibility…' : 'Proceed to Identity Collection →'}
+              {prescreenMutation.isPending ? 'Checking eligibility…' : <span className="inline-flex items-center gap-1.5">Proceed to Identity Collection <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></span>}
             </button>
           </div>
         </form>
@@ -425,15 +427,16 @@ export default function Onboarding() {
                 </div>
                 <div>
                   <label className="label">Identity Document Type</label>
-                  <select
-                    className="input"
+                  <Combobox
                     value={personal.idType}
-                    onChange={e => setPersonal({ ...personal, idType: e.target.value as PersonalKycData['idType'] })}
-                  >
-                    <option value="passport">Passport</option>
-                    <option value="drivers_license">Driver's License</option>
-                    <option value="national_id">National Identity Card</option>
-                  </select>
+                    onChange={v => setPersonal({ ...personal, idType: v as PersonalKycData['idType'] })}
+                    ariaLabel="Identity document type"
+                    options={[
+                      { value: 'passport', label: 'Passport' },
+                      { value: 'drivers_license', label: "Driver's License" },
+                      { value: 'national_id', label: 'National Identity Card' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="label">Document ID Number</label>
@@ -641,11 +644,11 @@ export default function Onboarding() {
           )}
 
           <div className="flex justify-between pt-2">
-            <button type="button" className="btn-ghost" onClick={() => setStep(0)}>
-              ← Back
+            <button type="button" className="btn-ghost inline-flex items-center gap-1.5" onClick={() => setStep(0)}>
+              <ArrowLeft className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Back
             </button>
-            <button type="button" className="btn-primary" onClick={() => setStep(2)}>
-              Proceed to Document Uploads →
+            <button type="button" className="btn-primary inline-flex items-center gap-1.5" onClick={() => setStep(2)}>
+              Proceed to Document Uploads <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -685,19 +688,16 @@ export default function Onboarding() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <select
-                className="input !py-1.5 text-xs max-w-xs"
-                value={docCategory}
-                onChange={e => setDocCategory(e.target.value as OnboardingDocument['category'])}
-              >
-                {(REQUIRED_DOCS[entityType] ?? []).map(r => (
-                  <option key={r.category} value={r.category}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-              <label className="btn-ghost cursor-pointer text-xs">
-                📎 Attach File
+              <span className="max-w-xs [&>div>button]:!py-1.5 [&>div>button]:text-xs">
+                <Combobox
+                  value={docCategory}
+                  onChange={v => setDocCategory(v as OnboardingDocument['category'])}
+                  ariaLabel="Document category"
+                  options={(REQUIRED_DOCS[entityType] ?? []).map(r => ({ value: r.category, label: r.label }))}
+                />
+              </span>
+              <label className="btn-ghost inline-flex cursor-pointer items-center gap-1.5 text-xs">
+                <Paperclip className="h-4 w-4" strokeWidth={2} aria-hidden="true" /> Attach File
                 <input type="file" className="hidden" multiple onChange={e => handleFiles(e.target.files)} />
               </label>
             </div>
@@ -762,14 +762,14 @@ export default function Onboarding() {
           </div>
 
           <div className="flex justify-between pt-2">
-            <button type="button" className="btn-ghost" onClick={() => setStep(1)}>
-              ← Back
+            <button type="button" className="btn-ghost inline-flex items-center gap-1.5" onClick={() => setStep(1)}>
+              <ArrowLeft className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Back
             </button>
             <button
-              className="btn-primary"
+              className="btn-primary inline-flex items-center gap-1.5"
               disabled={submitMutation.isPending || missingDocCategories.length > 0 || isLocked}
             >
-              {submitMutation.isPending ? 'Running Automated Verification Engine…' : 'Submit for Verification →'}
+              {submitMutation.isPending ? 'Running Automated Verification Engine…' : <span className="inline-flex items-center gap-1.5">Submit for Verification <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></span>}
             </button>
           </div>
         </form>
@@ -822,7 +822,7 @@ export default function Onboarding() {
                     <div className="text-muted">{c.detail}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Badge tone={CHECK_TONE[c.status]}>{c.status}</Badge>
+                    <StateBadge lifecycle="onboardingCheck" state={c.status} />
                     <span className="text-[10px] text-muted">{fmtDate(c.checkedAt)}</span>
                   </div>
                 </div>
@@ -840,12 +840,12 @@ export default function Onboarding() {
           )}
 
           <div className="flex justify-between pt-2">
-            <button type="button" className="btn-ghost" onClick={() => setStep(2)}>
-              ← Review Submitted Data
+            <button type="button" className="btn-ghost inline-flex items-center gap-1.5" onClick={() => setStep(2)}>
+              <ArrowLeft className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Review Submitted Data
             </button>
             {application.status === 'bank_verification' && (
-              <button type="button" className="btn-primary" onClick={() => setStep(4)}>
-                Proceed to Bank Source Verification →
+              <button type="button" className="btn-primary inline-flex items-center gap-1.5" onClick={() => setStep(4)}>
+                Proceed to Bank Source Verification <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -897,11 +897,11 @@ export default function Onboarding() {
           </div>
 
           <div className="flex justify-between pt-2">
-            <button type="button" className="btn-ghost" onClick={() => setStep(3)}>
-              ← Back
+            <button type="button" className="btn-ghost inline-flex items-center gap-1.5" onClick={() => setStep(3)}>
+              <ArrowLeft className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Back
             </button>
-            <button className="btn-primary" disabled={bankMutation.isPending || !bankHolderName.trim()}>
-              {bankMutation.isPending ? 'Verifying Bank Identity…' : 'Verify & Activate Account →'}
+            <button className="btn-primary inline-flex items-center gap-1.5" disabled={bankMutation.isPending || !bankHolderName.trim()}>
+              {bankMutation.isPending ? 'Verifying Bank Identity…' : <span className="inline-flex items-center gap-1.5">Verify &amp; Activate Account <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></span>}
             </button>
           </div>
         </form>
@@ -912,8 +912,8 @@ export default function Onboarding() {
         <div className="card space-y-6 p-6 text-center">
           {application.status === 'approved' ? (
             <div className="space-y-4 py-4">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-accent/20 text-3xl text-accent">
-                ✓
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-accent/20 text-accent">
+                <Check className="h-8 w-8" strokeWidth={2} aria-hidden="true" />
               </div>
               <div>
                 <h2 className="text-xl font-bold">Verified — Active</h2>
@@ -936,8 +936,8 @@ export default function Onboarding() {
               </div>
 
               <div className="pt-4 flex justify-center gap-3">
-                <Link to="/app" className="btn-primary">
-                  Go to Dashboard →
+                <Link to="/app" className="btn-primary inline-flex items-center gap-1.5">
+                  Go to Dashboard <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
                 </Link>
                 <Link to="/app/rules" className="btn-ghost">
                   Configure Sweep Rules
@@ -946,8 +946,8 @@ export default function Onboarding() {
             </div>
           ) : (
             <div className="space-y-4 py-4">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-500/20 text-3xl text-red-500">
-                ✕
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-500/20 text-red-500">
+                <X className="h-8 w-8" strokeWidth={2} aria-hidden="true" />
               </div>
               <h2 className="text-xl font-bold">Onboarding Restricted</h2>
               <p className="text-xs text-muted max-w-md mx-auto">

@@ -1,42 +1,64 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { User, UserActivity } from '@sweeppro/shared';
+import type { AdminPlanOption, AdminUserRow, UserActivity } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { AccountHistory } from '../../components/AccountHistory';
+import { Badge, FilterPills, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoneyShort, usePagedRows } from '../../components/ui';
 
 const ROLE_LABEL = { user: 'User', liquidity_manager: 'Liquidity Manager', admin: 'Admin', auditor: 'Auditor' } as Record<string, string>;
 
 export default function AdminUsers() {
   const qc = useQueryClient();
-  const { data: users, isLoading } = useQuery({ queryKey: ['admin-users'], queryFn: () => api.get<User[]>('/admin/users') });
+  const { data: users, isLoading } = useQuery({ queryKey: ['admin-users'], queryFn: () => api.get<AdminUserRow[]>('/admin/users') });
   const { data: rolesData } = useQuery({ queryKey: ['admin-roles'], queryFn: () => api.get<{ roles: { id: string; name: string }[] }>('/admin/roles') });
   const roleOptions = rolesData?.roles ?? [];
+  const { data: planCatalog } = useQuery({ queryKey: ['admin-plans'], queryFn: () => api.get<AdminPlanOption[]>('/admin/plans') });
+  const planOptions = planCatalog ?? [];
 
-  const [detail, setDetail] = useState<User | null>(null);
+  const [detail, setDetail] = useState<AdminUserRow | null>(null);
   const [activity, setActivity] = useState<UserActivity | null>(null);
   const [tempPw, setTempPw] = useState<string | null>(null);
   const [bulkModal, setBulkModal] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkResult, setBulkResult] = useState<{ created: number; skipped: string[] } | null>(null);
+  const [planDraft, setPlanDraft] = useState<string | null>(null);
 
   const toggleStatus = useMutation({
-    mutationFn: (u: User) => api.patch(`/admin/users/${u.id}`, { status: u.status === 'active' ? 'suspended' : 'active' }),
+    mutationFn: (u: AdminUserRow) => api.patch(`/admin/users/${u.id}`, { status: u.status === 'active' ? 'suspended' : 'active' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
   });
 
   const setRole = useMutation({
-    mutationFn: ({ u, role }: { u: User; role: string }) => api.patch(`/admin/users/${u.id}`, { role }),
+    mutationFn: ({ u, role }: { u: AdminUserRow; role: string }) => api.patch(`/admin/users/${u.id}`, { role }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
   });
 
-  const openDetail = (u: User) => {
-    setDetail(u); setTempPw(null); setActivity(null);
-    api.get<UserActivity>(`/admin/users/${u.id}`).then(setActivity).catch(() => {});
+  // Single loader so a plan assignment can refresh the history it just wrote.
+  const loadActivity = (id: string) => {
+    api.get<UserActivity>(`/admin/users/${id}`).then(setActivity).catch(() => {});
+  };
+
+  const openDetail = (u: AdminUserRow) => {
+    setDetail(u); setTempPw(null); setActivity(null); setPlanDraft(null);
+    loadActivity(u.id);
   };
 
   const resetPw = useMutation({
     mutationFn: (id: string) => api.post<{ temporaryPassword: string }>(`/admin/users/${id}/reset-password`, {}),
     onSuccess: r => setTempPw(r.temporaryPassword),
+  });
+
+  // Assigning a plan is a billing act: explicit Apply, not a change on focus
+  // blur, and it only touches this one account.
+  const setPlan = useMutation({
+    mutationFn: ({ id, planId }: { id: string; planId: string }) => api.patch<AdminUserRow>(`/admin/users/${id}`, { planId }),
+    onSuccess: row => {
+      setDetail(row);
+      setPlanDraft(null);
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      loadActivity(row.id);
+    },
   });
 
   const unlock = useMutation({
@@ -59,6 +81,13 @@ export default function AdminUsers() {
       return { name, email, role: role || 'user', organization };
     });
 
+  // Hooks stay unconditional: the table's state + pagination live before the
+  // loading short-circuit so the hook count is identical across renders.
+  // Directory table: status filter pills + truncated to 20 users per display.
+  const [statusFilter, setStatusFilter] = useState<'all' | string>('all');
+  const userRows = (users ?? []).filter(u => statusFilter === 'all' || u.status === statusFilter);
+  const userTable = usePagedRows(userRows, [statusFilter, userRows.length]);
+
   if (isLoading) return <Spinner />;
 
   return (
@@ -76,22 +105,49 @@ export default function AdminUsers() {
       </div>
 
       <div className="card overflow-hidden">
+        <div className="border-b border-border px-5 py-3">
+          <FilterPills
+            label="Status filter"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { key: 'all' as const, label: 'All', count: users?.length ?? 0 },
+              { key: 'active', label: 'Active', count: (users ?? []).filter(u => u.status === 'active').length },
+              { key: 'suspended', label: 'Suspended', count: (users ?? []).filter(u => u.status === 'suspended').length },
+            ]}
+          />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-raised">
-              <tr><Th>Name</Th><Th>Email</Th><Th>Organization</Th><Th>Role</Th><Th>Joined</Th><Th>Status</Th><Th>Actions</Th></tr>
+              <tr><Th>Name</Th><Th>Email</Th><Th>Organization</Th><Th>Role</Th><Th>Plan</Th><Th>Joined</Th><Th>Status</Th><Th>Actions</Th></tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {users?.map(u => (
+              {userTable.pageRows.map(u => (
                 <tr key={u.id} className="hover:bg-raised/50">
                   <Td className="cursor-pointer font-medium" >{u.name}</Td>
                   <Td className="text-muted">{u.email}</Td>
                   <Td>{u.organization}</Td>
                   <Td>
-                    <select className="rounded-lg border border-border bg-raised px-2 py-1 text-xs font-semibold"
-                      value={u.role} onChange={e => setRole.mutate({ u, role: e.target.value })}>
-                      {roleOptions.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                    </select>
+                    <span className="block w-36 [&>div>button]:!rounded-lg [&>div>button]:!px-2 [&>div>button]:!py-1 [&>div>button]:font-semibold">
+                      <Combobox
+                        value={u.role}
+                        onChange={v => setRole.mutate({ u, role: v })}
+                        ariaLabel={`Role for ${u.email}`}
+                        options={roleOptions.map(r => ({ value: r.id, label: r.name }))}
+                      />
+                    </span>
+                  </Td>
+                  <Td>
+                    <Badge tone={u.planExplicit ? 'blue' : 'gray'}>{u.planName}</Badge>
+                    {!u.planExplicit && (
+                      <span
+                        className="ml-1.5 text-xs text-muted"
+                        title="No billing row yet — this account falls back to the platform default plan"
+                      >
+                        default
+                      </span>
+                    )}
                   </Td>
                   <Td className="text-muted">{fmtDate(u.createdAt)}</Td>
                   <Td>
@@ -106,7 +162,11 @@ export default function AdminUsers() {
               ))}
             </tbody>
           </table>
+          {userTable.pageRows.length === 0 && (
+            <div className="py-10 text-center text-sm text-muted">No users match this filter.</div>
+          )}
         </div>
+        <TablePager page={userTable.page} pageCount={userTable.pageCount} total={userTable.total} setPage={userTable.setPage} label="users" />
       </div>
 
       {/* User detail modal */}
@@ -118,6 +178,7 @@ export default function AdminUsers() {
                 ['Email', detail.email],
                 ['Role', ROLE_LABEL[detail.role] ?? detail.role],
                 ['Status', detail.status],
+                ['Plan', `${detail.planName}${detail.planExplicit ? '' : ' (platform default)'}`],
                 ['Joined', fmtDate(detail.createdAt)],
               ].map(([k, v]) => (
                 <div key={k} className="rounded-xl bg-raised px-3 py-2">
@@ -126,12 +187,37 @@ export default function AdminUsers() {
               ))}
             </div>
 
+            <div className="rounded-xl bg-raised px-3 py-2">
+              <div className="text-xs text-muted">Assign plan</div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <div className="w-56">
+                  <Combobox
+                    value={planDraft ?? detail.planId}
+                    onChange={setPlanDraft}
+                    ariaLabel={`Plan for ${detail.email}`}
+                    options={planOptions.map(p => ({ value: p.id, label: p.name, hint: `${p.feePct}% per swept transaction` }))}
+                  />
+                </div>
+                <button
+                  className="btn-primary"
+                  disabled={!planDraft || planDraft === detail.planId || setPlan.isPending}
+                  onClick={() => planDraft && setPlan.mutate({ id: detail.id, planId: planDraft })}
+                >
+                  {setPlan.isPending ? 'Applying…' : 'Apply plan'}
+                </button>
+              </div>
+              <p className="mt-1.5 text-xs text-muted">Applies to this account only. Entitlements and settlement fee rates follow it immediately.</p>
+              {setPlan.isError && <p className="mt-1 text-xs text-red-500">{setPlan.error.message}</p>}
+            </div>
+
+            <AccountHistory history={activity?.history} />
+
             {activity && (
               <div className="grid grid-cols-3 gap-3">
                 {[
                   ['Logins (30d)', String(activity.loginCount30d)],
                   ['Sweeps (30d)', String(activity.sweeps30d)],
-                  ['Volume (30d)', fmtMoney(activity.volume30d)],
+                  ['Volume (30d)', fmtMoneyShort(activity.volume30d)],
                 ].map(([k, v]) => (
                   <div key={k} className="rounded-xl bg-raised px-3 py-2 text-center">
                     <div className="text-xs text-muted">{k}</div><div className="font-bold">{v}</div>

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, KeyRound, Lock, Radio, ShieldCheck, Terminal, Zap } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Check, ChevronDown, KeyRound, Lock, Radio, ShieldCheck, Terminal, Zap } from 'lucide-react';
 import SiteHeader from '../components/site/SiteHeader';
 import SiteFooter from '../components/site/SiteFooter';
 import CookieConsent from '../components/site/CookieConsent';
 import { useDocumentMeta, useHashScroll } from '../hooks/useDocumentMeta';
+import { TablePager, usePagedRows } from '../components/ui';
 
 // ── Loose OpenAPI 3 types (public spec is served live from the API server) ──
 interface SpecParameter {
@@ -57,11 +58,28 @@ const METHOD_ORDER = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'
 const TOC = [
   { id: 'start', label: 'Quick start' },
   { id: 'authentication', label: 'Authentication' },
+  { id: 'scopes', label: 'Key scopes' },
   { id: 'oauth', label: 'OAuth 2.0' },
+  { id: 'recipes', label: 'Recipes' },
   { id: 'reference', label: 'API reference' },
   { id: 'webhooks', label: 'Webhooks' },
   { id: 'errors', label: 'Errors & limits' },
   { id: 'changelog', label: 'Changelog' },
+];
+
+// Canonical scope registry — mirrored from GET /api/scopes (src/validate.ts
+// API_SCOPES). Keep in sync when adding scopes server-side.
+const API_SCOPES_UI: { scope: string; label: string; writes: boolean }[] = [
+  { scope: 'read:accounts', label: 'View bank accounts and balances', writes: false },
+  { scope: 'read:transactions', label: 'View wallet transactions', writes: false },
+  { scope: 'read:sweeps', label: 'View sweep rules and history', writes: false },
+  { scope: 'write:sweeps', label: 'Create and update sweep rules', writes: true },
+  { scope: 'read:portfolios', label: 'View portfolio data and analytics', writes: false },
+  { scope: 'read:reports', label: 'Download generated reports', writes: false },
+  { scope: 'read:repo', label: 'View repo portfolios and positions', writes: false },
+  { scope: 'read:repo.ledger', label: 'Export the hash-chained repo ledger', writes: false },
+  { scope: 'execute:repo.orders', label: 'Place, cancel and roll repo orders', writes: true },
+  { scope: 'write:webhooks', label: 'Register and manage webhook endpoints', writes: true },
 ];
 
 const WEBHOOK_EVENTS = [
@@ -169,6 +187,8 @@ export default function Developers() {
     [groups],
   );
 
+  const changelogRows = usePagedRows(changelog ?? [], [changelog?.length]);
+
   const copy = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
     setCopied(key);
@@ -275,7 +295,7 @@ export default function Developers() {
                   <div className="mt-3">
                     <Code title="Request">
                       {`curl '${spec?.servers?.[0]?.url ?? API_BASE}/api/accounts' \\
-  -H 'Authorization: Bearer sk_live_9f2c8e1a47b3d5f6'`}
+  -H 'Authorization: Bearer sk_live_…'`}
                     </Code>
                   </div>
                 </div>
@@ -362,6 +382,70 @@ export default function Developers() {
             </section>
 
             {/* ── OAuth 2.0 ───────────────────────────────────────────────── */}
+            <section id="scopes" className="scroll-mt-24">
+              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Key scopes (restricted keys)</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+                Create keys with only the scopes they need — Stripe-style restricted keys. Every scope an API key or
+                OAuth client may request comes from one canonical registry (10 scopes); requests carrying an unknown
+                scope are rejected at creation with the valid list.
+              </p>
+
+              <div className="mt-6 overflow-x-auto rounded-xl border border-border">
+                <table className="w-full text-sm">
+                  <thead className="border-b border-border bg-raised">
+                    <tr className="text-left">
+                      <th className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-muted">Scope</th>
+                      <th className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-muted">Grants</th>
+                      <th className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-muted">Access</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {API_SCOPES_UI.map(s => (
+                      <tr key={s.scope}>
+                        <td className="px-4 py-2"><code className="font-mono text-xs font-semibold text-accent">{s.scope}</code></td>
+                        <td className="px-4 py-2 text-xs text-muted">{s.label}</td>
+                        <td className="px-4 py-2">
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${s.writes ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}`}>
+                            {s.writes ? 'Write' : 'Read-only'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="mt-5 text-sm leading-relaxed text-muted">
+                The registry is also machine-readable — <code className="font-mono text-xs">GET /api/scopes</code> returns
+                exactly this list, so your onboarding flow can validate requested scopes against the live registry:
+              </p>
+              <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                <Code title="GET /api/scopes">
+                  {`curl '${API_BASE}/api/scopes' \\
+  -H 'Authorization: Bearer sk_live_…'
+
+→ 200 OK
+{ "scopes": [
+  { "scope": "read:repo", "label": "View repo portfolios and positions", "writes": false },
+  { "scope": "execute:repo.orders", "label": "Place, cancel and roll repo orders", "writes": true },
+  …
+]}`}
+                </Code>
+                <Code title="Create a scoped key">
+                  {`curl -X POST '${API_BASE}/api/apikeys' \\
+  -H 'Authorization: Bearer <session>' \\
+  -H 'Content-Type: application/json' \\
+  -d '{ "name": "Ledger reconciler",
+         "scopes": ["read:repo", "read:repo.ledger"] }'
+
+→ 201 Created (rawKey shown once)
+→ 400 { "error": "Validation error",
+         "details": { "scopes": ["Unknown scope — valid: read:accounts, …"] } }
+   (an unknown scope never creates a key)`}
+                </Code>
+              </div>
+            </section>
+
             <section id="oauth" className="scroll-mt-24">
               <h2 className="font-heading text-2xl font-extrabold tracking-tight">OAuth 2.0 for user-facing apps</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
@@ -470,6 +554,133 @@ const challenge = base64url(createHash('sha256').update(verifier).digest());
               </div>
             </section>
 
+            {/* ── Recipes: treasury automation ─────────────────────── */}
+            <section id="recipes" className="scroll-mt-24">
+              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Treasury automation recipes</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+                Three building blocks for hands-off treasury automation:{' '}
+                <code className="font-mono text-xs">GET /api/reports/cashflow-13w</code> buckets 13 ISO weeks of
+                swept flows per bank account (last week = current week),{' '}
+                <code className="font-mono text-xs">GET /api/repo/trades</code> lists the trade ledger with the
+                policy and roll-chain fields,{' '}
+                <code className="font-mono text-xs">GET /api/repo/rollovers/upcoming</code> projects what
+                auto-rollover will do next, and{' '}
+                <code className="font-mono text-xs">PATCH /api/repo/trades/:id/rollover</code> flips auto-rollover
+                on an open repo trade — the daily settlement job then re-deploys principal + interest itself
+                and pushes a notification + webhook when it does.
+              </p>
+
+              <div className="mt-6 grid gap-3 lg:grid-cols-2">
+                <Code title="GET /api/reports/cashflow-13w">
+                  {`curl '${API_BASE}/api/reports/cashflow-13w' \\
+  -H 'Authorization: Bearer sk_live_…'
+
+→ 200 OK
+{ "generatedAt": "2026-10-10T…Z", "currency": "USD", "weeks": 13,
+  "weekStarts": ["2026-07-13", …],
+  "accounts": [
+    { "accountId": "acc_…", "name": "Operating", "currency": "USD",
+      "beginning": 2.5e6,
+      "weeks": [
+        { "week": 1, "weekStart": "2026-07-13",
+          "inflow": 4.2e6, "outflow": 3.9e6, "ending": 2.8e6 },
+        …
+      ] }, …
+  ],
+  "totals": { "beginning": …, "ending": …, "inflow": …, "outflow": … } }
+
+# Grid for spreadsheets — account × week matrix with a TOTAL row:
+curl '${API_BASE}/api/reports/cashflow-13w?format=csv' -H '…'
+
+→ 400 { "error": "Not enough history to build the 13-week cash-flow report" }
+   (no swept transactions on the account yet)`}
+                </Code>
+                <Code title="GET /api/repo/trades">
+                  {`curl '${API_BASE}/api/repo/trades' \\
+  -H 'Authorization: Bearer sk_live_…'
+
+→ 200 OK
+[ { "id": "rt_9f3e1c", "providerId": "venue-x", "status": "open",
+    "autoRollover": true,           // policy on this trade
+    "rolloverCount": 1,             // chain depth: how many rolls produced it
+    "rolledIntoTradeId": "rt_b8d2…", // where a matured trade's funds went
+    "amount": 250000.00, "ratePct": 5.15, "interestAmount": 2526.51,
+    "currency": "USD",
+    "openDate": "2026-10-04", "maturityDate": "2026-10-11" }, … ]
+
+// Chain navigation: matured trade → rolledIntoTradeId (its successor);
+// open trade → rolloverCount (how many rolls created it).
+// Sort is newest first; use GET /api/repo/ledger for the
+// hash-chained reconciliation view instead.`}
+                </Code>
+                <Code title="GET /api/repo/rollovers/upcoming">
+                  {`curl '${API_BASE}/api/repo/rollovers/upcoming?days=14' \\
+  -H 'Authorization: Bearer sk_live_…'
+
+→ 200 OK
+{ "asOf": "2026-10-10T…Z",
+  "upcoming": [
+    { "tradeId": "rt_1060csvv", "providerId": "venue-x", "currency": "USD",
+      "amount": 54808.76, "ratePct": 5.35, "interestAmount": 262.14,
+      "rolledAmount": 55070.90,     // projected: principal + accrued interest
+      "maturityDate": "2026-10-11", "daysUntil": 1,
+      "rolloverCount": 1,          // this roll will be roll #2
+      "openDate": "2026-10-04" }, … ],
+  "totals": { "count": 2, "nextMaturityDate": "2026-10-11",
+              "nextMaturityAmount": 55070.90 } }
+
+// Only open trades with the policy ON are listed, capped at 20,
+// soonest maturity first. days= window (default 7, max 60).
+// Wire the same numbers into Slack via webhooks: every roll &
+// toggle emits repo.rollover.* — see the next recipe.`}
+                </Code>
+                <Code title="PATCH /api/repo/trades/:id/rollover">
+                  {`# Turn on auto-rollover for an open repo trade:
+curl -X PATCH '${API_BASE}/api/repo/trades/trd_9f3…/rollover' \\
+  -H 'Authorization: Bearer sk_live_…' \\
+  -H 'Content-Type: application/json' \\
+  -d '{ "autoRollover": true }'
+
+→ 200 OK  { …trade with autoRollover: true… }
+
+→ 400 { "error": "autoRollover boolean required" }
+→ 400 { "error": "Trade is matured — policy only applies to open trades" }
+→ 404 { "error": "Trade not found" }
+
+// At settlement the daily job opens a follow-on trade with
+// principal + interest re-priced at the live reference rate;
+// the chain is tracked via rolloverCount / rolledIntoTradeId.
+// If the venue is unavailable, funds are returned instead.
+// Rolls inherit the policy — flip the LATEST open trade to
+// stop the whole chain at its next maturity.`}
+                </Code>
+              </div>
+
+              {/* Rollover events: what users see, what key/webhook consumers receive */}
+              <div className="mt-4 rounded-xl border border-border bg-raised/60 p-4 text-sm leading-relaxed text-muted">
+                <Zap className="mb-1 h-4 w-4 text-accent" aria-hidden="true" />
+                Every rollover move is double-published — in-app and to webhooks. In-app, the settlement job pushes an
+                <strong className="text-text"> “Auto-rollover #N executed” </strong> notification (repo channel, shown in the
+                bell) to the trade owner the moment the follow-on trade opens; if the venue is unavailable and funds are
+                returned instead, the notice says so explicitly. For key/webhook consumers, the same moments emit
+                {' '}<code className="font-mono text-xs">repo.rollover.enabled</code>,
+                {' '}<code className="font-mono text-xs">repo.rollover.disabled</code> (toggles, instantly) and
+                {' '}<code className="font-mono text-xs">repo.order.settled</code> with{' '}
+                <code className="font-mono text-xs">autoRollover: true</code> +{' '}
+                <code className="font-mono text-xs">rolloverCount</code> at settlement — HMAC-signed and
+                replay-safe like every other webhook on{' '}
+                <code className="font-mono text-xs">GET /api/hooks</code>.
+              </div>
+
+              <p className="mt-4 text-sm leading-relaxed text-muted">
+                Keys need <code className="font-mono text-xs">read:repo</code> for the trade ledger, upcoming-rolls
+                projection and rollover notification channel, and{' '}
+                <code className="font-mono text-xs">execute:repo.orders</code> for the rollover toggle; the cash-flow
+                projection is additionally plan-gated (<code className="font-mono text-xs">executive_reports</code>
+                feature), so a 403 there is a plan issue, not a key issue.
+              </p>
+            </section>
+
             {/* ── Endpoint reference ──────────────────────────────────────── */}
             <section id="reference" className="scroll-mt-24">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -524,7 +735,7 @@ const challenge = base64url(createHash('sha256').update(verifier).digest());
                                 </span>
                                 <code className="shrink-0 font-mono text-xs font-semibold text-text">{path}</code>
                                 <span className="min-w-0 flex-1 truncate text-sm text-muted">{op.summary}</span>
-                                <span className="text-xs text-muted transition group-open:rotate-180" aria-hidden="true">▼</span>
+                                <ChevronDown className="h-4 w-4 text-muted transition group-open:rotate-180" strokeWidth={2} aria-hidden="true" />
                               </summary>
                               <div className="border-t border-border px-4 py-4">
                                 {op.description && (
@@ -555,7 +766,9 @@ const challenge = base64url(createHash('sha256').update(verifier).digest());
                                 <div className="mt-4">
                                   <button onClick={() => copy(`curl-${path}-${method}`, curlLines.join('\n'))}
                                     className="mb-2 text-xs font-semibold text-accent hover:underline">
-                                    {copied === `curl-${path}-${method}` ? '✓ Copied' : 'Copy curl'}
+                                    {copied === `curl-${path}-${method}`
+                                      ? <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />Copied</span>
+                                      : 'Copy curl'}
                                   </button>
                                   <Code title={`${method.toUpperCase()} ${path}`}>{curlLines.join('\n')}</Code>
                                 </div>
@@ -731,7 +944,7 @@ const delivery = JSON.parse(rawBody); // safe to process`}
                 </div>
               ) : (
                 <div className="mt-6 space-y-6">
-                  {changelog.map(entry => (
+                  {changelogRows.pageRows.map(entry => (
                     <article key={entry.version} className="rounded-2xl border border-border bg-surface p-6">
                       <div className="flex flex-wrap items-baseline gap-3 border-b border-border pb-3">
                         <h3 className="font-mono text-base font-bold text-accent">v{entry.version}</h3>
@@ -751,6 +964,9 @@ const delivery = JSON.parse(rawBody); // safe to process`}
                     </article>
                   ))}
                 </div>
+              )}
+              {changelog && changelog.length > 0 && (
+                <TablePager page={changelogRows.page} pageCount={changelogRows.pageCount} total={changelogRows.total} setPage={changelogRows.setPage} label="releases" />
               )}
             </section>
 

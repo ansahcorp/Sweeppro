@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check } from 'lucide-react';
 import type { PermissionDef, RoleDef } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Badge, Modal, PageHeader, Spinner } from '../../components/ui';
@@ -84,10 +85,10 @@ export default function Roles() {
                           disabled={r.builtIn}
                           title={r.builtIn ? 'Built-in roles are fixed' : has ? 'Remove permission' : 'Grant permission'}
                           onClick={() => togglePerm(r.id, p.key, r.permissions)}
-                          className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
                             has ? 'bg-accent/10 text-accent' : 'bg-raised text-muted'
                           } ${r.builtIn ? 'cursor-default opacity-70' : 'hover:ring-1 hover:ring-accent/40'}`}>
-                          {has ? '✓ ' : ''}{p.label}
+                          {has && <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />}{p.label}
                         </button>
                       );
                     })}

@@ -2,7 +2,8 @@ import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CustomVestingTerm, ManagerClient, MaturityItem, Portfolio, VestingConfig } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, TablePager, usePagedRows } from '../../components/ui';
 
 export default function Vesting() {
   const qc = useQueryClient();
@@ -38,6 +39,10 @@ export default function Vesting() {
 
   const openEdit = (v: VestingConfig) => { setEdit(v); setForm({ ...v }); };
 
+  const configCards = usePagedRows(configs ?? [], [configs?.length]);
+  const maturityRows = usePagedRows(maturity ?? [], [maturity?.length]);
+  const customRows = usePagedRows(customTerms ?? [], [customTerms?.length]);
+
   if (isLoading) return <Spinner />;
 
   return (
@@ -45,7 +50,7 @@ export default function Vesting() {
       <PageHeader title="Vesting Configuration" subtitle="Lock-up terms, vesting periods, and early-withdrawal penalties." />
 
       <div className="grid gap-4 md:grid-cols-2">
-        {configs?.map(v => {
+        {configCards.pageRows.map(v => {
           const p = portfolios?.find(x => x.id === v.portfolioId);
           return (
             <div key={v.portfolioId} className="card p-5">
@@ -75,6 +80,7 @@ export default function Vesting() {
           );
         })}
       </div>
+      <TablePager page={configCards.page} pageCount={configCards.pageCount} total={configCards.total} setPage={configCards.setPage} label="portfolios" />
 
       {/* Maturity calendar */}
       {maturity && maturity.length > 0 && (
@@ -88,7 +94,7 @@ export default function Vesting() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {maturity.map(m => {
+                {maturityRows.pageRows.map(m => {
                   const maturingSoon = new Date(m.maturesAt).getTime() - Date.now() < 30 * 86400_000;
                   return (
                     <tr key={m.id}>
@@ -107,6 +113,7 @@ export default function Vesting() {
               </tbody>
             </table>
           </div>
+          <TablePager page={maturityRows.page} pageCount={maturityRows.pageCount} total={maturityRows.total} setPage={maturityRows.setPage} label="maturities" />
         </div>
       )}
 
@@ -117,10 +124,19 @@ export default function Vesting() {
         <form className="grid gap-4 sm:grid-cols-4" onSubmit={(e: FormEvent) => { e.preventDefault(); saveCustom.mutate(); }}>
           <div>
             <label className="label">Client</label>
-            <select className="input" value={custom.client} onChange={e => setCustom({ ...custom, client: e.target.value })} required>
-              <option value="">Select…</option>
-              {clients?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.organization}</option>)}
-            </select>
+            <Combobox
+              value={custom.client}
+              onChange={v => setCustom({ ...custom, client: v })}
+              required
+              ariaLabel="Client"
+              placeholder="Select…"
+              options={(clients ?? []).map(c => ({
+                value: c.id,
+                label: c.name,
+                hint: c.organization,
+                keywords: `${c.name} ${c.organization}`,
+              }))}
+            />
           </div>
           <div>
             <label className="label">Lock-up (days)</label>
@@ -140,7 +156,7 @@ export default function Vesting() {
         </form>
         {customTerms && customTerms.length > 0 && (
           <div className="mt-4 space-y-2 border-t border-border pt-4">
-            {customTerms.map(t => (
+            {customRows.pageRows.map(t => (
               <div key={t.id} className="flex items-center justify-between rounded-xl bg-raised px-4 py-2.5 text-sm">
                 <div>
                   <span className="font-semibold">{t.clientName}</span>
@@ -151,6 +167,7 @@ export default function Vesting() {
                 </button>
               </div>
             ))}
+            <TablePager page={customRows.page} pageCount={customRows.pageCount} total={customRows.total} setPage={customRows.setPage} label="terms" />
           </div>
         )}
       </div>

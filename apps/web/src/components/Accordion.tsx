@@ -1,4 +1,5 @@
 import { ReactNode, useId } from 'react';
+import { ChevronDown, Minus, Plus } from 'lucide-react';
 
 type AccordionItemProps = {
   /** Whether the panel is expanded. */
@@ -66,7 +67,9 @@ export function AccordionItem({
           className={`ml-2 shrink-0 leading-none text-muted/80 transition-transform duration-300 ease-out motion-reduce:transition-none group-hover:text-text ${
             cue === 'plus' ? 'font-bold' : open ? 'rotate-180 text-muted' : ''
           } ${chevronClassName}`}>
-          {cue === 'plus' ? (open ? '−' : '+') : '▼'}
+          {cue === 'plus'
+            ? (open ? <Minus className="h-4 w-4" strokeWidth={2.5} /> : <Plus className="h-4 w-4" strokeWidth={2.5} />)
+            : <ChevronDown className="h-4 w-4" strokeWidth={2} />}
         </span>
       </button>
       <div

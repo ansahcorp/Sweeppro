@@ -2,7 +2,28 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AccountSettings as Settings, ActiveSession, NotificationPrefs } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, fmtDate } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, TablePager, fmtDate, usePagedRows } from '../../components/ui';
+
+const TIMEZONES = ['America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Africa/Lagos', 'Asia/Singapore'];
+const LANGUAGES = ['English', 'Français', 'Español', 'Português', 'Deutsch'];
+
+/** Uncontrolled theme picker writing straight to <html> + localStorage. */
+function ThemeCombobox() {
+  const [theme, setTheme] = useState(() => (document.documentElement.classList.contains('dark') ? 'dark' : 'light'));
+  return (
+    <Combobox
+      value={theme}
+      onChange={v => {
+        setTheme(v);
+        document.documentElement.classList.toggle('dark', v === 'dark');
+        localStorage.setItem('sweeppro_theme', v);
+      }}
+      ariaLabel="Theme"
+      options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]}
+    />
+  );
+}
 import { useQrMatrix } from '../../hooks/useQrMatrix';
 
 const NOTIFICATION_OPTIONS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
@@ -21,6 +42,8 @@ export default function AccountSettingsPage() {
   const [form, setForm] = useState<Settings | null>(null);
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const sessionRows = usePagedRows(sessions ?? [], [sessions]);
 
   useEffect(() => { if (settings) setForm(settings); }, [settings]);
 
@@ -183,9 +206,12 @@ export default function AccountSettingsPage() {
           </div>
           <div>
             <label className="label">Timezone</label>
-            <select className="input" value={form.timezone} onChange={e => setForm({ ...form, timezone: e.target.value })}>
-              {['America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Africa/Lagos', 'Asia/Singapore'].map(tz => <option key={tz}>{tz}</option>)}
-            </select>
+            <Combobox
+              value={form.timezone}
+              onChange={v => setForm({ ...form, timezone: v })}
+              ariaLabel="Timezone"
+              options={TIMEZONES.map(tz => ({ value: tz, label: tz }))}
+            />
           </div>
         </div>
         <div className="mt-4 flex justify-end">
@@ -237,7 +263,7 @@ export default function AccountSettingsPage() {
         <div className="mt-5 border-t border-border pt-4">
           <div className="mb-3 font-semibold">Active Sessions</div>
           <div className="space-y-2">
-            {sessions?.map(s => (
+            {sessionRows.pageRows.map(s => (
               <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-4 py-3">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold">
@@ -254,6 +280,7 @@ export default function AccountSettingsPage() {
               </div>
             ))}
           </div>
+          <TablePager page={sessionRows.page} pageCount={sessionRows.pageCount} total={sessionRows.total} setPage={sessionRows.setPage} label="sessions" />
         </div>
       </div>
 
@@ -263,36 +290,25 @@ export default function AccountSettingsPage() {
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="label">Theme</label>
-            <select className="input" defaultValue={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
-              onChange={e => {
-                const dark = e.target.value === 'dark';
-                document.documentElement.classList.toggle('dark', dark);
-                localStorage.setItem('sweeppro_theme', dark ? 'dark' : 'light');
-              }}>
-              <option value="dark">Dark</option><option value="light">Light</option>
-            </select>
+            <ThemeCombobox />
           </div>
           <div>
             <label className="label">Language</label>
-            <select className="input" value={form.language}
-              onChange={e => {
-                const next = { ...form, language: e.target.value };
-                setForm(next);
-                save.mutate(next);
-              }}>
-              {['English', 'Français', 'Español', 'Português', 'Deutsch'].map(l => <option key={l}>{l}</option>)}
-            </select>
+            <Combobox
+              value={form.language}
+              onChange={v => { const next = { ...form, language: v }; setForm(next); save.mutate(next); }}
+              ariaLabel="Language"
+              options={LANGUAGES.map(l => ({ value: l, label: l }))}
+            />
           </div>
           <div>
             <label className="label">Timezone</label>
-            <select className="input" value={form.timezone}
-              onChange={e => {
-                const next = { ...form, timezone: e.target.value };
-                setForm(next);
-                save.mutate(next);
-              }}>
-              {['America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Africa/Lagos', 'Asia/Singapore'].map(tz => <option key={tz}>{tz}</option>)}
-            </select>
+            <Combobox
+              value={form.timezone}
+              onChange={v => { const next = { ...form, timezone: v }; setForm(next); save.mutate(next); }}
+              ariaLabel="Timezone"
+              options={TIMEZONES.map(tz => ({ value: tz, label: tz }))}
+            />
           </div>
         </div>
       </div>
@@ -334,16 +350,18 @@ export default function AccountSettingsPage() {
       <div className="card p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-bold">Notifications</h2>
-          <div>
+          <div className="!w-40">
             <label className="label">Delivery channel</label>
-            <select className="input !w-40" value={form.notifications.channel}
-              onChange={e => {
-                const next = { ...form.notifications, channel: e.target.value as NotificationPrefs['channel'] };
+            <Combobox
+              value={form.notifications.channel}
+              onChange={v => {
+                const next = { ...form.notifications, channel: v as NotificationPrefs['channel'] };
                 setForm({ ...form, notifications: next });
                 save.mutate({ ...form, notifications: next });
-              }}>
-              <option value="email">Email</option><option value="in_app">In-app</option><option value="both">Both</option>
-            </select>
+              }}
+              ariaLabel="Delivery channel"
+              options={[{ value: 'email', label: 'Email' }, { value: 'in_app', label: 'In-app' }, { value: 'both', label: 'Both' }]}
+            />
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -361,6 +379,9 @@ export default function AccountSettingsPage() {
           ))}
         </div>
       </div>
+
+      {/* Browser push (Web Push / VAPID) — P1 */}
+      <PushSection />
 
       {/* TOTP enrollment / disable modal */}
       <Modal
@@ -429,5 +450,113 @@ function QrSvg({ uri }: { uri: string }) {
       <rect x={-1} y={-1} width={size + 2} height={size + 2} fill="white" />
       {matrix.map((row, y) => row.map((on, x) => on ? <rect key={`${x},${y}`} x={x} y={y} width={1} height={1} fill="black" /> : null))}
     </svg>
+  );
+}
+
+// ── Browser push section (P1) — /api/push/* ──────────────────────────────────
+// Enable flow: browser Notification permission → register /sw.js → subscribe
+// with the server's VAPID public key → POST /api/push/subscriptions (idempotent
+// per endpoint). Disable: pushManager.unsubscribe + DELETE the row. Graceful
+// everywhere: unsupported browsers, denied permission, unconfigured platform
+// (status 503/`configured:false`) and API hiccups never break the page.
+
+interface PushStatus { configured: boolean; publicKey: string | null }
+interface PushDevice { id: string; endpoint: string; userAgent?: string; createdAt: string }
+
+function urlBase64ToUint8Array(b64: string): Uint8Array {
+  const clean = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(clean.padEnd(Math.ceil(clean.length / 4) * 4, '='));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function PushSection() {
+  const [pushMsg, setPushMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const flash = (ok: boolean, text: string) => { setPushMsg({ ok, text }); setTimeout(() => setPushMsg(null), 4000); };
+
+  const { data: status, refetch: refetchStatus } = useQuery({
+    queryKey: ['push-status'],
+    queryFn: () => api.get<PushStatus>('/push/status'),
+    retry: false,
+  });
+  const { data: devices, refetch: refetchDevices } = useQuery({
+    queryKey: ['push-devices'],
+    queryFn: () => api.get<PushDevice[]>('/push/subscriptions'),
+    retry: false,
+  });
+  const deviceRows = usePagedRows(devices ?? [], [devices]);
+
+  const subscribe = useMutation({
+    mutationFn: async () => {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('This browser does not support web push.');
+      const perms = await Notification.requestPermission();
+      if (perms !== 'granted') throw new Error('Notification permission was not granted.');
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      // Clean up any stale page-level subscription first (re-grants, dev reloads).
+      const old = await reg.pushManager.getSubscription();
+      const publicKey = status?.publicKey;
+      if (!publicKey) throw new Error('Push is not configured on this platform.');
+      if (old && JSON.stringify(old.options.applicationServerKey ?? '') !== JSON.stringify(urlBase64ToUint8Array(publicKey))) await old.unsubscribe();
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) } as PushSubscriptionOptionsInit);
+      const json = sub.toJSON();
+      await api.post('/push/subscriptions', {
+        endpoint: sub.endpoint,
+        keys: { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' },
+        userAgent: navigator.userAgent.slice(0, 200),
+      });
+    },
+    onSuccess: () => { flash(true, 'Push notifications enabled on this device.'); void refetchDevices(); void refetchStatus(); },
+    onError: (e: Error) => flash(false, e.message),
+  });
+
+  const remove = useMutation({
+    mutationFn: async (device: PushDevice) => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager.getSubscription();
+      if (sub && sub.endpoint === device.endpoint) await sub.unsubscribe();
+      await api.del(`/push/subscriptions/${device.id}`);
+    },
+    onSuccess: () => { flash(true, 'Device unsubscribed.'); void refetchDevices(); },
+    onError: (e: Error) => flash(false, e.message),
+  });
+
+  return (
+    <div className="card p-5" data-testid="push-section">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-bold">Browser push notifications</h2>
+          <p className="text-xs text-muted">Instant alerts to this device even when the app is closed.</p>
+        </div>
+        <button
+          className="btn-primary !py-2 text-sm disabled:opacity-50"
+          data-testid="push-enable"
+          disabled={!status?.configured || subscribe.isPending || !('serviceWorker' in navigator)}
+          onClick={() => subscribe.mutate()}
+        >
+          {subscribe.isPending ? 'Enabling…' : 'Enable on this device'}
+        </button>
+      </div>
+      {!status?.configured && <p className="text-[11px] text-muted">Web push is not configured on this platform yet (VAPID keys missing) — talk to your administrator.</p>}
+      {pushMsg && (
+        <div className={`rounded-xl px-3 py-2 text-xs ${pushMsg.ok ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border border-red-500/30 bg-red-500/10 text-red-500'}`}>{pushMsg.text}</div>
+      )}
+      {(devices ?? []).length > 0 && (
+        <div className="mt-3 space-y-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted">Subscribed devices</div>
+          {deviceRows.pageRows.map(d => (
+            <div key={d.id} className="flex items-center justify-between gap-3 rounded-xl bg-raised p-3">
+              <div className="min-w-0">
+                <div className="truncate text-xs font-mono text-muted" title={d.endpoint}>{d.endpoint.replace(/^https?:\/\//, '').slice(0, 48)}</div>
+                <div className="truncate text-[11px] text-muted">{d.userAgent ?? 'Unknown device'} · since {new Date(d.createdAt).toLocaleDateString()}</div>
+              </div>
+              <button className="text-xs font-semibold text-red-500 hover:underline" onClick={() => remove.mutate(d)}>Remove</button>
+            </div>
+          ))}
+          <TablePager page={deviceRows.page} pageCount={deviceRows.pageCount} total={deviceRows.total} setPage={deviceRows.setPage} label="devices" />
+        </div>
+      )}
+    </div>
   );
 }

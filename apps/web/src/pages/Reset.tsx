@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { api } from '../api';
 import AuthLayout from '../components/auth/AuthLayout';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
@@ -31,7 +32,7 @@ export default function Reset() {
     <AuthLayout
       title="Set a new password"
       subtitle="Choose a strong password of at least 8 characters."
-      footer={<Link to="/login" className="font-semibold text-accent hover:underline">← Back to sign in</Link>}
+      footer={<Link to="/login" className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"><ArrowLeft className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />Back to sign in</Link>}
     >
       <form onSubmit={submit} className="space-y-4">
         <div>

@@ -2,7 +2,9 @@ import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TeamMember } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, Td, Th, fmtDate } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, FilterPills, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
+import { StateBadge } from '../../components/StateBadge';
 
 const ROLE_DESC = {
   owner: 'Full access — manages team, billing, and all settings',
@@ -41,6 +43,11 @@ export default function Team() {
 
   const submit = (e: FormEvent) => { e.preventDefault(); invite.mutate(); };
 
+  // Roster table: role filter pills + truncated to 20 members per display.
+  const [roleFilter, setRoleFilter] = useState<'all' | TeamMember['role']>('all');
+  const rosterRows = (members ?? []).filter(m => roleFilter === 'all' || m.role === roleFilter);
+  const roster = usePagedRows(rosterRows, [roleFilter, rosterRows.length]);
+
   if (isLoading) return <Spinner />;
 
   return (
@@ -60,13 +67,27 @@ export default function Team() {
       </div>
 
       <div className="card overflow-hidden">
+        <div className="border-b border-border px-5 py-3">
+          <FilterPills
+            label="Role filter"
+            value={roleFilter}
+            onChange={setRoleFilter}
+            options={[
+              { key: 'all' as const, label: 'All', count: members?.length ?? 0 },
+              { key: 'owner', label: 'Owner', count: (members ?? []).filter(m => m.role === 'owner').length },
+              { key: 'treasurer', label: 'Treasurer', count: (members ?? []).filter(m => m.role === 'treasurer').length },
+              { key: 'analyst', label: 'Analyst', count: (members ?? []).filter(m => m.role === 'analyst').length },
+              { key: 'viewer', label: 'Viewer', count: (members ?? []).filter(m => m.role === 'viewer').length },
+            ]}
+          />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-raised">
               <tr><Th>Member</Th><Th>Email</Th><Th>Role</Th><Th>Invited</Th><Th>Status</Th><Th>Actions</Th></tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {members?.map(m => (
+              {roster.pageRows.map(m => (
                 <tr key={m.id} className="hover:bg-raised/50">
                   <Td>
                     <div className="flex items-center gap-3">
@@ -78,16 +99,21 @@ export default function Team() {
                   </Td>
                   <Td className="text-muted">{m.email}</Td>
                   <Td>
-                    <select
-                      className="rounded-lg border border-border bg-raised px-2 py-1 text-xs font-semibold disabled:opacity-60"
-                      value={m.role} disabled={m.role === 'owner'}
-                      onChange={e => changeRole.mutate({ id: m.id, role: e.target.value as TeamMember['role'] })}>
-                      {(['treasurer', 'analyst', 'viewer'] as const).map(r => <option key={r} value={r}>{r}</option>)}
-                      {m.role === 'owner' && <option value="owner">owner</option>}
-                    </select>
+                    <span className="block w-32 text-xs [&>div>button]:!rounded-lg [&>div>button]:!px-2 [&>div>button]:!py-1 [&>div>button]:font-semibold [&>div>button]:disabled:opacity-60">
+                      <Combobox
+                        value={m.role}
+                        disabled={m.role === 'owner'}
+                        onChange={v => changeRole.mutate({ id: m.id, role: v as TeamMember['role'] })}
+                        ariaLabel={`Role for ${m.name}`}
+                        options={[
+                          ...(['treasurer', 'analyst', 'viewer'] as const).map(r => ({ value: r, label: r })),
+                          ...(m.role === 'owner' ? [{ value: 'owner', label: 'owner' }] : []),
+                        ]}
+                      />
+                    </span>
                   </Td>
                   <Td className="text-muted">{fmtDate(m.invitedAt)}</Td>
-                  <Td><Badge tone={m.status === 'active' ? 'green' : 'gold'}>{m.status}</Badge></Td>
+                  <Td><StateBadge lifecycle="teamMember" state={m.status} /></Td>
                   <Td className="text-right">
                     {m.role !== 'owner' && (
                       <button className="text-sm text-muted hover:text-red-500" onClick={() => remove.mutate(m.id)}>Remove</button>
@@ -97,7 +123,11 @@ export default function Team() {
               ))}
             </tbody>
           </table>
+          {roster.pageRows.length === 0 && (
+            <div className="py-10 text-center text-sm text-muted">No members match this filter.</div>
+          )}
         </div>
+        <TablePager page={roster.page} pageCount={roster.pageCount} total={roster.total} setPage={roster.setPage} label="members" />
       </div>
 
       {/* Role descriptions */}
@@ -122,11 +152,16 @@ export default function Team() {
           </div>
           <div>
             <label className="label">Role</label>
-            <select className="input" value={form.role} onChange={e => setForm({ ...form, role: e.target.value as TeamMember['role'] })}>
-              <option value="treasurer">Treasurer — sweeps & rules</option>
-              <option value="analyst">Analyst — analytics & reports</option>
-              <option value="viewer">Viewer — read-only</option>
-            </select>
+            <Combobox
+              value={form.role}
+              onChange={v => setForm({ ...form, role: v as TeamMember['role'] })}
+              ariaLabel="Role"
+              options={[
+                { value: 'treasurer', label: 'Treasurer', hint: 'sweeps & rules' },
+                { value: 'analyst', label: 'Analyst', hint: 'analytics & reports' },
+                { value: 'viewer', label: 'Viewer', hint: 'read-only' },
+              ]}
+            />
           </div>
           {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
           <div className="flex justify-end gap-2">

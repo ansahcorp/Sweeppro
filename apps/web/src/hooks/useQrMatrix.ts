@@ -243,7 +243,7 @@ function penalty(m: Matrix): number {
 }
 
 // ── Core encoder ──────────────────────────────────────────────────────────────
-export function qrMatrix(text: string): Matrix | null {
+function qrMatrix(text: string): Matrix | null {
   const bytes = new TextEncoder().encode(text);
   const spec = planFor(bytes.length);
   if (!spec) return null;

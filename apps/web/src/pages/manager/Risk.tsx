@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Hourglass } from 'lucide-react';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, usePagedRows } from '../../components/ui';
 
 interface RiskRow {
   portfolioId: string;
@@ -45,6 +46,9 @@ export default function Risk() {
     setForm({ maxUtilizationPct: r.maxUtilizationPct, maxSingleClientPct: r.maxSingleClientPct, maxInstrumentPct: r.maxInstrumentPct, varLimitPct: r.varLimitPct });
   };
 
+  const riskRows = usePagedRows(rows ?? [], [rows?.length]);
+  const repoRows = usePagedRows(repoRisk?.clients ?? [], [repoRisk?.clients?.length]);
+
   if (isLoading || !rows) return <Spinner />;
 
   const breaches = rows.filter(r => r.utilizationBreached || r.clientBreached).length;
@@ -61,7 +65,7 @@ export default function Risk() {
       </div>
 
       <div className="mt-6 space-y-4">
-        {rows.map(r => (
+        {riskRows.pageRows.map(r => (
           <div key={r.portfolioId} className={`card p-5 ${(r.utilizationBreached || r.clientBreached) ? 'border-red-500/40' : ''}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -98,13 +102,14 @@ export default function Risk() {
                 <span key={c.name} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
                   c.status === 'pass' ? 'bg-accent/10 text-accent' : 'bg-yellow-500/10 text-yellow-600'
                 }`}>
-                  {c.status === 'pass' ? '✓' : '⏳'} {c.name}
+                  {c.status === 'pass' ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <Hourglass className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />} {c.name}
                 </span>
               ))}
             </div>
           </div>
         ))}
       </div>
+      <TablePager page={riskRows.page} pageCount={riskRows.pageCount} total={riskRows.total} setPage={riskRows.setPage} label="portfolios" />
 
       {/* Stress testing */}
       {/* Repo book exposure (institutional venues) */}
@@ -136,7 +141,7 @@ export default function Risk() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {repoRisk.clients.map(c => (
+                {repoRows.pageRows.map(c => (
                   <tr key={c.userId} className="hover:bg-raised/40">
                     <td className="px-3 py-3 text-sm font-medium">{c.clientName}</td>
                     <td className="px-3 py-3 font-mono text-sm">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.totalOutstanding)}</td>
@@ -153,6 +158,7 @@ export default function Risk() {
               </tbody>
             </table>
           </div>
+          <TablePager page={repoRows.page} pageCount={repoRows.pageCount} total={repoRows.total} setPage={repoRows.setPage} label="clients" />
         </div>
       )}
 

@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import SiteHeader from '../components/site/SiteHeader';
 import SiteFooter from '../components/site/SiteFooter';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { markdownToNodes } from '../components/md';
 
 interface LegalDoc { id: string; title: string; meta: string; updated: string; sections: { h: string; p: string[] }[] }
 
@@ -73,12 +74,31 @@ const DOCS: LegalDoc[] = [
   },
 ];
 
+/** Admin override fetched from the CMS API (`GET /api/legal-docs/:id`).
+ *  body non-empty → render it (markdown); empty → keep the built-in default. */
+interface AdminDoc { id: string; title: string | null; updated: string | null; body: string; hasCustom: boolean }
+
 export default function Legal() {
   const { doc } = useParams();
   const active = DOCS.find(d => d.id === doc) ?? DOCS[0];
   useDocumentMeta(`${active.title} — SweepPro`, active.meta, `/legal/${active.id}`);
+  const [admin, setAdmin] = useState<AdminDoc | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setAdmin(null);
+    fetch(`/api/legal-docs/${active.id}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: AdminDoc | null) => { if (!cancelled) setAdmin(d); })
+      .catch(() => { /* built-in default serves — network failure degrades gracefully */ });
+    return () => { cancelled = true; };
+  }, [active.id]);
 
   useEffect(() => { window.scrollTo(0, 0); }, [active.id]);
+
+  const effTitle = (admin?.hasCustom && admin.title) || active.title;
+  const effUpdated = (admin?.hasCustom && admin.updated) || active.updated;
+  const customBody = admin && admin.hasCustom ? admin.body : null;
 
   return (
     <div className="min-h-screen">
@@ -92,6 +112,9 @@ export default function Legal() {
               <Link key={d.id} to={`/legal/${d.id}`}
                 className={`block rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${d.id === active.id ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-raised hover:text-text'}`}>
                 {d.title}
+                {admin?.id === d.id && admin.hasCustom && d.id === active.id && (
+                  <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent align-middle">updated</span>
+                )}
               </Link>
             ))}
           </nav>
@@ -99,17 +122,23 @@ export default function Legal() {
 
         {/* Document */}
         <article className="min-w-0 flex-1">
-          <h1 className="text-3xl font-extrabold tracking-tight">{active.title}</h1>
-          <div className="mt-2 text-sm text-muted">Last updated {active.updated} · questions: legal@sweep.pro</div>
-          <div className="mt-8 space-y-8">
-            {active.sections.map(s => (
-              <section key={s.h}>
-                <h2 className="text-lg font-bold">{s.h}</h2>
-                <div className="mt-2 space-y-3">
-                  {s.p.map((para, i) => <p key={i} className="leading-relaxed text-muted">{para}</p>)}
-                </div>
-              </section>
-            ))}
+          <h1 className="text-3xl font-extrabold tracking-tight">{effTitle}</h1>
+          <div className="mt-2 text-sm text-muted">Last updated {effUpdated} · questions: legal@sweep.pro</div>
+          <div className="mt-8">
+            {customBody !== null ? (
+              markdownToNodes(customBody)
+            ) : (
+              <div className="space-y-8">
+                {active.sections.map(s => (
+                  <section key={s.h}>
+                    <h2 className="text-lg font-bold">{s.h}</h2>
+                    <div className="mt-2 space-y-3">
+                      {s.p.map((para, i) => <p key={i} className="leading-relaxed text-muted">{para}</p>)}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
         </article>
       </div>

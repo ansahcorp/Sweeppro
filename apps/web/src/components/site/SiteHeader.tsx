@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { getTheme, applyTheme } from '../../theme';
-import { Moon, Sun } from 'lucide-react';
+import {
+  Activity, ArrowLeftRight, Bell, ChevronDown, Landmark, LayoutDashboard,
+  Link2, MessageSquare, Moon, Settings, ShieldCheck, Sparkles, Sun, Users,
+  type LucideIcon,
+} from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
-const FEATURES_MENU = [
-  { icon: '⇄', title: 'Automated Sweep Rules', desc: 'Thresholds, schedules, and buffers — funds move themselves.', to: '/features#sweeps' },
-  { icon: '✦', title: 'Predictive Engines', desc: 'Holt EWMA forecasting, grid-search optimizer, anomaly detection.', to: '/features#ai' },
-  { icon: '❖', title: 'Multi-Portfolio Investing', desc: 'Money market, bonds, and short-term instruments.', to: '/features#portfolios' },
-  { icon: '◉', title: 'Real-Time Monitoring', desc: 'Live execution stages, fund flows, and status boards.', to: '/features#monitoring' },
-  { icon: '⌸', title: 'Bank Integration', desc: 'Plaid, Salt Edge, and Mono across 15,000+ institutions.', to: '/features#integrations' },
-  { icon: '⛓', title: 'Hash-Chained Audit Trail', desc: 'Tamper-evident, compliance-ready activity ledger.', to: '/features#compliance' },
+const FEATURES_MENU: { icon: LucideIcon; title: string; desc: string; to: string }[] = [
+  { icon: ArrowLeftRight, title: 'Automated Sweep Rules', desc: 'Thresholds, schedules, and buffers — funds move themselves.', to: '/features#sweeps' },
+  { icon: Sparkles, title: 'Predictive Engines', desc: 'Holt EWMA forecasting, grid-search optimizer, anomaly detection.', to: '/features#ai' },
+  { icon: LayoutDashboard, title: 'Multi-Portfolio Investing', desc: 'Money market, bonds, and short-term instruments.', to: '/features#portfolios' },
+  { icon: Activity, title: 'Real-Time Monitoring', desc: 'Live execution stages, fund flows, and status boards.', to: '/features#monitoring' },
+  { icon: Landmark, title: 'Bank Integration', desc: 'Plaid, Salt Edge, and Mono across 15,000+ institutions.', to: '/features#integrations' },
+  { icon: Link2, title: 'Hash-Chained Audit Trail', desc: 'Tamper-evident, compliance-ready activity ledger.', to: '/features#compliance' },
 ];
 
-const PORTALS_MENU = [
-  { icon: '▣', title: 'User Portal', desc: 'Corporate treasurers & HNW individuals — sweeps, wallets, reports.', to: '/features#user-portal' },
-  { icon: '❖', title: 'Liquidity Manager Portal', desc: 'Portfolio creation, rate configuration, risk & client management.', to: '/features#manager-portal' },
-  { icon: '⚙', title: 'Admin Portal', desc: 'System config, users, compliance monitoring, health.', to: '/features#admin-portal' },
-  { icon: '💬', title: 'Encrypted Team Chat', desc: 'AES-256-GCM messaging with emojis and file attachments.', to: '/features#chat' },
-  { icon: '☰', title: 'Teams & Roles', desc: 'Invite teammates and assign granular access roles.', to: '/features#teams' },
-  { icon: '🔔', title: 'System Notifications', desc: 'Real-time alerts across every channel.', to: '/features#notifications' },
+const PORTALS_MENU: { icon: LucideIcon; title: string; desc: string; to: string }[] = [
+  { icon: LayoutDashboard, title: 'User Portal', desc: 'Corporate treasurers & HNW individuals — sweeps, wallets, reports.', to: '/features#user-portal' },
+  { icon: Settings, title: 'Liquidity Manager Portal', desc: 'Portfolio creation, rate configuration, risk & client management.', to: '/features#manager-portal' },
+  { icon: ShieldCheck, title: 'Admin Portal', desc: 'System config, users, compliance monitoring, health.', to: '/features#admin-portal' },
+  { icon: MessageSquare, title: 'Encrypted Team Chat', desc: 'AES-256-GCM messaging with emojis and file attachments.', to: '/features#chat' },
+  { icon: Users, title: 'Teams & Roles', desc: 'Invite teammates and assign granular access roles.', to: '/features#teams' },
+  { icon: Bell, title: 'System Notifications', desc: 'Real-time alerts across every channel.', to: '/features#notifications' },
 ];
 
 function MegaMenu({ items, open, onclose, id }: { items: typeof FEATURES_MENU; open: boolean; onclose: () => void; id: string }) {
@@ -46,7 +50,7 @@ function MegaMenu({ items, open, onclose, id }: { items: typeof FEATURES_MENU; o
         {items.map(item => (
           <Link key={item.title} to={item.to} onClick={onclose} role="menuitem"
             className="group flex gap-3 rounded-xl p-3 transition hover:bg-raised focus-visible:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-lg text-accent" aria-hidden="true">{item.icon}</div>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent" aria-hidden="true"><item.icon className="h-5 w-5" strokeWidth={2} /></div>
             <div>
               <div className="text-sm font-bold group-hover:text-accent group-focus-visible:text-accent">{item.title}</div>
               <div className="mt-0.5 text-xs leading-snug text-muted">{item.desc}</div>
@@ -113,7 +117,7 @@ export default function SiteHeader() {
               aria-haspopup="true"
               onClick={() => setMenu(m => m === 'features' ? null : 'features')}
               className={`flex items-center gap-1 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${menu === 'features' ? 'text-accent' : 'text-muted hover:text-text'}`}>
-              Features <span className={`text-[10px] transition motion-reduce:transition-none ${menu === 'features' ? 'rotate-180 text-accent' : ''}`} aria-hidden="true">▼</span>
+              Features <ChevronDown className={`h-3 w-3 transition motion-reduce:transition-none ${menu === 'features' ? 'rotate-180 text-accent' : ''}`} aria-hidden="true" />
             </button>
             <MegaMenu items={FEATURES_MENU} open={menu === 'features'} onclose={() => setMenu(null)} id="features-menu" />
           </div>
@@ -124,7 +128,7 @@ export default function SiteHeader() {
               aria-haspopup="true"
               onClick={() => setMenu(m => m === 'portals' ? null : 'portals')}
               className={`flex items-center gap-1 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${menu === 'portals' ? 'text-accent' : 'text-muted hover:text-text'}`}>
-              Portals <span className={`text-[10px] transition motion-reduce:transition-none ${menu === 'portals' ? 'rotate-180 text-accent' : ''}`} aria-hidden="true">▼</span>
+              Portals <ChevronDown className={`h-3 w-3 transition motion-reduce:transition-none ${menu === 'portals' ? 'rotate-180 text-accent' : ''}`} aria-hidden="true" />
             </button>
             <MegaMenu items={PORTALS_MENU} open={menu === 'portals'} onclose={() => setMenu(null)} id="portals-menu" />
           </div>

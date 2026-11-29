@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { PartyPopper, TriangleAlert } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import { Spinner } from '../../components/ui';
@@ -76,7 +77,7 @@ export default function VerificationCallback() {
         )}
         {phase === 'done' && (
           <>
-            <span className="text-3xl">🎉</span>
+            <PartyPopper className="h-8 w-8 text-accent" strokeWidth={1.75} aria-hidden="true" />
             <h1 className="text-lg font-semibold">Thank you — verification submitted</h1>
             <p className="text-sm text-muted">{message}</p>
             <Link to="/app/verification" className="btn btn-primary w-full">
@@ -86,7 +87,7 @@ export default function VerificationCallback() {
         )}
         {phase === 'error' && (
           <>
-            <span className="text-3xl">⚠️</span>
+            <TriangleAlert className="h-8 w-8 text-yellow-500" strokeWidth={1.75} aria-hidden="true" />
             <h1 className="text-lg font-semibold">Sync pending</h1>
             <p className="text-sm text-muted">{message}</p>
             <Link to="/app/verification" className="btn btn-primary w-full">

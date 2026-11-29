@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import type { AppNotification } from '@sweeppro/shared';
 import { api } from '../api';
-import { Bell } from 'lucide-react';
+import { Bell, ArrowLeftRight, ArrowRight, TriangleAlert, MessageSquare, Users, CreditCard, Lock, ShieldCheck, List, type LucideIcon } from 'lucide-react';
 
-const KIND_ICON = { sweep: '⇄', alert: '⚠', chat: '💬', team: '👥', billing: '💳', security: '🔒', compliance: '🛡', repo: '▤' } as const;
+const KIND_ICON: Record<string, LucideIcon> = {
+  sweep: ArrowLeftRight, alert: TriangleAlert, chat: MessageSquare, team: Users,
+  billing: CreditCard, security: Lock, compliance: ShieldCheck, repo: List,
+};
 
 export default function NotificationBell() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -62,9 +67,14 @@ export default function NotificationBell() {
           <div className="max-h-80 divide-y divide-border overflow-y-auto">
             {notifications?.map(n => (
               <button key={n.id}
-                onClick={() => { if (!n.read) markRead.mutate(n.id); }}
-                className={`flex w-full gap-3 px-4 py-3 text-left transition hover:bg-raised ${n.read ? 'opacity-60' : ''}`}>
-                <span className="text-base">{KIND_ICON[n.kind] ?? '•'}</span>
+                onClick={() => {
+                  if (!n.read) markRead.mutate(n.id);
+                  // Deep link: every notification carries its SPA origin route.
+                  if (n.link) { setOpen(false); navigate(n.link); }
+                }}
+                className={`flex w-full gap-3 px-4 py-3 text-left transition hover:bg-raised ${n.read ? 'opacity-60' : ''} ${n.link ? 'cursor-pointer' : 'cursor-default'}`}
+                title={n.link ? `Open ${n.link}` : undefined}>
+                {(() => { const KindIcon = KIND_ICON[n.kind] ?? Bell; return <KindIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />; })()}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-semibold">{n.title}</span>
@@ -73,6 +83,7 @@ export default function NotificationBell() {
                   <div className="truncate text-xs text-muted">{n.detail}</div>
                   <div className="mt-0.5 text-[10px] text-muted">{new Date(n.at).toLocaleString()}</div>
                 </div>
+                {n.link && <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />}
               </button>
             ))}
             {notifications?.length === 0 && (

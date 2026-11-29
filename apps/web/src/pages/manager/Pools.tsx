@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AllocationRule, Portfolio } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, fmtMoney } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, fmtMoney, usePagedRows } from '../../components/ui';
 
 interface Pool {
   portfolio: Portfolio;
@@ -55,6 +55,9 @@ export default function Pools() {
     setForm({ capacity: p.portfolio.capacity, softClosePct: p.portfolio.softClosePct ?? 90 });
   };
 
+  const poolRows = usePagedRows(pools ?? [], [pools?.length]);
+  const ruleRows = usePagedRows((allocRules ?? []).slice().sort((a, b) => a.priority - b.priority), [allocRules?.length]);
+
   if (isLoading || !pools) return <Spinner />;
 
   const totalCapacity = pools.reduce((a, p) => a + p.portfolio.capacity, 0);
@@ -73,7 +76,7 @@ export default function Pools() {
       </div>
 
       <div className="mt-6 space-y-4">
-        {pools.map(p => {
+        {poolRows.pageRows.map(p => {
           const nearSoftClose = p.softCloseAt != null && p.portfolio.utilized >= p.softCloseAt;
           const nearMax = p.utilizationPct >= p.maxUtilizationPct - 5;
           return (
@@ -108,6 +111,7 @@ export default function Pools() {
           );
         })}
       </div>
+      <TablePager page={poolRows.page} pageCount={poolRows.pageCount} total={poolRows.total} setPage={poolRows.setPage} label="pools" />
 
       {/* Allocation rules & rebalancing */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -117,7 +121,7 @@ export default function Pools() {
             <span className="text-xs text-muted">Automatic fund distribution order</span>
           </div>
           <div className="space-y-2">
-            {allocRules?.sort((a, b) => a.priority - b.priority).map(r => {
+            {ruleRows.pageRows.map(r => {
               const pool = pools?.find(p => p.portfolio.id === r.portfolioId);
               return (
                 <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-raised px-3 py-2.5">
@@ -135,6 +139,7 @@ export default function Pools() {
               );
             })}
           </div>
+          <TablePager page={ruleRows.page} pageCount={ruleRows.pageCount} total={ruleRows.total} setPage={ruleRows.setPage} label="rules" />
         </div>
 
         <div className="card p-5">

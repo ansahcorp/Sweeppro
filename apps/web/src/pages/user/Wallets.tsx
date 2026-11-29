@@ -1,9 +1,11 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, Check, Circle, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { FxQuote, Wallet, WalletTransaction } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
 import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } from '../../components/charts';
 
 const TX_TONE = { send: 'red', receive: 'green', convert: 'blue', escrow_lock: 'gold', escrow_release: 'gold', sweep: 'green' } as const;
@@ -13,6 +15,22 @@ const BAR_COLORS = ['#3EB655', '#146C43', '#7CFFB2', '#6366F1', '#8B5CF6', '#EC4
 
 type OpType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release';
 
+type MsOpType = 'deposit' | 'withdraw' | 'invest';
+
+/** GET /mystocks/wallet payload — partner wallet + USD Basket snapshot. */
+interface MyStocksWallet {
+  accountId: string;
+  subAccountId: string;
+  mode: 'sandbox' | 'live';
+  walletBalance: number;
+  buyingPowerUsd: number | null;
+  withdrawableUsd: number | null;
+  kycStatus: string | null;
+  fund: { symbol: string; name: string | null; assetClass: string | null; price: number | null; tradable: boolean; source: 'pinned' | 'catalog' } | null;
+  fundError?: string;
+  fetchedAt: string;
+}
+
 export default function Wallets() {
   const qc = useQueryClient();
   const { data: wallets, isLoading } = useQuery({ queryKey: ['wallets'], queryFn: () => api.get<Wallet[]>('/wallets') });
@@ -21,6 +39,32 @@ export default function Wallets() {
   const [op, setOp] = useState<{ wallet: Wallet; type: OpType } | null>(null);
   const [form, setForm] = useState({ amount: 10000, counterparty: '', memo: '' });
   const [error, setError] = useState('');
+
+  // ── MyStocks wallet (partner rails): balance + USD Basket sweep actions ──
+  // Hidden entirely when there is no linked MyStocks wallet (404) — the card
+  // must never render invented balances. Deposit/withdraw/invest are REAL
+  // partner calls; the wallet query refetches authoritative balances after.
+  const msWallet = useQuery({
+    queryKey: ['mystocks-wallet'],
+    queryFn: () => api.get<MyStocksWallet>('/mystocks/wallet'),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const [msOp, setMsOp] = useState<{ type: MsOpType; amount: number } | null>(null);
+  const [msMessage, setMsMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const msAction = useMutation({
+    mutationFn: (o: { type: MsOpType; amount: number }) =>
+      api.post<Record<string, unknown>>(o.type === 'invest' ? '/mystocks/fund/subscribe' : `/mystocks/${o.type}`, { amount: o.amount }),
+    onSuccess: (_r, o) => {
+      setMsOp(null);
+      setMsMessage({ ok: true, text: o.type === 'invest'
+        ? `Invested into the MyStocks USD Basket (${o.amount.toLocaleString()} USD).`
+        : `${o.type === 'deposit' ? 'Deposit' : 'Withdrawal'} of ${o.amount.toLocaleString()} USD confirmed by MyStocks.` });
+      qc.invalidateQueries({ queryKey: ['mystocks-wallet'] });
+      qc.invalidateQueries({ queryKey: ['wallets'] });
+    },
+    onError: (e: Error) => setMsMessage({ ok: false, text: e.message }),
+  });
 
   // ── FX quote widget (convert modal): transparent locked-rate disclosure ──
   const FX_TO = ['USD', 'EUR', 'GBP', 'CAD', 'NGN', 'SGD'];
@@ -84,6 +128,7 @@ export default function Wallets() {
     return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-30);
   }, [txs]);
   const txCount = txs?.length ?? 0;
+  const txRows = usePagedRows(txs ?? [], [txs]);
 
   if (isLoading) return <Spinner />;
 
@@ -100,7 +145,7 @@ export default function Wallets() {
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">{w.label}</div>
               <Badge tone="blue">{w.currency}</Badge>
             </div>
-            <div className="mt-2 text-2xl font-extrabold tracking-tight">{fmtMoney(w.balance, w.currency)}</div>
+            <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(w.balance, w.currency)}</div>
             {w.escrowBalance > 0 && (
               <div className="mt-1 text-xs text-accent2">In escrow: {fmtMoney(w.escrowBalance, w.currency)}</div>
             )}
@@ -116,6 +161,58 @@ export default function Wallets() {
           </div>
         ))}
       </div>
+
+      {/* MyStocks partner wallet — only when actually linked (never a mock). */}
+      {msWallet.data && (
+        <div className="card mt-6 p-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-bold">MyStocks wallet</h3>
+              <p className="text-xs text-muted">Sub-account {msWallet.data.subAccountId} · partner rails ({msWallet.data.mode})</p>
+            </div>
+            <Badge tone={msWallet.data.mode === 'live' ? 'green' : 'gold'}>{msWallet.data.mode === 'live'
+              ? <span className="inline-flex items-center gap-1">live<Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" /></span>
+              : <span className="inline-flex items-center gap-1">sandbox<Circle className="h-2 w-2" strokeWidth={2} aria-hidden="true" /></span>}</Badge>
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted">Wallet balance</div>
+              <div className="font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(msWallet.data.walletBalance, 'USD')}</div>
+            </div>
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted">Buying power</div>
+              <div className="text-lg font-semibold tabular-nums">{msWallet.data.buyingPowerUsd != null ? fmtMoney(msWallet.data.buyingPowerUsd, 'USD') : '—'}</div>
+            </div>
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted">Withdrawable</div>
+              <div className="text-lg font-semibold tabular-nums">{msWallet.data.withdrawableUsd != null ? fmtMoney(msWallet.data.withdrawableUsd, 'USD') : '—'}</div>
+            </div>
+          </div>
+          <div className="mt-4 rounded-xl bg-raised px-3 py-2.5 text-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="font-semibold">MyStocks USD Basket</span>
+                <span className="block text-[10px] text-muted">Near-overnight cash-management fund — the sweep target for idle wallet cash{msWallet.data.fund?.source === 'catalog' ? ' · discovered from the partner catalog' : msWallet.data.fund?.source === 'pinned' ? ' · admin-pinned symbol' : ''}.</span>
+              </div>
+              {msWallet.data.fund && (
+                <span className="text-right">
+                  <span className="block font-mono text-xs">{msWallet.data.fund.symbol}</span>
+                  {msWallet.data.fund.price != null && <span className="block text-xs text-muted">NAV {fmtMoney(msWallet.data.fund.price, 'USD')}</span>}
+                </span>
+              )}
+            </div>
+            {!msWallet.data.fund && msWallet.data.fundError && (
+              <p className="mt-1.5 text-xs text-muted">Basket unavailable: {msWallet.data.fundError}</p>
+            )}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20" onClick={() => { setMsOp({ type: 'deposit', amount: 10_000 }); setMsMessage(null); }}>Deposit</button>
+            <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => { setMsOp({ type: 'withdraw', amount: 1_000 }); setMsMessage(null); }}>Withdraw</button>
+            <button className="rounded-lg bg-accent2/10 px-3 py-1.5 text-xs font-semibold text-accent2" onClick={() => { setMsOp({ type: 'invest', amount: Math.min(1_000, Math.max(msWallet.data.walletBalance, 1)) }); setMsMessage(null); }}>Invest into USD Basket</button>
+          </div>
+          {msMessage && <p className={`mt-3 flex items-center gap-1 text-xs ${msMessage.ok ? 'text-emerald-600' : 'text-red-500'}`}>{msMessage.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{msMessage.text}</p>}
+        </div>
+      )}
 
       {(walletData.length > 0 || flowData.length > 0) && (
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -168,11 +265,11 @@ export default function Wallets() {
               <tr><Th>Type</Th><Th>Counterparty</Th><Th>Amount</Th><Th>When</Th><Th>Audit hash</Th></tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {txs?.map(t => (
+              {txRows.pageRows.map(t => (
                 <tr key={t.id}>
                   <Td><Badge tone={TX_TONE[t.type]}>{TX_LABEL[t.type]}</Badge></Td>
                   <Td className="font-medium">{t.counterparty}{t.memo ? <span className="block text-xs text-muted">{t.memo}</span> : null}</Td>
-                  <Td className={t.type === 'send' || t.type === 'escrow_lock' || t.type === 'convert' ? 'font-semibold' : 'font-semibold text-accent'}>
+                  <Td className={`font-semibold tabular-nums ${t.type === 'send' || t.type === 'escrow_lock' || t.type === 'convert' ? '' : 'text-accent'}`}>
                     {t.type === 'send' || t.type === 'escrow_lock' || t.type === 'convert' ? '−' : '+'}{fmtMoney(t.amount, t.currency)}
                   </Td>
                   <Td className="text-muted">{fmtDate(t.createdAt)}</Td>
@@ -182,6 +279,7 @@ export default function Wallets() {
             </tbody>
           </table>
         </div>
+        <TablePager page={txRows.page} pageCount={txRows.pageCount} total={txRows.total} setPage={txRows.setPage} label="transactions" />
       </div>
 
       <Modal open={!!op} onClose={() => setOp(null)} title={op ? `${TX_LABEL[op.type as keyof typeof TX_LABEL] ?? op.type} — ${op.wallet.label}` : ''}>
@@ -209,11 +307,16 @@ export default function Wallets() {
             {op.type === 'convert' && (
               <div className="rounded-xl bg-raised p-4">
                 <div className="flex items-center justify-between gap-3">
-                  <label className="label !mb-0">Live quote →</label>
+                  <label className="label !mb-0 inline-flex items-center gap-1">Live quote <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /></label>
                   <div className="flex items-center gap-2">
-                    <select className="input !w-24 !py-1.5 text-sm" value={fxTo} onChange={e => setFxTo(e.target.value)}>
-                      {FX_TO.filter(c => c !== op.wallet.currency).map(c => <option key={c}>{c}</option>)}
-                    </select>
+                    <span className="!w-24 [&>div>button]:!py-1.5 [&>div>button]:text-sm">
+                      <Combobox
+                        value={fxTo}
+                        onChange={setFxTo}
+                        ariaLabel="Target currency"
+                        options={FX_TO.filter(c => c !== op.wallet.currency).map(c => ({ value: c, label: c }))}
+                      />
+                    </span>
                     <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => setQuoteTick(t => t + 1)}>Refresh</button>
                   </div>
                 </div>
@@ -249,6 +352,45 @@ export default function Wallets() {
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setOp(null)}>Cancel</button>
               <button className="btn-primary" disabled={submitOp.isPending}>{submitOp.isPending ? 'Processing…' : 'Confirm'}</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* MyStocks wallet operation modal (deposit / withdraw / invest) */}
+      <Modal open={!!msOp} onClose={() => setMsOp(null)} title={msOp ? ({ deposit: 'Deposit — MyStocks wallet', withdraw: 'Withdraw — MyStocks wallet', invest: 'Invest — MyStocks USD Basket' } as const)[msOp.type] : ''}>
+        {msOp && (
+          <form onSubmit={(e) => { e.preventDefault(); msAction.mutate({ type: msOp.type, amount: msOp.amount }); }} className="space-y-4">
+            <div>
+              <label className="label">Amount (USD)</label>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                step="any"
+                value={msOp.amount}
+                onChange={(e) => setMsOp({ ...msOp, amount: Number(e.target.value) })}
+                required
+              />
+              <div className="mt-1 text-xs text-muted">
+                {msOp.type === 'invest'
+                  ? `Sweeps wallet cash into the basket fund. Wallet balance: ${fmtMoney(msWallet.data?.walletBalance ?? 0, 'USD')}.`
+                  : msOp.type === 'withdraw'
+                    ? `Moves funds back to the partner master wallet. Withdrawable: ${msWallet.data?.withdrawableUsd != null ? fmtMoney(msWallet.data.withdrawableUsd, 'USD') : 'wallet balance'}. Settlement holds (UNSETTLED_FUNDS) can block excess amounts.`
+                    : `Funds the wallet from the partner master wallet (managed FX).`}
+              </div>
+            </div>
+            {msOp.type === 'invest' && msWallet.data?.fund && (
+              <p className="rounded-xl bg-raised px-3 py-2.5 text-xs text-muted">
+                Basket: <span className="font-mono">{msWallet.data.fund.symbol}</span>
+                {msWallet.data.fund.name ? ` — ${msWallet.data.fund.name}` : ''}
+                {msWallet.data.fund.price != null ? ` · NAV ${fmtMoney(msWallet.data.fund.price, 'USD')}` : ''}
+                {msWallet.data.fund.tradable ? ' · OMS-tradable' : ' · NAV subscription'}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => setMsOp(null)}>Cancel</button>
+              <button className="btn-primary" disabled={msAction.isPending}>{msAction.isPending ? 'Processing…' : ({ deposit: 'Deposit', withdraw: 'Withdraw', invest: 'Invest' } as const)[msOp.type]}</button>
             </div>
           </form>
         )}

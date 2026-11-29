@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Check } from 'lucide-react';
 import { AccordionItem } from '../Accordion';
 
 type Column = { title: string; links: { label: string; to: string }[] };
@@ -67,7 +68,7 @@ export default function SiteFooter() {
             <p className="mt-1 text-sm text-muted">Monthly liquidity strategy, rate analysis, and product updates. No spam.</p>
           </div>
           {subscribed ? (
-            <div className="rounded-xl bg-accent/10 px-4 py-2.5 text-sm font-semibold text-accent">✓ Subscribed — see you in the next issue.</div>
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-accent/10 px-4 py-2.5 text-sm font-semibold text-accent"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /> Subscribed — see you in the next issue.</div>
           ) : (
             <form onSubmit={subscribe} className="flex w-full max-w-sm gap-2">
               <input className="input flex-1" type="email" placeholder="you@company.com" value={email} onChange={e => setEmail(e.target.value)} required />

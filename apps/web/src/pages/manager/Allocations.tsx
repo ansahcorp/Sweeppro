@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Portfolio, SweepTransaction, User } from '@sweeppro/shared';
+import { utilizationPct } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, PageHeader, Spinner, StatCard, Td, Th, fmtMoney } from '../../components/ui';
+import { Badge, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
 import { GlassChartCard } from '../../components/charts';
 import Reveal from '../../components/Reveal';
 
@@ -31,10 +32,13 @@ export default function Allocations() {
     utilized: p.utilized,
   })) ?? [];
 
-  const totalswept = portfolios?.reduce((a, p) => a + p.utilized, 0) ?? 0;
+  // Coerce before summing: MySQL DECIMALs arrive as strings over the API.
+  const totalswept = portfolios?.reduce((a, p) => a + Number(p.utilized), 0) ?? 0;
   const weightedApy = totalswept > 0
-    ? (portfolios?.reduce((a, p) => a + p.targetApy * p.utilized, 0) ?? 0) / totalswept
+    ? (portfolios?.reduce((a, p) => a + Number(p.targetApy) * Number(p.utilized), 0) ?? 0) / totalswept
     : 0;
+
+  const allocTable = usePagedRows(portfolios ?? [], [portfolios?.length]);
 
   if (isLoading) return <Spinner />;
 
@@ -45,7 +49,7 @@ export default function Allocations() {
       <PageHeader title="Allocations & Performance" subtitle="Incoming allocations, utilization, and realized vs target yield." />
 
       <Reveal variant="fade-up" className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Total AUM (utilized)" value={fmtMoney(totalswept)} icon="❖" />
+        <StatCard label="Total AUM (utilized)" value={fmtMoneyShort(totalswept)} icon="❖" />
         <StatCard label="Weighted Target APY" value={`${(weightedApy * 100).toFixed(2)}%`} icon="↗" />
         <StatCard label="Open Portfolios" value={String(portfolios?.filter(p => p.status === 'open').length ?? 0)} icon="▣" />
       </Reveal>
@@ -81,17 +85,21 @@ export default function Allocations() {
               <tr><Th>Portfolio</Th><Th>Allocated</Th><Th>Capacity</Th><Th>Utilization</Th><Th>Target APY</Th></tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {portfolios?.map(p => (
+              {allocTable.pageRows.map(p => (
                 <tr key={p.id}>
                   <Td className="font-medium">{p.name}</Td>
-                  <Td className="font-semibold">{fmtMoney(p.utilized)}</Td>
-                  <Td className="text-muted">{fmtMoney(p.capacity)}</Td>
+                  <Td className="font-semibold">{fmtMoneyShort(p.utilized)}</Td>
+                  <Td className="text-muted">{fmtMoneyShort(p.capacity)}</Td>
                   <Td>
                     <div className="flex items-center gap-2">
                       <div className="h-1.5 w-24 overflow-hidden rounded-full bg-raised">
-                        <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (p.utilized / p.capacity) * 100)}%` }} />
+                        <div className="h-full rounded-full bg-accent" style={{ width: `${utilizationPct(p.utilized, p.capacity).pct}%` }} />
                       </div>
-                      <span className="text-xs text-muted">{Math.round((p.utilized / p.capacity) * 100)}%</span>
+                      {(() => { const { pct, rawPct } = utilizationPct(p.utilized, p.capacity); return (
+                        <span className="text-xs text-muted" title={rawPct > 100 ? `Over capacity: ${rawPct}%` : undefined}>
+                          {pct}%{rawPct > 100 ? ' !' : ''}
+                        </span>
+                      ); })()}
                     </div>
                   </Td>
                   <Td className="text-accent">{(p.targetApy * 100).toFixed(1)}%</Td>
@@ -100,6 +108,7 @@ export default function Allocations() {
             </tbody>
           </table>
         </div>
+        <TablePager page={allocTable.page} pageCount={allocTable.pageCount} total={allocTable.total} setPage={allocTable.setPage} label="portfolios" />
         </div>
       </Reveal>
     </div>

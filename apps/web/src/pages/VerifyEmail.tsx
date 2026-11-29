@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Check, X } from 'lucide-react';
 import { api } from '../api';
 
 /** Consumes /verify-email?token=… — single-use emailed verification link. */
@@ -37,7 +38,7 @@ export default function VerifyEmail() {
         )}
         {state === 'ok' && (
           <>
-            <div className="mx-auto text-3xl text-accent">✓</div>
+            <Check className="mx-auto h-8 w-8 text-accent" strokeWidth={2} aria-hidden="true" />
             <h1 className="mt-3 font-heading text-lg font-extrabold">Email verified</h1>
             <p className="mt-1 text-sm text-muted">Your email is confirmed. You can close this page or head back to the app.</p>
             <Link className="btn-primary mt-5 inline-block" to="/app">Go to dashboard</Link>
@@ -45,7 +46,7 @@ export default function VerifyEmail() {
         )}
         {state === 'error' && (
           <>
-            <div className="mx-auto text-3xl text-red-500">✕</div>
+            <X className="mx-auto h-8 w-8 text-red-500" strokeWidth={2} aria-hidden="true" />
             <h1 className="mt-3 font-heading text-lg font-extrabold">Verification failed</h1>
             <p className="mt-1 text-sm text-muted">{error}</p>
             <Link className="btn-primary mt-5 inline-block" to="/app/settings">Account settings</Link>

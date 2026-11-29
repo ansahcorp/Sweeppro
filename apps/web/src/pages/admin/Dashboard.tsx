@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Circle } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AdminDashboardSummary } from '@sweeppro/shared';
 import { api } from '../../api';
@@ -21,7 +22,7 @@ export default function AdminDashboard() {
         <div className="card mb-6 flex flex-wrap items-center gap-6 p-5">
           <div>
             <div className="text-xs uppercase tracking-wide text-muted">System Status</div>
-            <div className={`text-2xl font-extrabold capitalize ${statusTone}`}>● {d.systemStatus}</div>
+            <div className={`flex items-center gap-2 text-2xl font-extrabold capitalize ${statusTone}`}><Circle className="h-3 w-3 fill-current" strokeWidth={0} aria-hidden="true" />{d.systemStatus}</div>
           </div>
           <div className="h-10 w-px bg-border" />
           {[

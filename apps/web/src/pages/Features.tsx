@@ -1,47 +1,48 @@
 import { Link } from 'react-router-dom';
+import { ArrowLeftRight, CircleDot, Landmark, Link2, Menu, MessageSquare, Shapes, Sparkles, Check, ArrowRight, type LucideIcon } from 'lucide-react';
 import SiteHeader from '../components/site/SiteHeader';
 import SiteFooter from '../components/site/SiteFooter';
 import CookieConsent from '../components/site/CookieConsent';
 import { useDocumentMeta, useHashScroll } from '../hooks/useDocumentMeta';
 
-const SECTIONS = [
+const SECTIONS: { id: string; icon: LucideIcon; title: string; desc: string; points: string[] }[] = [
   {
-    id: 'sweeps', icon: '⇄', title: 'Automated Sweep Rules',
+    id: 'sweeps', icon: ArrowLeftRight, title: 'Automated Sweep Rules',
     desc: 'Define thresholds, triggers (threshold / time / hybrid), multi-portfolio percentage allocation, schedules, buffers, and risk preferences — with a review-before-activate flow. The engine executes nightly and returns funds by 06:00.',
     points: ['Threshold, time, and hybrid triggers', 'Multi-portfolio allocation (must total 100%)', 'Weekdays-only scheduling and risk tolerance', 'Min balance, max per sweep, and reserve buffers'],
   },
   {
-    id: 'ai', icon: '✦', title: 'Predictive & Forecasting Engines',
+    id: 'ai', icon: Sparkles, title: 'Predictive & Forecasting Engines',
     desc: 'Real statistical models computed from your transaction history — not marketing AI. Holt linear-trend exponential smoothing with backtested error, 95% confidence bands, weekday seasonality profiling, grid-search threshold optimization, and z-score anomaly detection.',
     points: ['Holt EWMA forecaster (α=0.35, β=0.12) with backtested MAE', '95% Gaussian confidence bands scaling with horizon', 'Grid-search optimizer replaying your entire sweep history', 'Z-score anomaly alerts at 2σ/3σ thresholds'],
   },
   {
-    id: 'portfolios', icon: '❖', title: 'Multi-Portfolio Investment',
+    id: 'portfolios', icon: Shapes, title: 'Multi-Portfolio Investment',
     desc: 'Diversify across money market, sovereign bonds, short-duration credit, and overnight treasury portfolios — each with target APY, tiered rates, concentration limits, soft-close thresholds, and full risk metrics (Sharpe, Sortino, VaR, drawdown).',
     points: ['Four managed portfolio types with live utilization', 'Volume-tiered interest rates and dynamic pricing', 'Concentration limits and per-client caps', 'Benchmark comparison (ICE BofA, Bloomberg indices)'],
   },
   {
-    id: 'monitoring', icon: '◉', title: 'Real-Time Monitoring',
+    id: 'monitoring', icon: CircleDot, title: 'Real-Time Monitoring',
     desc: 'Every sweep tracked through six processing stages with a live status board (pending / in-progress / completed / failed), ETA estimates, fund-flow visualization from accounts to portfolios, retry and cancel actions, and a 5-second refresh.',
     points: ['Six-stage execution pipeline with progress bars', 'Sankey-style fund movement flows', 'Retry failed and cancel in-flight sweeps', 'Full transaction timeline with search'],
   },
   {
-    id: 'integrations', icon: '⌸', title: 'Bank & Enterprise Integrations',
+    id: 'integrations', icon: Landmark, title: 'Bank & Enterprise Integrations',
     desc: 'Link accounts via Plaid (US), Salt Edge (Europe/UK), and Mono (Africa) — with graceful simulated mode until API keys are configured. Connect QuickBooks, Xero, Fidelity, Schwab, Bloomberg, and Slack; build on the API with keys and webhooks.',
     points: ['Three bank aggregators, live or simulated per provider', 'Account health monitoring and reconnection', 'Accounting, investment, market data & tax platforms', 'API keys with scoped permissions and webhooks'],
   },
   {
-    id: 'compliance', icon: '⛓', title: 'Compliance & Audit',
+    id: 'compliance', icon: Link2, title: 'Compliance & Audit',
     desc: 'An append-only, hash-chained audit ledger where every entry hashes the previous — tampering is detectable. Category-filtered trail, change diffs, compliance reports (SOC 2, PCI DSS, GDPR), violation tracking, and policy management.',
     points: ['Hash-chained immutable activity ledger', 'Executive, compliance, counterparty & tax reports', 'Framework dashboards with audit schedules', 'Violation tracking with resolution workflow'],
   },
   {
-    id: 'chat', icon: '💬', title: 'Encrypted Team Collaboration',
+    id: 'chat', icon: MessageSquare, title: 'Encrypted Team Collaboration',
     desc: 'Messages are stored encrypted with AES-256-GCM (per-message IV + auth tag) and decrypted only for thread participants. Emoji reactions, file attachments with size and type enforcement, and live polling.',
     points: ['AES-256-GCM encryption at rest', 'Emoji picker and reactions', 'File attachments (sanitized, size-capped)', 'ALIC — Gemini-powered liquidity concierge'],
   },
   {
-    id: 'teams', icon: '☰', title: 'Teams, Roles & Notifications',
+    id: 'teams', icon: Menu, title: 'Teams, Roles & Notifications',
     desc: 'Invite teammates by email and assign granular roles (treasurer, analyst, viewer). Real-time notification center across every portal with kind-based filtering and mark-as-read.',
     points: ['Email invitations with role assignment', 'System notification bell with unread counts', 'Per-user profiles with theme preferences', 'Dark and light themes platform-wide'],
   },
@@ -72,14 +73,14 @@ export default function Features() {
           {SECTIONS.map((s, i) => (
             <div key={s.id} id={s.id} className={`grid items-start gap-8 lg:grid-cols-2 ${i % 2 ? 'lg:[direction:rtl]' : ''}`}>
               <div className="lg:[direction:ltr]">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-2xl text-accent">{s.icon}</div>
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><s.icon className="h-6 w-6" strokeWidth={2} aria-hidden="true" /></div>
                 <h2 className="mt-4 text-2xl font-extrabold tracking-tight">{s.title}</h2>
                 <p className="mt-3 leading-relaxed text-muted">{s.desc}</p>
               </div>
               <ul className="space-y-3 lg:[direction:ltr]">
                 {s.points.map(p => (
                   <li key={p} className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm">
-                    <span className="text-accent">✓</span>{p}
+                    <span className="mt-0.5 shrink-0 text-accent"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></span><span>{p}</span>
                   </li>
                 ))}
               </ul>
@@ -101,7 +102,7 @@ export default function Features() {
             ))}
           </div>
           <div className="mt-12 text-center">
-            <Link to="/login" className="btn-primary inline-flex px-8 py-3.5">Explore the platform →</Link>
+            <Link to="/login" className="btn-primary inline-flex items-center gap-1.5 px-8 py-3.5">Explore the platform <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>
           </div>
         </div>
       </section>

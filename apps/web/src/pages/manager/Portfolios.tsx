@@ -2,7 +2,9 @@ import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Portfolio, PortfolioType } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, fmtMoney } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { utilizationPct } from '@sweeppro/shared';
+import { Badge, Modal, PageHeader, Spinner, TablePager, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
 
 const TYPE_LABEL: Record<PortfolioType, string> = {
   money_market: 'Money Market', bonds: 'Bonds', short_term: 'Short-Term Instruments', treasury: 'Overnight Treasury',
@@ -59,22 +61,28 @@ export default function ManagerPortfolios() {
 
   const submit = (e: FormEvent) => { e.preventDefault(); save.mutate(form); };
 
+  const portfolioCards = usePagedRows(portfolios ?? [], [portfolios?.length]);
+
   if (isLoading) return <Spinner />;
 
-  const totalCapacity = portfolios?.reduce((a, p) => a + p.capacity, 0) ?? 0;
-  const totalUtilized = portfolios?.reduce((a, p) => a + p.utilized, 0) ?? 0;
+  // Coerce before summing: MySQL DECIMALs arrive as strings over the API, and
+  // string + number would concat instead of add (classical reduce(...) bug).
+  const totalCapacity = portfolios?.reduce((a, p) => a + Number(p.capacity), 0) ?? 0;
+  const totalUtilized = portfolios?.reduce((a, p) => a + Number(p.utilized), 0) ?? 0;
+  // Platform-wide % comes from the same shared math as the per-portfolio cards.
+  const platformUtil = utilizationPct(totalUtilized, totalCapacity);
 
   return (
     <div>
       <PageHeader
         title="Portfolio Management"
-        subtitle={`${portfolios?.length ?? 0} portfolios · ${fmtMoney(totalUtilized)} utilized of ${fmtMoney(totalCapacity)} capacity`}
+        subtitle={`${portfolios?.length ?? 0} portfolios · ${fmtMoneyShort(totalUtilized)} utilized of ${fmtMoneyShort(totalCapacity)} capacity`}
         action={<button className="btn-primary" onClick={openCreate}>+ New portfolio</button>}
       />
 
       <div className="card mb-6 p-5">
         <div className="mb-1 flex justify-between text-xs text-muted">
-          <span>Platform-wide utilization</span><span>{Math.round((totalUtilized / totalCapacity) * 100)}%</span>
+          <span>Platform-wide utilization</span><span>{platformUtil.pct}%</span>
         </div>
         <div className="h-3 overflow-hidden rounded-full bg-raised">
           <div className="h-full rounded-full bg-accent" style={{ width: `${(totalUtilized / totalCapacity) * 100}%` }} />
@@ -82,8 +90,8 @@ export default function ManagerPortfolios() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {portfolios?.map(p => {
-          const utilization = Math.round((p.utilized / p.capacity) * 100);
+        {portfolioCards.pageRows.map(p => {
+          const utilization = utilizationPct(p.utilized, p.capacity).pct;
           return (
             <div key={p.id} className="card p-5">
               <div className="flex items-start justify-between gap-3">
@@ -98,15 +106,15 @@ export default function ManagerPortfolios() {
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Badge tone={RISK_TONE[p.riskLevel]}>{p.riskLevel} risk</Badge>
-                <Badge tone="gray">Min {fmtMoney(p.minInvestment)}</Badge>
+                <Badge tone="gray">Min {fmtMoneyShort(p.minInvestment)}</Badge>
                 <Badge tone={p.status === 'open' ? 'blue' : 'gray'}>{p.status}</Badge>
               </div>
               <div className="mt-4">
                 <div className="mb-1 flex justify-between text-xs text-muted">
-                  <span>Utilization</span><span>{fmtMoney(p.utilized)} / {fmtMoney(p.capacity)}</span>
+                  <span>Utilization</span><span>{fmtMoneyShort(p.utilized)} / {fmtMoneyShort(p.capacity)}</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-raised">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, utilization)}%` }} />
+                  <div className="h-full rounded-full bg-accent" style={{ width: `${utilization}%` }} />
                 </div>
               </div>
               <div className="mt-4 flex items-center justify-between">
@@ -119,6 +127,7 @@ export default function ManagerPortfolios() {
           );
         })}
       </div>
+      <TablePager page={portfolioCards.page} pageCount={portfolioCards.pageCount} total={portfolioCards.total} setPage={portfolioCards.setPage} label="portfolios" />
 
       <Modal open={modal} onClose={() => setModal(false)} title={edit ? `Configure — ${edit.name}` : 'New portfolio'}>
         <form onSubmit={submit} className="space-y-4">
@@ -141,15 +150,21 @@ export default function ManagerPortfolios() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="label">Type</label>
-              <select className="input" value={form.type} onChange={e => setForm({ ...form, type: e.target.value as PortfolioType })}>
-                {Object.entries(TYPE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
+              <Combobox
+                value={form.type}
+                onChange={v => setForm({ ...form, type: v as PortfolioType })}
+                ariaLabel="Portfolio type"
+                options={Object.entries(TYPE_LABEL).map(([v, l]) => ({ value: v, label: l }))}
+              />
             </div>
             <div>
               <label className="label">Risk level</label>
-              <select className="input" value={form.riskLevel} onChange={e => setForm({ ...form, riskLevel: e.target.value as Portfolio['riskLevel'] })}>
-                <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
-              </select>
+              <Combobox
+                value={form.riskLevel}
+                onChange={v => setForm({ ...form, riskLevel: v as Portfolio['riskLevel'] })}
+                ariaLabel="Risk level"
+                options={[{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]}
+              />
             </div>
             <div>
               <label className="label">Risk score (1–10)</label>
@@ -158,9 +173,12 @@ export default function ManagerPortfolios() {
             </div>
             <div>
               <label className="label">Min credit rating</label>
-              <select className="input" value={form.minCreditRating} onChange={e => setForm({ ...form, minCreditRating: e.target.value })}>
-                {['AAA', 'AA+', 'AA', 'A+', 'A', 'BBB+'].map(r => <option key={r}>{r}</option>)}
-              </select>
+              <Combobox
+                value={form.minCreditRating}
+                onChange={v => setForm({ ...form, minCreditRating: v })}
+                ariaLabel="Minimum credit rating"
+                options={['AAA', 'AA+', 'AA', 'A+', 'A', 'BBB+'].map(r => ({ value: r, label: r }))}
+              />
             </div>
             <div>
               <label className="label">Avg duration (days)</label>
