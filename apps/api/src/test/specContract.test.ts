@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { extractRoutes, normalizePath, specMethodIndex, ALLOWED_UNDOCUMENTED } from './helpers.js';
 import { app } from '../index.js';
+import { openApiSpec, adminOpenApiSpec } from '../openapi.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BASELINE_FILE = join(HERE, 'spec-contract-baseline.json');
@@ -92,5 +93,33 @@ describe('OpenAPI spec-contract (ratchet)', () => {
     // minimum of live surface so a refactor that breaks introspection fails.
     const documentedOnes = live.filter(h => spec.has(`${h.method} ${normalizePath(h.path)}`));
     expect(documentedOnes.length).toBeGreaterThan(50);
+  });
+
+  it('public spec withholds admin and sensitive surfaces (docs hardening)', () => {
+    // The public /api/openapi.json is the third-party integration reference.
+    // Platform-admin paths, PII enumeration, inbound webhooks, KYC onboarding
+    // drafts, wallet import and account-security internals must never leak
+    // into it — they stay in the admin-only internal spec.
+    const pubPaths = Object.keys((openApiSpec as { paths: Record<string, unknown> }).paths);
+    const deny = [
+      /^\/api\/admin/, /^\/api\/partner/, /^\/api\/onboarding/, /^\/api\/settings\/account/, /^\/api\/auth\/2fa/,
+      /^\/api\/users\/directory$/, /^\/api\/wallets\/import$/, /^\/api\/webhooks\/didit$/,
+      /^\/api\/billing\/stripe\/webhook$/, /^\/api\/verification\/didit\/callback$/,
+    ];
+    const leaked = pubPaths.filter(p => deny.some(re => re.test(p)));
+    expect(leaked).toEqual([]);
+
+    // …but the internal admin spec must still carry them (operators need the
+    // full reference at /admin-docs).
+    const admPaths = Object.keys((adminOpenApiSpec as { paths: Record<string, unknown> }).paths);
+    expect(admPaths.some(p => p.startsWith('/api/admin'))).toBe(true);
+    expect(admPaths).toContain('/api/users/directory');
+    expect(admPaths).toContain('/api/wallets/import');
+
+    // Liquidity-manager surface IS public (manager API keys are a documented
+    // audience) — but admin-only writes under /api/manager stay internal.
+    expect(pubPaths).toContain('/api/manager/clients');
+    expect(pubPaths).not.toContain('/api/manager/clients/{id}/kyc/initiate');
+    expect(admPaths).toContain('/api/manager/clients/{id}/kyc/initiate');
   });
 });

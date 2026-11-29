@@ -15,10 +15,15 @@ and real-time liquidity analytics.
 
 ### Authentication
 All endpoints (except \`/api/auth/*\`) require a **Bearer token** obtained from
-\`POST /api/auth/login\`. Pass it as:
+\`POST /api/auth/login\`, or a restricted **API key** (live- or test-prefixed)
+minted via \`POST /api/apikeys\`. Pass it as:
 \`\`\`
-Authorization: Bearer <token>
+Authorization: Bearer <token-or-key>
 \`\`\`
+
+Liquidity-manager endpoints (\`Manager\` tag) accept a liquidity-manager API key;
+manager keys cannot move money. Platform-admin operations are not part of this
+reference — they live in the admin-only internal docs.
 
 ### Sandbox
 Use the base URL \`http://localhost:4000\` in development. Set
@@ -56,7 +61,7 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
     { name: 'Settings',      description: 'Account and platform settings' },
     { name: 'OAuth',         description: 'SweepPro OAuth 2.0 provider — register apps and mint tokens' },
     { name: 'Admin',         description: 'Admin-only endpoints (role: admin) — documented in the internal reference only' },
-    { name: 'Manager',       description: 'Liquidity manager endpoints (role: liquidity_manager) — documented in the internal reference only' },
+    { name: 'Manager',       description: 'Liquidity-manager endpoints (role: liquidity_manager) — callable with a manager API key; money movement stays user-initiated' },
   ],
   components: {
     securitySchemes: {
@@ -515,6 +520,24 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
+    '/api/auth/magic-login': {
+      post: {
+        tags: ['Auth'], operationId: 'magicLogin', security: [],
+        summary: 'Exchange a magic-link token for a session',
+        description: 'Passwordless sign-in: the emailed link lands on the SPA which posts the token here. Returns the same session payload as /api/auth/login.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['token'],
+            properties: { token: { type: 'string' } },
+          }}},
+        },
+        responses: {
+          200: { description: 'Authenticated', content: { 'application/json': { schema: { $ref: '#/components/schemas/AuthResponse' }}}},
+          401: { description: 'Invalid or expired token', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' }}}},
+        },
+      },
+    },
     '/api/auth/me': {
       get: {
         tags: ['Auth'], operationId: 'getMe',
@@ -704,9 +727,28 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
       },
     },
     '/api/sweeps': {
+      get: {
+        tags: ['Transactions'], operationId: 'listSweeps',
+        summary: 'List sweep transactions (cursor-paginated, newest first)',
+        description: 'Returns the caller\'s sweeps — admins see all. Filterable by status; paginate with `cursor` + `limit`.',
+        parameters: [
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'cursor', in: 'query', schema: { type: 'string' } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'swept_out', 'returned', 'earned', 'failed', 'cancelled'] } },
+        ],
+        responses: {
+          200: { description: 'Sweep page', content: { 'application/json': { schema: { type: 'object', properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/SweepTransaction' } },
+            nextCursor: { type: 'string' }, total: { type: 'number' },
+          } } } } },
+        },
+      },
+    },
+    '/api/sweeps/manual': {
       post: {
         tags: ['Transactions'], operationId: 'initiateSweep',
         summary: 'Manually initiate an overnight sweep',
+        description: 'Moves `amount` from a linked bank account into a portfolio immediately (outside the nightly schedule). Requires a verified account or restricted-tier limits; idempotent via `Idempotency-Key`.',
         requestBody: {
           required: true,
           content: { 'application/json': { schema: {
@@ -721,6 +763,7 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
         responses: {
           201: { description: 'Sweep initiated', content: { 'application/json': { schema: { $ref: '#/components/schemas/SweepTransaction' }}}},
+          403: { description: 'Verification required or transfer limit exceeded' },
         },
       },
     },
@@ -732,6 +775,26 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         summary: 'List available investment portfolios',
         responses: {
           200: { description: 'Available portfolios', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/Portfolio' } }}}},
+        },
+      },
+      post: {
+        tags: ['Manager', 'Portfolios'], operationId: 'createPortfolio',
+        summary: 'Create a portfolio (liquidity_manager or admin only)',
+        responses: {
+          201: { description: 'Created' },
+          403: { description: 'Insufficient role' },
+        },
+      },
+    },
+    '/api/portfolios/{id}': {
+      patch: {
+        tags: ['Manager', 'Portfolios'], operationId: 'updatePortfolio',
+        summary: 'Update a portfolio (liquidity_manager or admin only)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Updated' },
+          403: { description: 'Insufficient role' },
+          404: { description: 'Not found' },
         },
       },
     },
@@ -1963,6 +2026,269 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
       },
     },
 
+    // ── Wallets & money ledger ────────────────────────────────────────────────
+    '/api/wallets': {
+      get: {
+        tags: ['Wallets'], operationId: 'listWallets',
+        summary: 'List the caller\'s wallets (self-scoped for every role)',
+        description: 'Returns only the authenticated user\'s wallets. A default USD wallet is provisioned on first access. There is no cross-user wallet view — liquidity managers and admins see only their own wallets. Every money movement in the app (sweeps, repo trades, MyStocks, BNY wires, wallet ops) is recorded in the wallet transaction ledger.',
+        responses: {
+          200: { description: 'Wallets', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: {
+            id: { type: 'string' }, currency: { type: 'string' }, balance: { type: 'number' },
+            escrowBalance: { type: 'number' }, status: { type: 'string' },
+          } } } } } },
+        },
+      },
+    },
+    '/api/wallet-transactions': {
+      get: {
+        tags: ['Wallets'], operationId: 'listWalletTransactions',
+        summary: 'The caller\'s unified money ledger (newest first)',
+        description: 'Every money movement recorded against the caller\'s wallets: wallet ops (send/receive/convert/escrow/deposit/withdraw) plus ledger events for sweeps (sweep_out, sweep_in, income_in), repo trades (repo_out, repo_in) and venue transfers. Ledger events record history — they never mutate wallet balances directly.',
+        responses: {
+          200: { description: 'Transactions', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } },
+        },
+      },
+    },
+
+    // ── Cash position & alerts ────────────────────────────────────────────────
+    '/api/cash-position': {
+      get: {
+        tags: ['Analytics'], operationId: 'getCashPosition',
+        summary: 'Consolidated cash position across banks, wallets, portfolios and repo',
+        description: 'Totals for available, invested and escrow balances plus a 7-day forecast overlay. Plan feature: `cash_position`.',
+        'x-feature': 'cash_position',
+        responses: { 200: { description: 'Cash position snapshot' }, 403: { description: 'Plan feature disabled' } },
+      },
+    },
+    '/api/alert-rules': {
+      get: {
+        tags: ['Rules'], operationId: 'listAlertRules',
+        summary: 'List the caller\'s alert rules',
+        responses: { 200: { description: 'Alert rules' } },
+      },
+      post: {
+        tags: ['Rules'], operationId: 'createAlertRule',
+        summary: 'Create an alert rule (plan feature: alerts_engine)',
+        description: 'Triggers: balance threshold, sweep failure, rate move, large transaction.',
+        'x-feature': 'alerts_engine',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 201: { description: 'Created' }, 400: { description: 'Validation error' } },
+      },
+    },
+    '/api/alert-rules/{id}': {
+      patch: {
+        tags: ['Rules'], operationId: 'updateAlertRule',
+        summary: 'Update an alert rule — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Updated' }, 404: { description: 'Not found' } },
+      },
+      delete: {
+        tags: ['Rules'], operationId: 'deleteAlertRule',
+        summary: 'Delete an alert rule — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
+      },
+    },
+    '/api/alerts': {
+      get: {
+        tags: ['Notifications'], operationId: 'listAlerts',
+        summary: 'List triggered alerts for the caller',
+        responses: { 200: { description: 'Alerts' } },
+      },
+    },
+
+    // ── Approvals (maker/checker) ─────────────────────────────────────────────
+    '/api/approvals': {
+      get: {
+        tags: ['Payments'], operationId: 'listApprovals',
+        summary: 'List dual-authorization requests visible to the caller',
+        responses: { 200: { description: 'Approval requests' } },
+      },
+      post: {
+        tags: ['Payments'], operationId: 'createApproval',
+        summary: 'Submit an action for dual authorization (plan feature: dual_auth_approvals)',
+        'x-feature': 'dual_auth_approvals',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 201: { description: 'Queued for approval' }, 400: { description: 'Validation error' } },
+      },
+    },
+    '/api/approvals/settings': {
+      get: {
+        tags: ['Payments'], operationId: 'getApprovalSettings',
+        summary: 'Read the org\'s dual-authorization policy (threshold, delegates)',
+        responses: { 200: { description: 'Approval policy' } },
+      },
+      patch: {
+        tags: ['Payments'], operationId: 'updateApprovalSettings',
+        summary: 'Update the dual-authorization policy',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 200: { description: 'Updated' } },
+      },
+    },
+    '/api/approvals/{id}/decision': {
+      post: {
+        tags: ['Payments'], operationId: 'decideApproval',
+        summary: 'Approve or reject a pending request (separation of duties enforced)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['decision'], properties: { decision: { type: 'string', enum: ['approved', 'rejected'] }, note: { type: 'string' } } } } } },
+        responses: { 200: { description: 'Decided' }, 403: { description: 'Requester cannot self-approve / not an approver' }, 409: { description: 'Already decided or expired' } },
+      },
+    },
+    '/api/approvals/{id}/execute': {
+      post: {
+        tags: ['Payments'], operationId: 'executeApproval',
+        summary: 'Execute an approved request exactly once',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Executed' }, 409: { description: 'Not approved or already executed' } },
+      },
+    },
+
+    // ── Beneficiaries ─────────────────────────────────────────────────────────
+    '/api/beneficiaries': {
+      get: {
+        tags: ['Payments'], operationId: 'listBeneficiaries',
+        summary: 'List the caller\'s address-book beneficiaries (plan feature: beneficiary_directory)',
+        'x-feature': 'beneficiary_directory',
+        responses: { 200: { description: 'Beneficiaries' } },
+      },
+      post: {
+        tags: ['Payments'], operationId: 'createBeneficiary',
+        summary: 'Add a beneficiary — owned rows only',
+        'x-feature': 'beneficiary_directory',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 201: { description: 'Created' }, 400: { description: 'Validation error' } },
+      },
+    },
+
+    // ── Platform surface ──────────────────────────────────────────────────────
+    '/api/features': {
+      get: {
+        tags: ['Platform'], operationId: 'getFeatures',
+        summary: 'Feature-flag registry for the caller\'s plan',
+        description: 'Returns every registry key with its enabled state for the caller\'s plan tier. Disabled features return 403 `PLAN_FEATURE_DISABLED` when invoked.',
+        responses: { 200: { description: 'Feature map' } },
+      },
+    },
+    '/api/changelog': {
+      get: {
+        tags: ['Developers'], operationId: 'getChangelog',
+        summary: 'API changelog (this document, as JSON)',
+        responses: { 200: { description: 'Versioned change entries' } },
+      },
+    },
+    '/api/audit': {
+      get: {
+        tags: ['Platform'], operationId: 'listAuditLog',
+        summary: 'The caller\'s hash-chained audit ledger entries',
+        responses: { 200: { description: 'Audit entries' } },
+      },
+    },
+    '/api/audit/export': {
+      get: {
+        tags: ['Platform'], operationId: 'exportAuditLog',
+        summary: 'Plain-text export of the caller\'s audit ledger',
+        responses: { 200: { description: 'text/plain audit export' } },
+      },
+    },
+    '/api/billing': {
+      get: {
+        tags: ['Payments'], operationId: 'getBilling',
+        summary: 'Current plan, fees and billing status',
+        responses: { 200: { description: 'Billing state' } },
+      },
+    },
+    '/api/billing/plan': {
+      post: {
+        tags: ['Payments'], operationId: 'changePlan',
+        summary: 'Change the subscription plan',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['planId'], properties: { planId: { type: 'string' } } } } } },
+        responses: { 200: { description: 'Plan changed' }, 400: { description: 'Unknown plan' } },
+      },
+    },
+    '/api/developer/usage': {
+      get: {
+        tags: ['Developers'], operationId: 'getDeveloperUsage',
+        summary: 'API-key usage analytics for the caller',
+        responses: { 200: { description: 'Usage stats' } },
+      },
+    },
+    '/api/monitor': {
+      get: {
+        tags: ['Dashboard'], operationId: 'getMonitor',
+        summary: 'Portfolio health monitor feed for the caller',
+        responses: { 200: { description: 'Monitor data' } },
+      },
+    },
+    '/api/ai/suggestions': {
+      get: {
+        tags: ['Analytics'], operationId: 'listAiSuggestions',
+        summary: 'List AI-generated optimization suggestions',
+        responses: { 200: { description: 'Suggestions' } },
+      },
+    },
+
+    // ── Reports & exports ─────────────────────────────────────────────────────
+    '/api/rules/preview': {
+      post: {
+        tags: ['Rules'], operationId: 'previewRule',
+        summary: 'Projected annual interest for a candidate sweep threshold',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 200: { description: 'Projection' } },
+      },
+    },
+    '/api/export/{dataset}.csv': {
+      get: {
+        tags: ['Reports'], operationId: 'exportDataset',
+        summary: 'CSV export of a caller-scoped dataset (plan feature: csv_exports)',
+        description: 'Datasets: wallet-transactions, sweeps, audit, repo-ledger, beneficiaries. `beneficiaries` also has a dedicated `/api/export/beneficiaries.csv` route.',
+        'x-feature': 'csv_exports',
+        parameters: [{ name: 'dataset', in: 'path', required: true, schema: { type: 'string', enum: ['wallet-transactions', 'sweeps', 'audit', 'repo-ledger', 'beneficiaries'] } }],
+        responses: { 200: { description: 'text/csv export' }, 403: { description: 'Plan feature disabled' }, 404: { description: 'Unknown dataset' } },
+      },
+    },
+    '/api/repo/settlement-calendar': {
+      get: {
+        tags: ['Repo'], operationId: 'repoSettlementCalendar',
+        summary: 'Upcoming repo maturities and 30-day settlement history',
+        responses: { 200: { description: 'Settlement calendar' } },
+      },
+    },
+    '/api/reports/history': {
+      get: {
+        tags: ['Reports'], operationId: 'listReportHistory',
+        summary: 'Generated report history for the caller',
+        responses: { 200: { description: 'Report history' } },
+      },
+    },
+    '/api/reports/delivery': {
+      get: {
+        tags: ['Reports'], operationId: 'getReportDelivery',
+        summary: 'Report delivery schedule/preferences',
+        responses: { 200: { description: 'Delivery settings' } },
+      },
+      patch: {
+        tags: ['Reports'], operationId: 'updateReportDelivery',
+        summary: 'Update report delivery schedule/preferences',
+        responses: { 200: { description: 'Updated' } },
+      },
+    },
+    '/api/integrations/mine/connect': {
+      post: {
+        tags: ['Integrations'], operationId: 'connectMyIntegration',
+        summary: 'Connect an accounting/market-data integration for the caller',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 200: { description: 'Connected' }, 400: { description: 'Validation error' } },
+      },
+    },
+    '/api/integrations/mine/disconnect': {
+      post: {
+        tags: ['Integrations'], operationId: 'disconnectMyIntegration',
+        summary: 'Disconnect an integration for the caller',
+        responses: { 200: { description: 'Disconnected' } },
+      },
+    },
+
     // ── Health ───────────────────────────────────────────────────────────────
     '/health': {
       get: {
@@ -1981,19 +2307,80 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
  * The literal above is the *internal* full set. Two views are exported:
  *
  *  openApiSpec     — PUBLIC developer spec served at /api/openapi.json. It is
- *                    strictly curated: no admin or manager paths, no role tags,
- *                    and only endpoints a third-party integration may use.
+ *                    curated for third-party integrations: user endpoints plus
+ *                    the liquidity-manager surface a manager API key can call.
+ *                    Anything matching PUBLIC_DENY_PREFIXES / PUBLIC_DENY_PATHS
+ *                    — platform admin, KYC onboarding PII, account-security
+ *                    internals, inbound partner webhooks — is withheld.
  *
  *  adminOpenApiSpec — INTERNAL reference served at /api/admin/openapi.json and
- *                    /admin-docs behind the admin role. Public paths plus every
- *                    admin/manager operation an operator needs.
+ *                    /admin-docs behind the admin role. Everything above plus
+ *                    every denied operation an operator needs.
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRecord = Record<string, any>;
 
-const PUBLIC_PATH_PREFIXES = ['/api/admin', '/api/manager'];
-const INTERNAL_TAGS = ['Admin', 'Manager'];
+/* Default posture is deny: a path added to the literal later stays internal
+ * until it is explicitly cleared by NOT matching these lists. */
+const PUBLIC_DENY_PREFIXES = [
+  '/api/admin',             // platform administration
+  '/api/partner',           // inbound partner webhooks
+  '/api/onboarding',        // KYC/KYB application flow (applicant PII)
+  '/api/settings/account',  // password / 2FA / session-security internals
+  '/api/auth/2fa',          // interactive-session MFA enrollment
+];
+const PUBLIC_DENY_PATHS = new Set([
+  '/api/users/directory',          // cross-user PII enumeration
+  '/api/wallets/import',           // bulk wallet-ledger import
+  '/api/webhooks/didit',           // inbound identity-verification webhook
+  '/api/billing/stripe/webhook',   // inbound billing webhook
+  '/api/verification/didit/callback', // inbound KYC provider callback
+]);
+const INTERNAL_TAGS = ['Admin'];
+
+function partitionPaths(paths: AnyRecord): { publicPaths: AnyRecord; internalOnlyPaths: AnyRecord } {
+  const publicPaths: AnyRecord = {};
+  const internalOnlyPaths: AnyRecord = {};
+  for (const [path, ops] of Object.entries(paths)) {
+    const denied = PUBLIC_DENY_PATHS.has(path) || PUBLIC_DENY_PREFIXES.some(p => path.startsWith(p));
+    (denied ? internalOnlyPaths : publicPaths)[path] = ops;
+  }
+  return { publicPaths, internalOnlyPaths };
+}
+
+const { publicPaths, internalOnlyPaths } = partitionPaths(internalFullSpec.paths as AnyRecord);
+const publicTagDefs = (internalFullSpec.tags as AnyRecord[]).filter(t => !INTERNAL_TAGS.includes(t.name));
+
+/* Liquidity-manager surface — PUBLIC. Callable with a liquidity_manager API
+ * key (manager keys are money-movement-blocked server-side). Admin-only
+ * operations that happen to live under /api/manager/* stay in adminOps. */
+const managerOps: AnyRecord = {
+  '/api/manager/dashboard': { get: { tags: ['Manager'], operationId: 'getManagerDashboard', summary: 'Liquidity-manager dashboard', responses: { 200: { description: 'Dashboard' } } } },
+  '/api/manager/rates': { get: { tags: ['Manager', 'Portfolios'], operationId: 'getManagerRates', summary: 'Portfolio rate configuration and tier tables', responses: { 200: { description: 'Rate configs' } } } },
+  '/api/manager/rates/{portfolioId}': { patch: { tags: ['Manager', 'Portfolios'], operationId: 'updateManagerRate', summary: 'Update rate configuration for a portfolio', parameters: [{ name: 'portfolioId', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Updated' }, 404: { description: 'Portfolio not found' } } } },
+  '/api/manager/pools': { get: { tags: ['Manager'], operationId: 'getManagerPools', summary: 'Liquidity pool utilization and stress posture', responses: { 200: { description: 'Pools' } } } },
+  '/api/manager/pools/{id}/capacity': { patch: { tags: ['Manager'], operationId: 'updatePoolCapacity', summary: 'Adjust a pool\'s capacity ceiling', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Updated' }, 404: { description: 'Pool not found' } } } },
+  '/api/manager/pools/rebalance': { post: { tags: ['Manager'], operationId: 'rebalancePools', summary: 'Rebalance liquidity across pools', responses: { 200: { description: 'Rebalance result' } } } },
+  '/api/manager/alloc-rules': { get: { tags: ['Manager'], operationId: 'listAllocRules', summary: 'Sweep allocation rules across portfolios', responses: { 200: { description: 'Allocation rules' } } } },
+  '/api/manager/alloc-rules/{id}': { patch: { tags: ['Manager'], operationId: 'updateAllocRule', summary: 'Update an allocation rule', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Updated' }, 404: { description: 'Not found' } } } },
+  '/api/manager/stress': { get: { tags: ['Manager'], operationId: 'getManagerStress', summary: 'Portfolio stress-test scenarios', responses: { 200: { description: 'Stress results' } } } },
+  '/api/manager/maturity': { get: { tags: ['Manager'], operationId: 'getManagerMaturity', summary: 'Upcoming portfolio maturities and cash-flow calendar', responses: { 200: { description: 'Maturity schedule' } } } },
+  '/api/manager/clients': { get: { tags: ['Manager'], operationId: 'getManagerClients', summary: 'Client allocations and preferences (KYC/AML status is read-only for managers)', responses: { 200: { description: 'Clients' } } } },
+  '/api/manager/clients/{id}': { patch: { tags: ['Manager'], operationId: 'updateManagerClient', summary: 'Update a client record — onboarding approval requires verified KYC + clear AML', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Updated' }, 404: { description: 'Not found' }, 409: { description: 'Onboarding gate: KYC/AML checks incomplete' } } } },
+  '/api/manager/clients/{id}/comm': { post: { tags: ['Manager'], operationId: 'logClientComm', summary: 'Append a communication-log entry for a client', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Logged' }, 404: { description: 'Client not found' } } } },
+  '/api/manager/risk': { get: { tags: ['Manager'], operationId: 'getManagerRisk', summary: 'Concentration, VaR, and stress limits across portfolios', responses: { 200: { description: 'Risk limits' } } } },
+  '/api/manager/risk/{portfolioId}': { patch: { tags: ['Manager'], operationId: 'updateManagerRisk', summary: 'Update risk limits for a portfolio', parameters: [{ name: 'portfolioId', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Updated' }, 404: { description: 'Portfolio not found' } } } },
+  '/api/manager/vesting': { get: { tags: ['Manager'], operationId: 'getManagerVesting', summary: 'Vesting and lock-up rules per portfolio', responses: { 200: { description: 'Vesting configs' } } } },
+  '/api/manager/vesting/{portfolioId}': { patch: { tags: ['Manager'], operationId: 'updateManagerVesting', summary: 'Update vesting configuration for a portfolio', parameters: [{ name: 'portfolioId', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Updated' }, 404: { description: 'Portfolio not found' } } } },
+  '/api/manager/vesting/custom': {
+    get: { tags: ['Manager'], operationId: 'listCustomVesting', summary: 'Custom vesting terms defined for clients', responses: { 200: { description: 'Custom terms' } } },
+    post: { tags: ['Manager'], operationId: 'createCustomVesting', summary: 'Define custom vesting terms for a client', responses: { 201: { description: 'Created' }, 400: { description: 'Validation error' } } },
+  },
+  '/api/manager/vesting/custom/{id}': { delete: { tags: ['Manager'], operationId: 'deleteCustomVesting', summary: 'Remove a custom vesting term', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } } } },
+  '/api/manager/market-rates': { get: { tags: ['Manager', 'Integrations'], operationId: 'getMarketRates', summary: 'Portfolio benchmarks vs real repo-market rates', responses: { 200: { description: 'Benchmark deltas' }, 503: { description: 'Sources unavailable' } } } },
+  '/api/manager/repo/risk': { get: { tags: ['Manager', 'Repo'], operationId: 'getManagerRepoRisk', summary: 'Aggregated repo risk across clients', responses: { 200: { description: 'Per-client repo risk + totals' } } } },
+};
 
 const adminOps: AnyRecord = {
   '/api/admin/legal-docs/{id}': {
@@ -2135,18 +2522,10 @@ const adminOps: AnyRecord = {
   '/api/admin/webhooks/{id}/deliveries': { get: { tags: ['Admin', 'Webhooks'], operationId: 'listPlatformWebhookDeliveries', summary: 'Platform webhook delivery history', responses: { 200: { description: 'Deliveries' } } } },
   '/api/admin/webhooks/{id}/ping': { post: { tags: ['Admin', 'Webhooks'], operationId: 'pingPlatformWebhook', summary: 'Ping a platform webhook endpoint', responses: { 200: { description: 'Ping result' } } } },
   '/api/admin/provider-key-state': { get: { tags: ['Admin', 'Integrations'], operationId: 'getProviderKeyState', summary: 'Credential-encryption key-ring state across every provider/field (unreadable + pending-migration counts)', responses: { 200: { description: 'Key-ring state report' }, 403: { description: 'Not an admin' } } } },
-  // Manager domain
-  '/api/manager/dashboard': { get: { tags: ['Manager'], operationId: 'getManagerDashboard', summary: 'Liquidity-manager dashboard', responses: { 200: { description: 'Dashboard' } } } },
-  '/api/manager/rates': { get: { tags: ['Manager', 'Portfolios'], operationId: 'getManagerRates', summary: 'Portfolio rate configuration and tier tables', responses: { 200: { description: 'Rate configs' } } } },
-  '/api/manager/pools': { get: { tags: ['Manager'], operationId: 'getManagerPools', summary: 'Liquidity pool utilization and stress posture', responses: { 200: { description: 'Pools' } } } },
-  '/api/manager/clients': { get: { tags: ['Manager'], operationId: 'getManagerClients', summary: 'Client allocations and preferences', responses: { 200: { description: 'Clients' } } } },
+  // Manager-domain writes that are admin-only (managers read status, admins attest outcomes)
   '/api/manager/clients/{id}/kyc/initiate': { post: { tags: ['Admin', 'Compliance'], operationId: 'initiateClientKyc', summary: 'Start a KYC check for a client (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', properties: { provider: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with kycStatus=in_progress' }, 404: { description: 'Client not found' } } } },
   '/api/manager/clients/{id}/kyc/complete': { post: { tags: ['Admin', 'Compliance'], operationId: 'completeClientKyc', summary: 'Record a KYC outcome (verified/failed) with provider reference (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['result', 'provider'], properties: { result: { type: 'string', enum: ['verified', 'failed'] }, provider: { type: 'string' }, reference: { type: 'string' }, notes: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with updated KYC status' }, 400: { description: 'Invalid payload' }, 404: { description: 'Client not found' } } } },
   '/api/manager/clients/{id}/aml/screen': { post: { tags: ['Admin', 'Compliance'], operationId: 'screenClientAml', summary: 'Record an AML screening outcome (clear/flagged) (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['result'], properties: { result: { type: 'string', enum: ['clear', 'flagged'] }, notes: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with updated AML status' }, 400: { description: 'Invalid payload' }, 404: { description: 'Client not found' } } } },
-  '/api/manager/risk': { get: { tags: ['Manager'], operationId: 'getManagerRisk', summary: 'Concentration, VaR, and stress limits across portfolios', responses: { 200: { description: 'Risk limits' } } } },
-  '/api/manager/vesting': { get: { tags: ['Manager'], operationId: 'getManagerVesting', summary: 'Vesting and lock-up rules per portfolio', responses: { 200: { description: 'Vesting configs' } } } },
-  '/api/manager/market-rates': { get: { tags: ['Manager', 'Integrations'], operationId: 'getMarketRates', summary: 'Portfolio benchmarks vs real repo-market rates', responses: { 200: { description: 'Benchmark deltas' }, 503: { description: 'Sources unavailable' } } } },
-  '/api/manager/repo/risk': { get: { tags: ['Manager', 'Repo'], operationId: 'getManagerRepoRisk', summary: 'Aggregated repo risk across clients', responses: { 200: { description: 'Per-client repo risk + totals' } } } },
   // ── MCP surface + AI administrator ──
   '/mcp': {
     post: { tags: ['MCP'], operationId: 'mcpRequest', summary: 'MCP Streamable HTTP endpoint (stateless JSON-RPC: tools/list, tools/call)', description: 'Authenticate with an admin JWT or a scoped `mcp_` token. Money-risk tools require the `money:write` scope; AI-admin calls always produce approval requests instead of executing.', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: { 200: { description: 'JSON-RPC response' }, 401: { description: 'Missing/invalid credential' } } },
@@ -2163,26 +2542,21 @@ const adminOps: AnyRecord = {
   '/api/admin/ai-admin/status': { get: { tags: ['Admin', 'AI'], operationId: 'getAiAdminStatus', summary: 'AI administrator service status (enabled, brain, interval)', responses: { 200: { description: 'Status' } } } },
 };
 
-function stripInternal(spec: AnyRecord): AnyRecord {
-  const paths: AnyRecord = {};
-  for (const [path, ops] of Object.entries(spec.paths as AnyRecord)) {
-    if (PUBLIC_PATH_PREFIXES.some(p => path.startsWith(p))) continue;
-    paths[path] = ops;
-  }
-  const tags = (spec.tags as AnyRecord[]).filter(t => !INTERNAL_TAGS.includes(t.name));
-  return { ...spec, paths, tags };
-}
-
-/** Public developer spec — no admin or manager surface. */
-export const openApiSpec = stripInternal(internalFullSpec);
+/** Public developer spec — user + liquidity-manager integration surface. */
+export const openApiSpec: AnyRecord = {
+  ...internalFullSpec,
+  paths: { ...publicPaths, ...managerOps },
+  tags: publicTagDefs,
+};
 
 /** Internal spec — served only behind the admin role. */
 export const adminOpenApiSpec: AnyRecord = {
-  ...stripInternal(internalFullSpec),
+  ...internalFullSpec,
   info: {
     ...internalFullSpec.info,
     title: 'SweepPro Internal API Reference',
-    description: `## SweepPro — Internal API Reference\n\nEvery public developer endpoint plus the admin and liquidity-manager operations.\nAccess restricted to role: admin — third-party integrations must use the public\nreference at \`/docs\`.`,
+    description: `## SweepPro — Internal API Reference\n\nEvery public developer endpoint plus the admin-only operations withheld\nfrom the public reference at \`/docs\`.\nAccess restricted to role: admin.`,
   },
-  paths: { ...openApiSpec.paths, ...adminOps },
+  paths: { ...publicPaths, ...managerOps, ...internalOnlyPaths, ...adminOps },
+  tags: internalFullSpec.tags,
 };
