@@ -131,10 +131,10 @@ export default function Dashboard() {
         title={`${new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening'}${user?.name ? `, ${user.name.split(' ')[0]}` : ''}`}
         subtitle={`${user?.organization ?? 'Your workspace'} · ${accounts?.length ?? 0} bank connections · ${portfolios?.length ?? 0} active portfolios${summary.nextSweepAt ? ` · next sweep ${fmtDate(summary.nextSweepAt)}` : ''}`}
         stats={[
-          { label: 'Total swept', value: fmtMoney(summary.totalSwept) },
-          { label: 'Interest MTD', value: fmtMoney(summary.interestMtd) },
-          { label: 'Active rules', value: String(summary.activeRules) },
-          { label: 'Idle cash', value: fmtMoney(idleCash) },
+          { label: 'Total Funds Swept', value: fmtMoney(summary.totalSwept) },
+          { label: 'Interest Earned (MTD)', value: fmtMoney(summary.interestMtd) },
+          { label: 'Active Portfolios', value: String(summary.activePortfolios) },
+          { label: 'Idle Cash', value: fmtMoney(idleCash) },
         ]}
       />
 
@@ -209,10 +209,10 @@ export default function Dashboard() {
         </Reveal>
         <Reveal variant="scale-in" delay={300}>
           <StatCard
-            label="Next Sweep Scheduled"
-            value={summary.nextSweepAt ? fmtDate(summary.nextSweepAt) : '—'}
-            sub={summary.nextSweepAt ? 'Funds return by 06:00' : 'No active rules'}
-            icon="⏱"
+            label="Idle Cash"
+            value={fmtMoney(idleCash)}
+            sub="Not yet swept"
+            icon="💵"
           />
         </Reveal>
       </div>
