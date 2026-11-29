@@ -1,19 +1,19 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Circle, X } from 'lucide-react';
-import type { FxQuote, Wallet, WalletTransaction } from '@sweeppro/shared';
+import type { BankAccount, FxQuote, Wallet, WalletTransaction } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, Cell } from 'recharts';
 import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
-const TX_TONE = { send: 'red', receive: 'green', convert: 'blue', escrow_lock: 'gold', escrow_release: 'gold', sweep: 'green' } as const;
-const TX_LABEL = { send: 'Send', receive: 'Receive', convert: 'Convert', escrow_lock: 'Escrow lock', escrow_release: 'Escrow release', sweep: 'Sweep' } as const;
+const TX_TONE = { send: 'red', receive: 'green', convert: 'blue', escrow_lock: 'gold', escrow_release: 'gold', sweep: 'green', deposit: 'green', withdraw: 'red' } as const;
+const TX_LABEL = { send: 'Send', receive: 'Receive', convert: 'Convert', escrow_lock: 'Escrow lock', escrow_release: 'Escrow release', sweep: 'Sweep', deposit: 'Deposit', withdraw: 'Withdraw' } as const;
 
 const BAR_COLORS = ['rgb(var(--c-chart))', 'rgb(var(--c-brand))', 'rgb(var(--c-info))', 'rgb(var(--c-warn))', 'rgb(var(--c-brandink))', 'rgb(var(--c-faint))'];
 
-type OpType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release';
+type OpType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release' | 'deposit' | 'withdraw';
 
 type MsOpType = 'deposit' | 'withdraw' | 'invest';
 
@@ -35,9 +35,14 @@ export default function Wallets() {
   const qc = useQueryClient();
   const { data: wallets, isLoading } = useQuery({ queryKey: ['wallets'], queryFn: () => api.get<Wallet[]>('/wallets') });
   const { data: txs } = useQuery({ queryKey: ['wallet-tx'], queryFn: () => api.get<WalletTransaction[]>('/wallet-transactions') });
+  // Linked bank accounts for the deposit/withdraw "add to wallet" picker.
+  const { data: accountsPage } = useQuery({
+    queryKey: ['accounts-picker'],
+    queryFn: () => api.get<{ data: BankAccount[]; nextCursor?: string; total: number }>('/accounts?limit=100'),
+  });
 
   const [op, setOp] = useState<{ wallet: Wallet; type: OpType } | null>(null);
-  const [form, setForm] = useState({ amount: 10000, counterparty: '', memo: '' });
+  const [form, setForm] = useState({ amount: 10000, counterparty: '', memo: '', bankAccountId: '' });
   const [error, setError] = useState('');
 
   // ── MyStocks wallet (partner rails): balance + USD Basket sweep actions ──
@@ -92,6 +97,7 @@ export default function Wallets() {
     mutationFn: (o: { wallet: Wallet; type: OpType }) =>
       api.post(`/wallets/${o.wallet.id}/operations`, {
         type: o.type, amount: form.amount, counterparty: form.counterparty, memo: form.memo,
+        ...(form.bankAccountId ? { bankAccountId: form.bankAccountId } : {}),
       }),
     onSuccess: () => {
       setOp(null); setError('');
@@ -103,7 +109,7 @@ export default function Wallets() {
 
   const start = (wallet: Wallet, type: OpType) => {
     setOp({ wallet, type }); setError('');
-    setForm({ amount: 10000, counterparty: '', memo: '' });
+    setForm({ amount: 10000, counterparty: '', memo: '', bankAccountId: '' });
     setQuote(null); setQuoteErr('');
     setFxTo(wallet.currency === 'USD' ? 'EUR' : 'USD');
   };
@@ -120,7 +126,7 @@ export default function Wallets() {
     for (const t of (txs ?? []).slice(0, 120)) {
       const day = t.createdAt.slice(0, 10);
       const e = byDay.get(day) ?? { day, inflow: 0, outflow: 0 };
-      if (t.type === 'send' || t.type === 'escrow_lock') e.outflow += t.amount;
+      if (t.type === 'send' || t.type === 'escrow_lock' || t.type === 'withdraw') e.outflow += t.amount;
       else if (t.type === 'convert') { e.outflow += t.amount; e.inflow += t.amount * 0.98; }
       else e.inflow += t.amount;
       byDay.set(day, e);
@@ -133,6 +139,13 @@ export default function Wallets() {
   if (isLoading) return <Spinner />;
 
   const needsCounterparty = op && ['send', 'receive', 'escrow_lock', 'escrow_release'].includes(op.type);
+  const needsBankAccount = op && (op.type === 'deposit' || op.type === 'withdraw');
+  const bankOptions = useMemo(() => {
+    const ccy = op?.wallet.currency;
+    return (accountsPage?.data ?? [])
+      .filter(a => a.currency === ccy)
+      .map(a => ({ value: a.id, label: `${a.institutionName} ••${a.mask} — ${fmtMoney(a.balance, a.currency)}` }));
+  }, [accountsPage, op?.wallet.currency]);
 
   return (
     <div>
@@ -150,8 +163,10 @@ export default function Wallets() {
               <div className="mt-1 text-xs text-accent2">In escrow: {fmtMoney(w.escrowBalance, w.currency)}</div>
             )}
             <div className="mt-4 flex flex-wrap gap-2">
-              <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20" onClick={() => start(w, 'receive')}>Receive</button>
+              <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20" onClick={() => start(w, 'deposit')}>Add funds</button>
+              <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'receive')}>Receive</button>
               <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'send')}>Send</button>
+              <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'withdraw')}>Withdraw</button>
               <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'convert')}>Convert</button>
               {w.escrowBalance > 0
                 ? <button className="rounded-lg bg-accent2/10 px-3 py-1.5 text-xs font-semibold text-accent2" onClick={() => start(w, 'escrow_release')}>Release escrow</button>
@@ -263,8 +278,8 @@ export default function Wallets() {
                 <tr key={t.id}>
                   <Td><Badge tone={TX_TONE[t.type]}>{TX_LABEL[t.type]}</Badge></Td>
                   <Td className="font-medium">{t.counterparty}{t.memo ? <span className="block text-xs text-muted">{t.memo}</span> : null}</Td>
-                  <Td className={`font-semibold tabular-nums ${t.type === 'send' || t.type === 'escrow_lock' || t.type === 'convert' ? '' : 'text-accent'}`}>
-                    {t.type === 'send' || t.type === 'escrow_lock' || t.type === 'convert' ? '−' : '+'}{fmtMoney(t.amount, t.currency)}
+                  <Td className={`font-semibold tabular-nums ${['send', 'escrow_lock', 'convert', 'withdraw'].includes(t.type) ? '' : 'text-accent'}`}>
+                    {['send', 'escrow_lock', 'convert', 'withdraw'].includes(t.type) ? '−' : '+'}{fmtMoney(t.amount, t.currency)}
                   </Td>
                   <Td className="text-muted">{fmtDate(t.createdAt)}</Td>
                   <Td className="tabular-nums text-xs text-muted">{t.hash.slice(0, 12)}…</Td>
@@ -284,10 +299,27 @@ export default function Wallets() {
               <input className="input" type="number" min={1} step="any" value={form.amount}
                 onChange={e => setForm({ ...form, amount: Number(e.target.value) })} required />
               <div className="mt-1 text-xs text-muted">
-                Available: {fmtMoney(op.type === 'escrow_release' ? op.wallet.escrowBalance : op.wallet.balance, op.wallet.currency)}
-                {op.type === 'convert' && ' · 2% FX spread applied'}
+                {op.type === 'deposit' || op.type === 'withdraw'
+                  ? `${op.type === 'deposit' ? 'Moves funds from a linked bank account into' : 'Moves funds from this wallet back to a linked bank account — from'} this wallet. Bank accounts must be ${op.wallet.currency}.`
+                  : <>Available: {fmtMoney(op.type === 'escrow_release' ? op.wallet.escrowBalance : op.wallet.balance, op.wallet.currency)}
+                    {op.type === 'convert' && ' · 2% FX spread applied'}</>}
               </div>
             </div>
+            {needsBankAccount && (
+              <div>
+                <label className="label">{op.type === 'deposit' ? 'From bank account' : 'To bank account'}</label>
+                <Combobox
+                  value={form.bankAccountId}
+                  onChange={(v) => setForm({ ...form, bankAccountId: v })}
+                  options={bankOptions}
+                  placeholder={bankOptions.length ? 'Select account…' : `No linked ${op.wallet.currency} bank accounts`}
+                  ariaLabel="Bank account"
+                />
+                {bankOptions.length === 0 && (
+                  <p className="mt-1 text-xs text-muted">Link a {op.wallet.currency} account under Bank Links first.</p>
+                )}
+              </div>
+            )}
             {needsCounterparty && (
               <div>
                 <label className="label">Counterparty</label>
@@ -345,7 +377,7 @@ export default function Wallets() {
             {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setOp(null)}>Cancel</button>
-              <button className="btn-primary" disabled={submitOp.isPending}>{submitOp.isPending ? 'Processing…' : 'Confirm'}</button>
+              <button className="btn-primary" disabled={submitOp.isPending || (!!needsBankAccount && !form.bankAccountId)}>{submitOp.isPending ? 'Processing…' : 'Confirm'}</button>
             </div>
           </form>
         )}

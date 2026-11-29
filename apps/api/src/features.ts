@@ -328,7 +328,7 @@ export async function evaluateAlertRules(userId: string): Promise<number> {
       }
       case 'large_transaction': {
         const recent = db.walletTransactions.filter(t => t.userId === userId
-          && (t.type === 'send' || t.type === 'receive')
+          && (t.type === 'send' || t.type === 'receive' || t.type === 'deposit' || t.type === 'withdraw')
           && num(t.amount) >= threshold
           && Date.now() - new Date(t.createdAt).getTime() < 24 * 3600_000);
         if (recent.length > 0) { hit = true; title = `${recent.length} large transaction${recent.length > 1 ? 's' : ''} in 24h`; detail = `Transactions at or above ${threshold.toLocaleString()} ${recent[0].currency} were recorded.`; }

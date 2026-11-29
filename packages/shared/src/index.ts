@@ -194,7 +194,7 @@ export interface SweepTransaction {
   hash: string; // blockchain-style audit hash
 }
 
-export type WalletTxType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release' | 'sweep';
+export type WalletTxType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release' | 'sweep' | 'deposit' | 'withdraw';
 
 export interface Wallet {
   id: string;

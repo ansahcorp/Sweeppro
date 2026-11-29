@@ -1100,7 +1100,7 @@ function kycRestrictedBlock(req: Request, res: Response, amount: number): boolea
       if (t.userId === req.userId && t.status !== 'failed' && t.status !== 'cancelled' && new Date(t.sweptOutAt).getTime() >= sinceMs) sum += t.amount;
     }
     for (const w of db.walletTransactions) {
-      if (w.userId === req.userId && (w.type === 'send' || w.type === 'convert' || w.type === 'escrow_lock') && new Date(w.createdAt).getTime() >= sinceMs) sum += w.amount;
+      if (w.userId === req.userId && (w.type === 'send' || w.type === 'convert' || w.type === 'escrow_lock' || w.type === 'withdraw') && new Date(w.createdAt).getTime() >= sinceMs) sum += w.amount;
     }
     for (const o of repoOrders) {
       if (o.userId === req.userId && !['failed', 'cancelled', 'rejected'].includes(o.status) && new Date(o.createdAt).getTime() >= sinceMs) sum += o.amount;
@@ -2382,7 +2382,7 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
   const wallet = db.wallets.find(w => w.id === req.params.id && w.userId === req.userId);
   if (!wallet) return res.status(404).json({ error: 'Wallet not found' });
   const wo = validate(req, res, WalletOpSchema); if (!wo) return;
-  const { type, amount, counterparty, memo } = wo;
+  const { type, amount, counterparty, memo, bankAccountId } = wo;
   if (kycRestrictedBlock(req, res, amount)) return;
 
   // ── Dual authorization (maker/checker): when the org owner has enabled it and
@@ -2395,6 +2395,7 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
   // Quote-locked convert: `to` currency and quote id arrive on the operation.
   let convertTo = '';
   let quoteId = '';
+  let bankLabel = '';
   if (type === 'convert') {
     convertTo = String((req.body as { to?: unknown }).to ?? '').toUpperCase();
     quoteId = String((req.body as { quoteId?: unknown }).quoteId ?? '');
@@ -2434,6 +2435,39 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
     case 'receive':
       wallet.balance += amount;
       break;
+    case 'deposit':
+    case 'withdraw': {
+      // Move funds between a linked bank account and this wallet. Same
+      // currency only — cross-currency goes bank → wallet → convert.
+      if (!bankAccountId) return res.status(400).json({ error: `${type} requires bankAccountId` });
+      const acct = db.bankAccounts.find(a => a.id === bankAccountId && a.userId === req.userId);
+      if (!acct) return res.status(404).json({ error: 'Bank account not found' });
+      if (acct.currency !== wallet.currency) {
+        return res.status(400).json({ error: `Bank account is ${acct.currency} but wallet is ${wallet.currency} — deposit into a ${acct.currency} wallet, then convert` });
+      }
+      if (amount > acct.singleTransferLimit) {
+        return res.status(400).json({ error: `Exceeds the account's single-transfer limit of ${acct.singleTransferLimit.toLocaleString()}` });
+      }
+      bankLabel = `${acct.institutionName} ••${acct.mask}`;
+      if (type === 'deposit') {
+        if (amount > acct.balance) return res.status(400).json({ error: 'Insufficient bank balance' });
+        acct.balance -= amount;
+        wallet.balance += amount;
+      } else {
+        if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient wallet balance' });
+        wallet.balance -= amount;
+        acct.balance += amount;
+      }
+      // Atomic increment/decrement on Prisma (read-after-write safe for
+      // /api/accounts) then resync the memory mirror from the returned row.
+      const delta = type === 'deposit' ? -amount : amount;
+      const updated = await prisma.bankAccount.update({
+        where: { id: acct.id },
+        data: { balance: { increment: delta } },
+      }).catch(() => null);
+      if (updated) acct.balance = parseFloat(updated.balance.toString());
+      break;
+    }
     case 'convert': {
       // Quote-locked conversion: rate comes from the authenticated quote, not a
       // hard-coded discount. The quote is consumed exactly once and the source
@@ -2480,7 +2514,7 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
 
   const tx = {
     id: `wt${Date.now()}`, walletId: wallet.id, userId: req.userId!, type, amount,
-    currency: wallet.currency, counterparty: counterparty || '—', memo,
+    currency: wallet.currency, counterparty: counterparty || bankLabel || '—', memo,
     hash: sha(`${type}:${amount}:${Date.now()}`), createdAt: new Date().toISOString(),
   };
   // Persist wallet state to MySQL (balance + escrow + transaction row), then the
@@ -2498,7 +2532,7 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
   // Canonical taxonomy: an authoritative balance move publishes `balance.updated`
   // (primary); the legacy `wallet.activity` alias continues for existing consumers.
   {
-    const delta = ['send', 'convert', 'escrow_lock'].includes(type) ? -amount : amount;
+    const delta = ['send', 'convert', 'escrow_lock', 'withdraw'].includes(type) ? -amount : amount;
     const balancePayload = {
       userId: req.userId!, walletId: wallet.id, currency: wallet.currency,
       operation: type, amount, delta, balance: wallet.balance, escrowBalance: wallet.escrowBalance, transactionId: tx.id,

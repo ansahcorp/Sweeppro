@@ -377,6 +377,7 @@ export const WalletOpSchema = z.object({
   amount: zAmount,
   counterparty: z.string().max(120).optional(),
   memo: z.string().max(256).optional(),
+  bankAccountId: zId.optional(),
 });
 
 // ── Scenario modeling schema (already defined above, add forecast schema) ─────

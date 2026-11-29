@@ -272,6 +272,81 @@ describe('dual auth & approvals', () => {
   });
 });
 
+// ── Wallet deposit / withdraw (bank ↔ wallet) ───────────────────────────────
+
+describe('wallet deposit & withdraw', () => {
+  const getUsdWallet = async () => {
+    const wallets = await request(app).get('/api/wallets').set(auth(userToken));
+    return wallets.body.find((w: { currency: string }) => w.currency === 'USD') ?? wallets.body[0];
+  };
+  const getAccounts = async () => {
+    const res = await request(app).get('/api/accounts?limit=100').set(auth(userToken));
+    return res.body.data as { id: string; currency: string; balance: number }[];
+  };
+
+  it('deposit moves funds from a linked bank account into the wallet', async () => {
+    const wallet = await getUsdWallet();
+    const acct = (await getAccounts()).find(a => a.currency === wallet.currency);
+    expect(acct).toBeTruthy();
+    const acctBefore = acct!.balance;
+
+    const res = await request(app).post(`/api/wallets/${wallet.id}/operations`)
+      .set(auth(userToken))
+      .send({ type: 'deposit', amount: 250, bankAccountId: acct!.id, memo: 'top up' });
+    expect(res.status).toBe(201);
+    expect(res.body.transaction.type).toBe('deposit');
+
+    const after = await getUsdWallet();
+    expect(after.balance).toBe(wallet.balance + 250);
+    const accts = await getAccounts();
+    expect(accts.find(a => a.id === acct!.id)!.balance).toBe(acctBefore - 250);
+  });
+
+  it('withdraw moves funds from the wallet back to the bank account', async () => {
+    const wallet = await getUsdWallet();
+    const acct = (await getAccounts()).find(a => a.currency === wallet.currency)!;
+    const acctBefore = acct.balance;
+
+    const res = await request(app).post(`/api/wallets/${wallet.id}/operations`)
+      .set(auth(userToken))
+      .send({ type: 'withdraw', amount: 100, bankAccountId: acct.id });
+    expect(res.status).toBe(201);
+    expect(res.body.transaction.type).toBe('withdraw');
+
+    const accts = await getAccounts();
+    expect(accts.find(a => a.id === acct.id)!.balance).toBe(acctBefore + 100);
+  });
+
+  it('deposit without bankAccountId is rejected', async () => {
+    const wallet = await getUsdWallet();
+    const res = await request(app).post(`/api/wallets/${wallet.id}/operations`)
+      .set(auth(userToken))
+      .send({ type: 'deposit', amount: 100 });
+    expect(res.status).toBe(400);
+  });
+
+  it('currency mismatch between bank account and wallet is rejected', async () => {
+    const wallet = await getUsdWallet();
+    const accounts = await getAccounts();
+    const mismatch = accounts.find(a => a.currency !== wallet.currency);
+    if (!mismatch) return; // no cross-currency account seeded — nothing to assert
+    const res = await request(app).post(`/api/wallets/${wallet.id}/operations`)
+      .set(auth(userToken))
+      .send({ type: 'deposit', amount: 100, bankAccountId: mismatch.id });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/convert/i);
+  });
+
+  it('another user\'s bank account cannot fund the wallet', async () => {
+    // u1's wallet + ba3 (belongs to u2) — ownership check must 404.
+    const wallet = await getUsdWallet();
+    const res = await request(app).post(`/api/wallets/${wallet.id}/operations`)
+      .set(auth(userToken))
+      .send({ type: 'deposit', amount: 100, bankAccountId: 'ba3' });
+    expect(res.status).toBe(404);
+  });
+});
+
 // ── Magic link & email verification ────────────────────────────────────────
 
 describe('magic link & email verification', () => {
