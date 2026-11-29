@@ -164,8 +164,8 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
             <div key={f.key}>
               <label className="label">
                 {f.label}
-                {set && <span className="ml-2 inline-flex items-center gap-0.5 text-[10px] text-emerald-600"><Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />set (saved)</span>}
-                {f.required && !set && <span className="ml-2 text-[10px] text-red-500">required</span>}
+                {set && <span className="ml-2 inline-flex items-center gap-0.5 text-[10px] text-ok"><Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />set (saved)</span>}
+                {f.required && !set && <span className="ml-2 text-[10px] text-bad">required</span>}
               </label>
               <input
                 name={f.key}
@@ -192,14 +192,14 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
           );
         })}
         {saved.isError && (
-          <p className="text-xs text-red-500">{(saved.error as Error).message}</p>
+          <p className="text-xs text-bad">{(saved.error as Error).message}</p>
         )}
         {/* One-click connect — every provider gets it inside the Configure
             modal: OAuth providers open the provider's own consent screen; the
             rest run their real credential handshake server-side. Either way
             the admin connects with ONE CLICK after saving credentials. */}
         {oauthStatus && !isOAuthProvider && (
-          <p className={`flex items-center gap-1 text-xs ${oauthStatus.ok ? 'text-emerald-600' : 'text-red-500'}`}>{oauthStatus.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{oauthStatus.message}</p>
+          <p className={`flex items-center gap-1 text-xs ${oauthStatus.ok ? 'text-ok' : 'text-bad'}`}>{oauthStatus.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{oauthStatus.message}</p>
         )}
         <div className="rounded-[10px] bg-raised px-3 py-3">
           <div className="flex items-center justify-between gap-2">
@@ -230,7 +230,7 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
             </button>
           </div>
           {isOAuthProvider && oauthStatus && (
-            <p className={`mt-2 text-xs ${oauthStatus.ok ? 'text-emerald-600' : 'text-red-500'}`}>{oauthStatus.message}</p>
+            <p className={`mt-2 text-xs ${oauthStatus.ok ? 'text-ok' : 'text-bad'}`}>{oauthStatus.message}</p>
           )}
         </div>
         <div className="flex items-center justify-between gap-2 pt-1">
@@ -250,11 +250,11 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
           </div>
         </div>
         {test.data && (
-          <p className={`text-xs ${test.data.ok ? 'text-emerald-600' : 'text-red-500'}`}>
-            <span className={`inline-flex items-center gap-1 ${test.data.ok ? 'text-emerald-600' : 'text-red-500'}`}>{test.data.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{test.data.detail} ({test.data.latencyMs} ms)</span>
+          <p className={`text-xs ${test.data.ok ? 'text-ok' : 'text-bad'}`}>
+            <span className={`inline-flex items-center gap-1 ${test.data.ok ? 'text-ok' : 'text-bad'}`}>{test.data.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{test.data.detail} ({test.data.latencyMs} ms)</span>
           </p>
         )}
-        {test.isError && <p className="text-xs text-red-500">{(test.error as Error).message}</p>}
+        {test.isError && <p className="text-xs text-bad">{(test.error as Error).message}</p>}
       </form>
     </Modal>
   );
@@ -313,7 +313,7 @@ export default function Integrations() {
                         <span
                           key={f.key}
                           title={f.label}
-                          className={`rounded px-1.5 py-0.5 text-[10px] ${set ? 'bg-emerald-500/10 text-emerald-600' : 'bg-raised text-muted'}`}
+                          className={`rounded px-1.5 py-0.5 text-[10px] ${set ? 'bg-okbg text-ok' : 'bg-raised text-muted'}`}
                         >
                           {set && <Check className="mr-0.5 inline h-3 w-3 align-[-2px]" strokeWidth={2.5} aria-hidden="true" />}{f.label}
                         </span>
@@ -341,7 +341,7 @@ export default function Integrations() {
                     )}
                     {p.config.configured && (
                       <button
-                        className="btn-ghost text-xs text-red-500"
+                        className="btn-ghost text-xs text-bad"
                         disabled={clear.isPending && clearedId === p.id}
                         onClick={() => confirmClear(p)}
                       >

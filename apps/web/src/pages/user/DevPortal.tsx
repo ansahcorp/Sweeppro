@@ -48,7 +48,7 @@ function MiniChart({ series }: { series: UsageSeries[] }) {
               <title>{d.date}: {d.requests.toLocaleString()} req, {d.errors} errors</title>
             </rect>
             {errH > 0 && (
-              <rect x={x} y={H - errH} width={BAR_W} height={errH} fill="#ef4444" opacity={0.85} rx={2} />
+              <rect x={x} y={H - errH} width={BAR_W} height={errH} fill="rgb(var(--c-bad))" opacity={0.85} rx={2} />
             )}
           </g>
         );
@@ -262,7 +262,7 @@ export default function DevPortal() {
                     <Td>{k.lastUsedAt ? fmtDate(k.lastUsedAt) : <span className="text-muted">Never</span>}</Td>
                     <Td>
                       <button
-                        className="text-xs text-red-400 transition-colors hover:text-red-300"
+                        className="text-xs text-bad transition-colors hover:text-bad"
                         onClick={() => { if (confirm('Revoke this key?')) deleteKey.mutate(k.id); }}
                       >Revoke</button>
                     </Td>
@@ -304,7 +304,7 @@ export default function DevPortal() {
                     </Td>
                     <Td>
                       <button
-                        className="text-xs text-red-400 transition-colors hover:text-red-300"
+                        className="text-xs text-bad transition-colors hover:text-bad"
                         onClick={() => { if (confirm('Delete this webhook?')) deleteHook.mutate(h.id); }}
                       >Delete</button>
                     </Td>
@@ -413,7 +413,7 @@ export default function DevPortal() {
       {/* New key reveal */}
       <Modal open={!!newKeyReveal} onClose={() => setNewKeyReveal(null)} title="Save your API key">
         <div className="space-y-4">
-          <p className="rounded-[10px] border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
+          <p className="rounded-[10px] border border-warn/20 bg-warnbg p-3 text-sm text-warn dark:text-warn">
             This key will only be shown once. Copy and store it securely — it cannot be retrieved later.
           </p>
           <div className="flex items-center gap-2">
@@ -478,7 +478,7 @@ export default function DevPortal() {
       {/* Webhook secret reveal */}
       <Modal open={!!revealedSecret} onClose={() => setRevealedSecret(null)} title="Webhook signing secret">
         <div className="space-y-4">
-          <p className="rounded-[10px] border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
+          <p className="rounded-[10px] border border-warn/20 bg-warnbg p-3 text-sm text-warn dark:text-warn">
             Use this secret to verify incoming webhook signatures via HMAC-SHA256. It will not be shown again.
           </p>
           <div className="flex items-center gap-2">

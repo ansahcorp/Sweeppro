@@ -55,8 +55,8 @@ export default function ManagerDashboard() {
                     <div className="text-xs text-muted">{pa.detail}</div>
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                    pa.kind === 'onboarding' ? 'bg-blue-500/10 text-blue-500'
-                    : pa.kind === 'compliance' ? 'bg-yellow-500/10 text-yellow-600'
+                    pa.kind === 'onboarding' ? 'bg-infobg text-info'
+                    : pa.kind === 'compliance' ? 'bg-warnbg text-warn'
                     : 'bg-accent2/10 text-accent2'
                   }`}>{pa.kind}</span>
                 </div>
@@ -70,7 +70,7 @@ export default function ManagerDashboard() {
         <Reveal variant="fade-up" delay={300}>
           <div className="mt-6 space-y-2">
             {d.alerts.map((a, i) => (
-              <div key={i} className="card border-l-4 border-l-yellow-500 p-4 text-sm">{a}</div>
+              <div key={i} className="card border-l-4 border-l-warn p-4 text-sm">{a}</div>
             ))}
           </div>
         </Reveal>
@@ -121,7 +121,7 @@ export default function ManagerDashboard() {
                 <XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="rgb(var(--c-muted))" />
                 <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `$${(v / 1e6).toFixed(0)}M`} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoneyShort(v)} />
-                <Bar dataKey="aum" fill="#10b981" radius={[4, 4, 0, 0]} name="AUM" />
+                <Bar dataKey="aum" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="AUM" />
               </BarChart>
             </ResponsiveContainer>
           </div>

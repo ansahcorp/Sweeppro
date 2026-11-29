@@ -43,7 +43,7 @@ export function FundFlowKpis({ kpis }: { kpis: TodayFundFlow['kpis'] }) {
           <div className="mt-1 flex items-end justify-between gap-2">
             <div className="font-heading text-2xl font-extrabold tabular-nums tracking-tight">{t.value}</div>
             {t.delta != null && t.delta !== 0 && (
-              <span className={`inline-flex items-center gap-0.5 text-xs font-bold ${t.delta >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+              <span className={`inline-flex items-center gap-0.5 text-xs font-bold ${t.delta >= 0 ? 'text-ok' : 'text-bad'}`}>
                 {t.delta >= 0 ? <TrendingUp className="h-3 w-3" aria-hidden="true" /> : <TrendingDown className="h-3 w-3" aria-hidden="true" />}
                 {Math.abs(t.delta).toFixed(1)}%
               </span>
@@ -162,7 +162,7 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
           {embedded && <span className="text-sm text-muted">Live today</span>}
         </div>
         <div className="flex items-center gap-2 text-sm text-muted">
-          <div className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+          <div className="h-2 w-2 animate-pulse rounded-full bg-brand" />
           <span>Real-time flows · {totalFlows} today · {usd(totalVolume)}</span>
         </div>
       </div>
@@ -221,9 +221,9 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
             const acct = targetAccounts.find(a => a.name === t.name);
             return (
               <div key={t.name} data-node={t.name} onMouseEnter={() => setActive(t.name)} onMouseLeave={() => setActive(null)}
-                className={`cursor-pointer rounded-lg border border-border bg-raised p-4 transition ${active === t.name ? 'border-emerald-500/50 bg-emerald-500/10' : ''}`}>
+                className={`cursor-pointer rounded-lg border border-border bg-raised p-4 transition ${active === t.name ? 'border-ok/50 bg-okbg' : ''}`}>
                 <div className="flex items-center gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand">
                     {acct ? <Wallet size={16} color="white" /> : <Landmark size={16} color="white" />}
                   </div>
                   <div className="min-w-0">
@@ -243,11 +243,11 @@ export function SankeyFlowDiagram({ flows, targetAccounts, totalFlows, totalVolu
 /* ---------------- Live transaction feed ---------------- */
 
 const FEED_STATUS: Record<string, { dot: string; label: string }> = {
-  pending: { dot: 'bg-yellow-500', label: 'Pending' },
-  swept_out: { dot: 'animate-pulse bg-blue-500', label: 'In progress' },
-  returned: { dot: 'bg-blue-500', label: 'Returned' },
-  earned: { dot: 'bg-emerald-500', label: 'Completed' },
-  failed: { dot: 'bg-red-500', label: 'Failed' },
+  pending: { dot: 'bg-warnbg', label: 'Pending' },
+  swept_out: { dot: 'animate-pulse bg-infobg', label: 'In progress' },
+  returned: { dot: 'bg-infobg', label: 'Returned' },
+  earned: { dot: 'bg-brand', label: 'Completed' },
+  failed: { dot: 'bg-bad', label: 'Failed' },
   cancelled: { dot: 'bg-gray-500', label: 'Cancelled' },
 };
 
@@ -256,7 +256,7 @@ export function LiveTransactionFeed({ items }: { items: TodayFundFlow['recent'] 
     <div className="card p-5">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+          <span className="h-2 w-2 animate-pulse rounded-full bg-brand" />
           <h2 className="font-semibold">Live Transactions</h2>
         </div>
         <span className="text-xs text-muted">{items.length} today</span>
@@ -295,8 +295,8 @@ export function LiveTransactionFeed({ items }: { items: TodayFundFlow['recent'] 
 export function ViolationsStrip({ violations }: { violations: TodayFundFlow['violations'] }) {
   if (!violations.length) return null;
   return (
-    <div className="rounded-[10px] border border-amber-500/30 bg-amber-500/5 p-4">
-      <div className="mb-2 flex items-center gap-2 text-sm font-bold text-amber-600 dark:text-amber-400">
+    <div className="rounded-[10px] border border-warn/30 bg-warnbg p-4">
+      <div className="mb-2 flex items-center gap-2 text-sm font-bold text-warn dark:text-warn">
         <TriangleAlert className="h-4 w-4" aria-hidden="true" /> {violations.length} alert{violations.length > 1 ? 's' : ''} firing
       </div>
       <div className="grid gap-2 sm:grid-cols-2">

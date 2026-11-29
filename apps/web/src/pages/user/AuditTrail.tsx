@@ -100,7 +100,7 @@ export default function AuditTrail() {
         <input className="input !w-56 !py-2 text-xs" placeholder="Search events…" value={search} onChange={e => setSearch(e.target.value)} />
       </div>
 
-      {error && <div className="mb-4 rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">{error}</div>}
+      {error && <div className="mb-4 rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">{error}</div>}
       {hasActivity && (
         <div className="mb-6">
           <GlassChartCard title="Event activity" subtitle={`Audit events by category · ${events?.length ?? 0} in current view`}>
@@ -113,8 +113,8 @@ export default function AuditTrail() {
                   <Tooltip content={<GlassTooltip />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Bar dataKey="success" name="Success" stackId="s" fill="rgb(var(--c-accent))" radius={[0, 0, 0, 0]} animationDuration={900} />
-                  <Bar dataKey="failed" name="Failed" stackId="s" fill="#EF4444" animationDuration={1000} />
-                  <Bar dataKey="pending" name="Pending" stackId="s" fill="#F59E0B" radius={[3, 3, 0, 0]} animationDuration={1100} />
+                  <Bar dataKey="failed" name="Failed" stackId="s" fill="rgb(var(--c-bad))" animationDuration={1000} />
+                  <Bar dataKey="pending" name="Pending" stackId="s" fill="rgb(var(--c-warn))" radius={[3, 3, 0, 0]} animationDuration={1100} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

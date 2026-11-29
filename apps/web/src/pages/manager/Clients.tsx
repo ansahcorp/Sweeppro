@@ -61,7 +61,7 @@ export default function Clients() {
       {/* Onboarding queue */}
       {onboardingRows.length > 0 && (
         <div className="card mt-6 p-5">
-          <h2 className="mb-3 font-bold">Onboarding Queue <span className="ml-1 rounded-full bg-yellow-500/10 px-2 py-0.5 text-xs text-yellow-600">{onboardingRows.length} pending</span></h2>
+          <h2 className="mb-3 font-bold">Onboarding Queue <span className="ml-1 rounded-full bg-warnbg px-2 py-0.5 text-xs text-warn">{onboardingRows.length} pending</span></h2>
           <div className="space-y-2">
             {onboarding.pageRows.map(c => (
               <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-raised px-4 py-3">
@@ -192,7 +192,7 @@ export default function Clients() {
                 </button>
               )}
               {detail.status === 'active' && (
-                <button className="btn-ghost !text-red-500" onClick={() => update.mutate({ id: detail.id, patch: { status: 'suspended' } })}>
+                <button className="btn-ghost !text-bad" onClick={() => update.mutate({ id: detail.id, patch: { status: 'suspended' } })}>
                   Suspend
                 </button>
               )}

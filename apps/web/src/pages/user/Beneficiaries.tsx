@@ -92,7 +92,7 @@ export default function Beneficiaries() {
                     <Td>
                       <div className="flex justify-end gap-2">
                         <button className="text-xs font-semibold text-muted hover:text-accent" onClick={() => openEdit(b)}>Edit</button>
-                        <button className="text-xs font-semibold text-muted hover:text-red-500" onClick={() => remove.mutate(b.id)}>Delete</button>
+                        <button className="text-xs font-semibold text-muted hover:text-bad" onClick={() => remove.mutate(b.id)}>Delete</button>
                       </div>
                     </Td>
                   </tr>
@@ -130,7 +130,7 @@ export default function Beneficiaries() {
               />
             </div>
           </div>
-          {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModal(null)}>Cancel</button>
             <button className="btn-primary" disabled={create.isPending || update.isPending}>

@@ -102,7 +102,7 @@ export default function AiAdmin() {
                       <div className="flex items-center gap-2">
                         <button className="rounded bg-accent px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={approve.isPending} onClick={() => approve.mutate(a.id)}>Approve</button>
                         <input className="w-28 rounded border border-border bg-transparent px-2 py-1 text-xs" placeholder="deny note" value={denyNote[a.id] ?? ''} onChange={e => setDenyNote(s => ({ ...s, [a.id]: e.target.value }))} />
-                        <button className="rounded bg-red-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={deny.isPending} onClick={() => deny.mutate({ id: a.id, note: denyNote[a.id] || undefined })}>Deny</button>
+                        <button className="rounded bg-bad px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={deny.isPending} onClick={() => deny.mutate({ id: a.id, note: denyNote[a.id] || undefined })}>Deny</button>
                       </div>
                     )}
                     {a.status !== 'pending' && a.decisionNote && <span className="text-xs text-muted">{a.decisionNote}</span>}
@@ -181,7 +181,7 @@ export default function AiAdmin() {
                     <li key={t.id} className="flex items-center justify-between gap-2">
                       <span>{t.label} <span className="text-muted">· {t.scopes.join(', ')} · {t.lastUsedAt ? `used ${fmtDate(t.lastUsedAt)}` : 'never used'}</span></span>
                       {!t.revokedAt
-                        ? <button className="text-red-500 hover:underline" onClick={() => revoke.mutate(t.id)}>revoke</button>
+                        ? <button className="text-bad hover:underline" onClick={() => revoke.mutate(t.id)}>revoke</button>
                         : <Badge tone="gray">revoked</Badge>}
                     </li>
                   ))}

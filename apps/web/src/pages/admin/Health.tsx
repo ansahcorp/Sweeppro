@@ -79,7 +79,7 @@ function ProviderKeyStatePanel() {
             </thead>
             <tbody className="divide-y divide-border">
               {keyRows.pageRows.map(e => (
-                <tr key={`${e.provider}:${e.field}`} className={e.unreadable ? 'bg-red-500/5' : ''}>
+                <tr key={`${e.provider}:${e.field}`} className={e.unreadable ? 'bg-badbg' : ''}>
                   <td className="px-5 py-2.5 font-semibold">{e.provider}</td>
                   <td className="px-5 py-2.5 text-muted">{e.field}</td>
                   <td className="px-5 py-2.5 text-xs">{KEY_LABEL[e.keySource] ?? e.keySource}</td>
@@ -144,7 +144,7 @@ function SystemStatusPanel() {
         {status.subsystems.map(s => (
           <div key={s.key} className={`rounded-[10px] border px-4 py-3 ${
             s.mode === 'live' ? 'border-border bg-raised'
-            : s.mode === 'baseline' ? 'border-yellow-500/40 bg-yellow-500/5'
+            : s.mode === 'baseline' ? 'border-warn/40 bg-warnbg'
             : 'border-border bg-raised opacity-80'
           }`}>
             <div className="flex items-center justify-between gap-3">
@@ -201,7 +201,7 @@ function ReportDeliveryPanel() {
         <Badge tone="blue">{accounts?.filter(a => a.deliveryEnabled).length ?? 0} enabled</Badge>
       </div>
       {flash && (
-        <div className={`flex items-center justify-between px-5 py-2 text-xs ${flash.ok ? 'bg-accent/10 text-accent' : 'bg-red-500/10 text-red-500'}`}>
+        <div className={`flex items-center justify-between px-5 py-2 text-xs ${flash.ok ? 'bg-accent/10 text-accent' : 'bg-badbg text-bad'}`}>
           <span>{flash.message}</span>
           <button className="font-semibold" onClick={() => setFlash(null)}>Dismiss</button>
         </div>
@@ -242,7 +242,7 @@ function ReportDeliveryPanel() {
                           <td className="tabular-nums px-3 py-2 text-right">{h.pdfSizeBytes > 0 ? `${Math.round(h.pdfSizeBytes / 1024)} KB` : '—'}</td>
                           <td className="px-3 py-2">
                             <Badge tone={h.status === 'sent' ? 'green' : 'red'}>{h.status}</Badge>
-                            {h.error && <span className="ml-2 text-red-500" title={h.error}>{h.error.slice(0, 50)}…</span>}
+                            {h.error && <span className="ml-2 text-bad" title={h.error}>{h.error.slice(0, 50)}…</span>}
                             {h.status === 'failed' && (
                               <button
                                 disabled={redelivering !== ''}
@@ -304,7 +304,7 @@ function SmtpHealthPanel() {
     ['Endpoint', h.configured ? `${h.host}:${h.port} · ${h.secure ? 'SSL/TLS' : 'STARTTLS'}` : 'not configured'],
     ['Credentials', h.credsPresent
       ? <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5 text-accent" strokeWidth={2.5} aria-hidden="true" />present (Secrets store)</span>
-      : <span className="inline-flex items-center gap-1"><X className="h-3.5 w-3.5 text-red-500" strokeWidth={2.5} aria-hidden="true" />missing — SMTP_USER / SMTP_PASS</span>],
+      : <span className="inline-flex items-center gap-1"><X className="h-3.5 w-3.5 text-bad" strokeWidth={2.5} aria-hidden="true" />missing — SMTP_USER / SMTP_PASS</span>],
     ['Transport', h.transportReady ? 'resolved in-process' : 'not created yet'],
     ['Last verify',
       h.lastVerifyAt
@@ -347,7 +347,7 @@ function SmtpHealthPanel() {
           {testEmail.isPending ? 'Sending…' : 'Send test'}
         </button>
         {testResult && (
-          <span className={`text-xs ${testResult.ok ? 'text-accent' : 'text-red-500'}`} title={testResult.message}>
+          <span className={`text-xs ${testResult.ok ? 'text-accent' : 'text-bad'}`} title={testResult.message}>
             {testResult.message}
           </span>
         )}
@@ -392,8 +392,8 @@ export default function Health() {
             {data.services.map(s => (
               <div key={s.name} className={`rounded-[10px] border p-4 ${
                 s.status === 'healthy' ? 'border-border bg-raised'
-                : s.status === 'degraded' ? 'border-yellow-500/40 bg-yellow-500/5'
-                : 'border-red-500/40 bg-red-500/5'
+                : s.status === 'degraded' ? 'border-warn/40 bg-warnbg'
+                : 'border-bad/40 bg-badbg'
               }`}>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold">{s.name}</span>
@@ -420,9 +420,9 @@ export default function Health() {
                 <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" />
                 <Tooltip contentStyle={tooltipStyle} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line type="monotone" dataKey="cpu" stroke="#6366f1" strokeWidth={2} dot={false} name="CPU %" />
-                <Line type="monotone" dataKey="memory" stroke="#eab308" strokeWidth={2} dot={false} name="Memory %" />
-                <Line type="monotone" dataKey="latencyMs" stroke="#10b981" strokeWidth={2} dot={false} name="Latency (ms)" />
+                <Line type="monotone" dataKey="cpu" stroke="rgb(var(--c-info))" strokeWidth={2} dot={false} name="CPU %" />
+                <Line type="monotone" dataKey="memory" stroke="rgb(var(--c-warn))" strokeWidth={2} dot={false} name="Memory %" />
+                <Line type="monotone" dataKey="latencyMs" stroke="rgb(var(--c-chart))" strokeWidth={2} dot={false} name="Latency (ms)" />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -441,8 +441,8 @@ export default function Health() {
                   <span className="ml-2 text-xs text-muted">{i.status}</span>
                 </div>
                 <div className="flex items-center gap-4 text-xs">
-                  <span className={i.responseMs > 500 ? 'text-yellow-600 font-semibold' : 'text-muted'}>{i.responseMs}ms</span>
-                  <span className={i.successRate >= 99 ? 'text-accent font-semibold' : 'text-red-500 font-semibold'}>{i.successRate}%</span>
+                  <span className={i.responseMs > 500 ? 'text-warn font-semibold' : 'text-muted'}>{i.responseMs}ms</span>
+                  <span className={i.successRate >= 99 ? 'text-accent font-semibold' : 'text-bad font-semibold'}>{i.successRate}%</span>
                 </div>
               </div>
             ))}

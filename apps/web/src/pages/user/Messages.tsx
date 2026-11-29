@@ -205,12 +205,12 @@ export default function Messages() {
                     {attachments.map((a, i) => (
                       <span key={i} className="flex items-center gap-1.5 rounded-full bg-raised px-2.5 py-1 text-xs">
                         <Paperclip className="inline h-3 w-3" aria-hidden="true" /> {a.name} ({Math.round(a.size / 1024)}KB)
-                        <button type="button" className="text-muted hover:text-red-500" aria-label={`Remove ${a.name}`} onClick={() => setAttachments(list => list.filter((_, j) => j !== i))}><X className="h-3 w-3" strokeWidth={2} aria-hidden="true" /></button>
+                        <button type="button" className="text-muted hover:text-bad" aria-label={`Remove ${a.name}`} onClick={() => setAttachments(list => list.filter((_, j) => j !== i))}><X className="h-3 w-3" strokeWidth={2} aria-hidden="true" /></button>
                       </span>
                     ))}
                   </div>
                 )}
-                {error && <div className="mb-2 rounded-xl bg-red-500/10 px-3 py-1.5 text-xs text-red-500">{error}</div>}
+                {error && <div className="mb-2 rounded-xl bg-badbg px-3 py-1.5 text-xs text-bad">{error}</div>}
                 <div className="flex items-center gap-2">
                   <button type="button" className="rounded-[10px] border border-border px-2.5 py-2 text-sm hover:border-accent/50" onClick={() => setShowEmojis(s => !s)} title="Emoji"><Smile className="h-4 w-4" aria-hidden="true" /></button>
                   <button type="button" className="rounded-[10px] border border-border px-2.5 py-2 text-sm hover:border-accent/50" onClick={() => fileRef.current?.click()} title="Attach file"><Paperclip className="h-4 w-4" aria-hidden="true" /></button>
@@ -270,7 +270,7 @@ export default function Messages() {
             )}
             <div className="mt-1 text-xs text-muted">Only existing platform users can be reached.</div>
           </div>
-          {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setNewChat(false)}>Cancel</button>
             <button className="btn-primary" disabled={startChat.isPending || !newEmail}>Start chat</button>

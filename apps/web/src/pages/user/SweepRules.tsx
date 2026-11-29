@@ -156,7 +156,7 @@ export default function SweepRules() {
                     </Td>
                     <Td className="text-right whitespace-nowrap">
                       <button className="mr-2 text-sm text-muted hover:text-accent" onClick={() => openEdit(r)}>Edit</button>
-                      <button className="text-sm text-muted hover:text-red-500" onClick={() => remove.mutate(r.id)}>Delete</button>
+                      <button className="text-sm text-muted hover:text-bad" onClick={() => remove.mutate(r.id)}>Delete</button>
                     </Td>
                   </tr>
                 ))}
@@ -190,7 +190,7 @@ export default function SweepRules() {
                 </div>
               ))}
             </div>
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-between gap-2">
               <button className="btn-ghost inline-flex items-center gap-1.5" onClick={() => setReview(false)}><ArrowLeft className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />Back</button>
               <button className="btn-primary" onClick={confirm} disabled={save.isPending}>
@@ -279,7 +279,7 @@ export default function SweepRules() {
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="label !mb-0">Portfolio allocation (must total 100%)</label>
-                <span className={`text-xs font-bold ${allocTotal === 100 ? 'text-accent' : 'text-red-500'}`}>{allocTotal}%</span>
+                <span className={`text-xs font-bold ${allocTotal === 100 ? 'text-accent' : 'text-bad'}`}>{allocTotal}%</span>
               </div>
               <div className="space-y-2">
                 {form.allocations.map((a, i) => (
@@ -298,7 +298,7 @@ export default function SweepRules() {
                       onChange={e => setAlloc(i, { percent: Number(e.target.value) })} />
                     <span className="flex items-center text-sm text-muted">%</span>
                     {form.allocations.length > 1 && (
-                      <button type="button" className="px-1 text-muted hover:text-red-500" aria-label="Remove allocation"
+                      <button type="button" className="px-1 text-muted hover:text-bad" aria-label="Remove allocation"
                         onClick={() => setForm(f => ({ ...f, allocations: f.allocations.filter((_, j) => j !== i) }))}><X className="h-4 w-4" strokeWidth={2} aria-hidden="true" /></button>
                     )}
                   </div>
@@ -339,13 +339,13 @@ export default function SweepRules() {
                 />
               </div>
               <label className="flex items-end gap-2 pb-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-emerald-500" checked={form.weekdaysOnly}
+                <input type="checkbox" className="h-4 w-4 accent-ok" checked={form.weekdaysOnly}
                   onChange={e => setForm({ ...form, weekdaysOnly: e.target.checked })} />
                 Weekdays only
               </label>
             </div>
 
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setModal(false)}>Cancel</button>
               <button className="btn-primary inline-flex items-center gap-1.5">Review &amp; activate <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></button>

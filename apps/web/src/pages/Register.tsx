@@ -12,7 +12,7 @@ function strength(pw: string): { score: number; label: string; tone: string } {
   if (/\d/.test(pw)) score++;
   if (/[^A-Za-z0-9]/.test(pw)) score++;
   const labels = ['Very weak', 'Weak', 'Fair', 'Good', 'Strong', 'Excellent'];
-  const tones = ['bg-red-500', 'bg-red-500', 'bg-yellow-500', 'bg-yellow-500', 'bg-accent', 'bg-accent'];
+  const tones = ['bg-bad', 'bg-bad', 'bg-warnbg', 'bg-warnbg', 'bg-accent', 'bg-accent'];
   return { score, label: labels[score], tone: tones[score] };
 }
 
@@ -83,11 +83,11 @@ export default function Register() {
             onChange={e => setForm({ ...form, confirm: e.target.value })} required />
         </div>
         <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-500" checked={accepted}
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-ok" checked={accepted}
             onChange={e => setAccepted(e.target.checked)} />
           <span className="text-muted">I agree to the <Link to="/legal/terms" className="font-semibold text-accent hover:underline">Terms of Service</Link> and <Link to="/legal/privacy" className="font-semibold text-accent hover:underline">Privacy Policy</Link></span>
         </label>
-        {error && <div role="alert" className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+        {error && <div role="alert" className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
         <button className="btn-primary w-full" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
       </form>
     </AuthLayout>

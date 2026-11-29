@@ -132,7 +132,7 @@ export default function SweepActivity() {
                     Retry sweep
                   </button>
                 )}
-                <button className="btn-ghost !text-red-500" disabled={act.isPending} onClick={() => act.mutate({ id: detail.id, action: 'cancel' })}>
+                <button className="btn-ghost !text-bad" disabled={act.isPending} onClick={() => act.mutate({ id: detail.id, action: 'cancel' })}>
                   Cancel
                 </button>
               </div>

@@ -70,14 +70,14 @@ function FileSlot({ kind, value, onChange }: { kind: Kind; value: string; onChan
             Choose file…
           </button>
           {(value || '') && (
-            <button type="button" onClick={() => { onChange(''); setError(''); }} className="rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-semibold text-red-500 transition hover:bg-red-500/10">
+            <button type="button" onClick={() => { onChange(''); setError(''); }} className="rounded-lg border border-bad/30 px-3 py-1.5 text-xs font-semibold text-bad transition hover:bg-badbg">
               Remove
             </button>
           )}
         </div>
         <input ref={inputRef} type="file" accept={spec.accept} className="hidden" onChange={e => { pick(e.target.files?.[0]); e.currentTarget.value = ''; }} />
       </div>
-      {error && <div className="mt-1.5 text-[11px] font-medium text-red-500">{error}</div>}
+      {error && <div className="mt-1.5 text-[11px] font-medium text-bad">{error}</div>}
       <div className="mt-1.5 text-[10px] text-muted">{spec.hint}</div>
     </div>
   );

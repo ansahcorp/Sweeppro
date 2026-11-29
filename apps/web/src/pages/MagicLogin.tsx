@@ -49,7 +49,7 @@ export default function MagicLogin() {
         )}
         {state === 'error' && (
           <>
-            <X className="mx-auto h-8 w-8 text-red-500" strokeWidth={2} aria-hidden="true" />
+            <X className="mx-auto h-8 w-8 text-bad" strokeWidth={2} aria-hidden="true" />
             <h1 className="mt-3 font-heading text-lg font-extrabold">Link didn't work</h1>
             <p className="mt-1 text-sm text-muted">{error}</p>
             <button className="btn-primary mt-5" onClick={() => nav('/login', { replace: true })}>Back to sign in</button>

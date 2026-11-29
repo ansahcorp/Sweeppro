@@ -16,9 +16,9 @@ import { ArrowLeftRight, ArrowRight, ArrowUpRight, Check, Circle, Diamond, Downl
 
 // Status label/tone come from the shared lifecycle registry (StateBadge).
 const SEV_STYLE = {
-  red: 'border-l-red-500',
-  yellow: 'border-l-yellow-500',
-  blue: 'border-l-blue-500',
+  red: 'border-l-bad',
+  yellow: 'border-l-warn',
+  blue: 'border-l-info',
   green: 'border-l-accent',
 } as const;
 
@@ -340,7 +340,7 @@ export default function Dashboard() {
               </div>
               <div className="text-right">
                 <div className="font-bold tabular-nums">{fmtMoney(a.balance, a.currency)}</div>
-                <div className={`flex items-center gap-1 text-xs ${a.health === 'healthy' ? 'text-accent' : a.health === 'attention' ? 'text-yellow-500' : 'text-red-500'}`}><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />{a.health}</div>
+                <div className={`flex items-center gap-1 text-xs ${a.health === 'healthy' ? 'text-accent' : a.health === 'attention' ? 'text-warn' : 'text-bad'}`}><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />{a.health}</div>
               </div>
             </div>
           ))}
@@ -448,7 +448,7 @@ export default function Dashboard() {
               onChange={e => setSweepForm({ ...sweepForm, amount: Number(e.target.value) })} required />
             <div className="mt-1 text-xs text-muted">Minimum $5,000 · funds return with interest by 06:00</div>
           </div>
-          {sweepError && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{sweepError}</div>}
+          {sweepError && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{sweepError}</div>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setSweepModal(false)}>Cancel</button>
             <button className="btn-primary" disabled={manualSweep.isPending}>
@@ -527,7 +527,7 @@ export default function Dashboard() {
               <textarea className="input min-h-28" value={supportForm.message} required
                 onChange={e => setSupportForm({ ...supportForm, message: e.target.value })} placeholder="Describe the issue…" />
             </div>
-            {sendSupport.isError && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{(sendSupport.error as Error).message}</div>}
+            {sendSupport.isError && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{(sendSupport.error as Error).message}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setSupportModal(false)}>Cancel</button>
               <button className="btn-primary" disabled={sendSupport.isPending}>
@@ -646,7 +646,7 @@ function GoalsCard() {
               </select>
             </div>
           </div>
-          {create.isError && <div className="text-xs font-medium text-red-500">{create.error instanceof Error ? create.error.message : 'Create failed'}</div>}
+          {create.isError && <div className="text-xs font-medium text-bad">{create.error instanceof Error ? create.error.message : 'Create failed'}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost !py-2 text-sm" onClick={() => { setModal(null); setFundingWallet(''); }}>Cancel</button>
             <button className="btn-primary !py-2 text-sm" disabled={create.isPending}>{create.isPending ? 'Creating…' : 'Create goal'}</button>

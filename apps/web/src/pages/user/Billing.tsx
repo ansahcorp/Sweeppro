@@ -124,7 +124,7 @@ export default function Billing() {
                   <Tooltip content={<GlassTooltip money />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                   <Area yAxisId="vol" type="monotone" dataKey="volume" name="Swept volume" stroke="rgb(var(--c-accent))" strokeWidth={2.5} fill="url(#feeVol)" animationDuration={1000} />
                   <Bar yAxisId="fee" dataKey="fee" name="Fee" fill="rgb(var(--c-accent2))" fillOpacity={0.5} radius={[3, 3, 0, 0]} animationDuration={1200} />
-                  <Line yAxisId="fee" type="monotone" dataKey="fee" name="Fee trend" stroke="#F59E0B" strokeWidth={2} dot={false} animationDuration={1400} />
+                  <Line yAxisId="fee" type="monotone" dataKey="fee" name="Fee trend" stroke="rgb(var(--c-warn))" strokeWidth={2} dot={false} animationDuration={1400} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>

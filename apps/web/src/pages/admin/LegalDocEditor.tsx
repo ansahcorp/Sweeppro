@@ -108,7 +108,7 @@ export default function LegalDocEditor() {
       <div>
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
           <label className="label mb-0">Body — markdown</label>
-          <span className={`text-[10px] ${chars > OVER ? 'text-red-500 font-bold' : 'text-muted'}`}>{chars.toLocaleString()} / 200,000</span>
+          <span className={`text-[10px] ${chars > OVER ? 'text-bad font-bold' : 'text-muted'}`}>{chars.toLocaleString()} / 200,000</span>
         </div>
         <div className="mb-1.5 flex flex-wrap gap-1">
           {([['H2', () => prefix('## ')], ['H3', () => prefix('### ')], ['B', () => wrap('**', '**')], ['I', () => wrap('*', '*')], ['• Bullet', () => prefix('- ')], ['1. List', () => prefix('1. ')], ['❝ Quote', () => prefix('> ')], ['─ Rule', () => wrap('\n\n---\n\n', '')], ['Link', () => wrap('[', '](https://example.com)')], ['Code', () => wrap('`', '`')]] as [string, () => void][]).map(([label, fn]) => (
@@ -129,7 +129,7 @@ export default function LegalDocEditor() {
       </div>
 
       {status && (
-        <div className={`rounded-xl px-4 py-3 text-sm ${status.ok ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border border-red-500/30 bg-red-500/10 text-red-500'}`}>
+        <div className={`rounded-xl px-4 py-3 text-sm ${status.ok ? 'border border-ok/30 bg-badbg text-ok dark:text-ok' : 'border border-bad/30 bg-okbg text-bad'}`}>
           {status.msg}
         </div>
       )}

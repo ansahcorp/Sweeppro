@@ -83,7 +83,7 @@ export default function Login() {
               autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} required autoFocus />
             <div className="mt-1 text-xs text-muted">Enter the 6-digit code from your authenticator app.</div>
           </div>
-          {error && <div role="alert" className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div role="alert" className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <button className="btn-primary w-full" disabled={busy || code.length !== 6}>{busy ? 'Verifying…' : 'Verify'}</button>
         </form>
       ) : (
@@ -99,7 +99,7 @@ export default function Login() {
             </div>
             <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
           </div>
-          {error && <div role="alert" className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div role="alert" className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <button className="btn-primary w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
 
           <div className="rounded-2xl border border-dashed border-border p-4">

@@ -37,19 +37,19 @@ interface ChangelogEntry {
 }
 
 const CHANGE_TYPE_STYLE: Record<ChangeType, string> = {
-  added: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  changed: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-  deprecated: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  removed: 'bg-red-500/10 text-red-500',
-  fixed: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
+  added: 'bg-okbg text-ok dark:text-ok',
+  changed: 'bg-infobg text-info dark:text-info',
+  deprecated: 'bg-warnbg text-warn dark:text-warn',
+  removed: 'bg-badbg text-bad',
+  fixed: 'bg-infobg text-info dark:text-info',
 };
 
 const METHOD_STYLE: Record<string, string> = {
-  get: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  post: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-  put: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  patch: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  delete: 'bg-red-500/10 text-red-500',
+  get: 'bg-okbg text-ok dark:text-ok',
+  post: 'bg-infobg text-info dark:text-info',
+  put: 'bg-warnbg text-warn dark:text-warn',
+  patch: 'bg-warnbg text-warn dark:text-warn',
+  delete: 'bg-badbg text-bad',
   head: 'bg-raised text-muted',
   options: 'bg-raised text-muted',
 };
@@ -110,7 +110,7 @@ function Code({ children, title }: { children: string; title?: string }) {
           <span className="text-xs font-medium text-white/70">{title}</span>
         </div>
       )}
-      <pre className="overflow-x-auto p-4 text-[13px] leading-relaxed text-emerald-300/90"><code>{children}</code></pre>
+      <pre className="overflow-x-auto p-4 text-[13px] leading-relaxed text-ok/90"><code>{children}</code></pre>
     </div>
   );
 }
@@ -370,8 +370,8 @@ export default function Developers() {
                 </div>
               </div>
 
-              <div className="mt-4 rounded-2xl border border-amber-500/20 bg-amber-500/5 p-5">
-                <div className="text-sm font-bold text-amber-600 dark:text-amber-400">Security notes</div>
+              <div className="mt-4 rounded-2xl border border-warn/20 bg-warnbg p-5">
+                <div className="text-sm font-bold text-warn dark:text-warn">Security notes</div>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
                   <li>Always use HTTPS. SweepPro rejects plain-HTTP webhook endpoints.</li>
                   <li>Never embed keys in client-side code. If a key leaks, revoke it immediately from the Developer Portal.</li>
@@ -405,7 +405,7 @@ export default function Developers() {
                         <td className="px-4 py-2"><code className="font-mono text-xs font-semibold text-accent">{s.scope}</code></td>
                         <td className="px-4 py-2 text-xs text-muted">{s.label}</td>
                         <td className="px-4 py-2">
-                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${s.writes ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}`}>
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${s.writes ? 'bg-warnbg text-warn dark:text-warn' : 'bg-okbg text-ok dark:text-ok'}`}>
                             {s.writes ? 'Write' : 'Read-only'}
                           </span>
                         </td>
@@ -697,7 +697,7 @@ curl -X PATCH '${API_BASE}/api/repo/trades/trd_9f3…/rollover' \\
               </div>
 
               {specError ? (
-                <div className="mt-6 rounded-2xl border border-red-500/20 bg-red-500/5 p-6 text-sm text-muted">
+                <div className="mt-6 rounded-2xl border border-bad/20 bg-badbg p-6 text-sm text-muted">
                   Couldn't reach the platform's OpenAPI document (<code className="font-mono text-xs">/api/openapi.json</code>).
                   Start the API server, or open the{' '}
                   <a href={`${API_BASE}/docs`} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent hover:underline">interactive reference</a>{' '}
@@ -753,7 +753,7 @@ curl -X PATCH '${API_BASE}/api/repo/trades/trd_9f3…/rollover' \\
                                       <tbody className="divide-y divide-border/50">
                                         {params.map(p => (
                                           <tr key={p.name + p.in}>
-                                            <td className="py-2 pr-3"><code className="font-mono text-xs">{p.name}</code>{p.required && <span className="ml-1 text-red-400" title="Required">*</span>}</td>
+                                            <td className="py-2 pr-3"><code className="font-mono text-xs">{p.name}</code>{p.required && <span className="ml-1 text-bad" title="Required">*</span>}</td>
                                             <td className="py-2 pr-3 text-xs text-muted">{p.in}</td>
                                             <td className="py-2 pr-3 font-mono text-xs text-muted">{p.schema?.type ?? 'string'}{p.schema?.enum ? ` (${(p.schema.enum as string[]).join(' | ')})` : ''}</td>
                                             <td className="py-2 text-xs text-muted">{p.schema?.description ?? p.description ?? '—'}{p.schema?.default !== undefined ? ` Default: ${p.schema.default}` : ''}</td>
@@ -901,7 +901,7 @@ const delivery = JSON.parse(rawBody); // safe to process`}
                       ['5xx', 'Server error — retry with backoff, or contact support@sweep.pro'],
                     ].map(([code, desc]) => (
                       <tr key={code}>
-                        <td className="px-4 py-2"><code className={`font-mono text-xs font-bold ${code.startsWith('5') ? 'text-red-500' : code === '429' ? 'text-amber-500' : 'text-muted'}`}>{code}</code></td>
+                        <td className="px-4 py-2"><code className={`font-mono text-xs font-bold ${code.startsWith('5') ? 'text-bad' : code === '429' ? 'text-warn' : 'text-muted'}`}>{code}</code></td>
                         <td className="px-4 py-2 text-xs text-muted">{desc}</td>
                       </tr>
                     ))}

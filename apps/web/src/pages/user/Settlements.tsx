@@ -162,7 +162,7 @@ export default function Settlements() {
       />
 
       {error && (
-        <div className="mb-4 flex items-center justify-between rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">
+        <div className="mb-4 flex items-center justify-between rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">
           <span>{error}</span>
           <button className="text-xs font-semibold" onClick={() => setError('')}>Dismiss</button>
         </div>

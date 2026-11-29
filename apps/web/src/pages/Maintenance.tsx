@@ -84,7 +84,7 @@ export default function Maintenance() {
               <input id="wl-company" className="input" autoComplete="organization" value={company} onChange={e => setCompany(e.target.value)} />
             </div>
           </div>
-          {error && <div role="alert" className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div role="alert" className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <button className="btn-primary w-full" disabled={busy}>{busy ? 'Joining…' : 'Join the waitlist'}</button>
         </form>
       )}

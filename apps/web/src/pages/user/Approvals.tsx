@@ -83,7 +83,7 @@ export default function Approvals() {
 
       {msg && <div className="mb-4 rounded-xl bg-accent/10 px-4 py-2.5 text-sm text-accent">{msg}</div>}
       {error && (
-        <div className="mb-4 flex items-center justify-between rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">
+        <div className="mb-4 flex items-center justify-between rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">
           <span>{error}</span>
           <button className="text-xs font-semibold" onClick={() => setError('')}>Dismiss</button>
         </div>
@@ -127,7 +127,7 @@ export default function Approvals() {
                       <div className="flex gap-2">
                         <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20"
                           onClick={() => { setDecision({ approval: a, approve: true }); setNote(''); }}>Approve</button>
-                        <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-red-500/40 hover:text-red-500"
+                        <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-bad/40 hover:text-bad"
                           onClick={() => { setDecision({ approval: a, approve: false }); setNote(''); }}>Reject</button>
                       </div>
                     </Td>
@@ -193,10 +193,10 @@ export default function Approvals() {
               <label className="label">Note (optional)</label>
               <input className="input" value={note} onChange={e => setNote(e.target.value)} placeholder="Reason for this decision" />
             </div>
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setDecision(null)}>Cancel</button>
-              <button className={`btn-primary ${decision.approve ? '' : '!bg-red-500/80 hover:!bg-red-500'}`} disabled={decide.isPending}>
+              <button className={`btn-primary ${decision.approve ? '' : '!bg-badbg hover:!bg-bad'}`} disabled={decide.isPending}>
                 {decide.isPending ? 'Working…' : decision.approve ? 'Approve' : 'Reject'}
               </button>
             </div>

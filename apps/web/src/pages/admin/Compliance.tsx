@@ -74,7 +74,7 @@ export default function Compliance() {
                 </div>
                 <div className="text-right">
                   <div className="text-sm font-bold">{new Date(a.date).toLocaleDateString()}</div>
-                  <div className={`text-xs ${days <= 30 ? 'text-yellow-600 font-semibold' : 'text-muted'}`}>
+                  <div className={`text-xs ${days <= 30 ? 'text-warn font-semibold' : 'text-muted'}`}>
                     {days <= 0 ? 'overdue/imminent' : `in ${days} days`}
                   </div>
                 </div>
@@ -90,8 +90,8 @@ export default function Compliance() {
         <div className="space-y-3">
           {violationRows.pageRows.map(v => (
             <div key={v.id} className={`rounded-[10px] border p-4 ${
-              v.severity === 'high' && v.status !== 'resolved' ? 'border-red-500/40 bg-red-500/5'
-              : v.severity === 'medium' && v.status !== 'resolved' ? 'border-yellow-500/40 bg-yellow-500/5'
+              v.severity === 'high' && v.status !== 'resolved' ? 'border-bad/40 bg-badbg'
+              : v.severity === 'medium' && v.status !== 'resolved' ? 'border-warn/40 bg-warnbg'
               : 'border-border bg-raised'
             }`}>
               <div className="flex flex-wrap items-center justify-between gap-2">

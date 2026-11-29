@@ -207,7 +207,7 @@ export default function AdminUsers() {
                 </button>
               </div>
               <p className="mt-1.5 text-xs text-muted">Applies to this account only. Entitlements and settlement fee rates follow it immediately.</p>
-              {setPlan.isError && <p className="mt-1 text-xs text-red-500">{setPlan.error.message}</p>}
+              {setPlan.isError && <p className="mt-1 text-xs text-bad">{setPlan.error.message}</p>}
             </div>
 
             <AccountHistory history={activity?.history} />
@@ -269,7 +269,7 @@ export default function AdminUsers() {
             placeholder={'Jane Smith, jane@corp.com, user, Acme Corp\nBob Manager, bob@fund.com, liquidity_manager, Capital Desk'}
           />
           {bulkResult && (
-            <div className={`rounded-xl px-3 py-2 text-sm ${bulkResult.created > 0 ? 'bg-accent/10 text-accent' : 'bg-red-500/10 text-red-500'}`}>
+            <div className={`rounded-xl px-3 py-2 text-sm ${bulkResult.created > 0 ? 'bg-accent/10 text-accent' : 'bg-badbg text-bad'}`}>
               Created {bulkResult.created} users
               {bulkResult.skipped.length > 0 && <> · skipped: {bulkResult.skipped.join(', ')}</>}
             </div>

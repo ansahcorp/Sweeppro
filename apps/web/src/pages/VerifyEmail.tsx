@@ -46,7 +46,7 @@ export default function VerifyEmail() {
         )}
         {state === 'error' && (
           <>
-            <X className="mx-auto h-8 w-8 text-red-500" strokeWidth={2} aria-hidden="true" />
+            <X className="mx-auto h-8 w-8 text-bad" strokeWidth={2} aria-hidden="true" />
             <h1 className="mt-3 font-heading text-lg font-extrabold">Verification failed</h1>
             <p className="mt-1 text-sm text-muted">{error}</p>
             <Link className="btn-primary mt-5 inline-block" to="/app/settings">Account settings</Link>

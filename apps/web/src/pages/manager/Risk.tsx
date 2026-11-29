@@ -66,7 +66,7 @@ export default function Risk() {
 
       <div className="mt-6 space-y-4">
         {riskRows.pageRows.map(r => (
-          <div key={r.portfolioId} className={`card p-5 ${(r.utilizationBreached || r.clientBreached) ? 'border-red-500/40' : ''}`}>
+          <div key={r.portfolioId} className={`card p-5 ${(r.utilizationBreached || r.clientBreached) ? 'border-bad/40' : ''}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -77,13 +77,13 @@ export default function Risk() {
                 <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
                   <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">Utilization</span>
-                    <span className={r.utilizationBreached ? 'font-bold text-red-500' : 'font-semibold'}>
+                    <span className={r.utilizationBreached ? 'font-bold text-bad' : 'font-semibold'}>
                       {r.currentUtilizationPct}% <span className="text-xs font-normal text-muted">/ {r.maxUtilizationPct}%</span>
                     </span>
                   </div>
                   <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">Largest client</span>
-                    <span className={r.clientBreached ? 'font-bold text-red-500' : 'font-semibold'}>
+                    <span className={r.clientBreached ? 'font-bold text-bad' : 'font-semibold'}>
                       {r.currentSingleClientPct}% <span className="text-xs font-normal text-muted">/ {r.maxSingleClientPct}%</span>
                     </span>
                   </div>
@@ -100,7 +100,7 @@ export default function Risk() {
             <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
               {r.compliance.map(c => (
                 <span key={c.name} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                  c.status === 'pass' ? 'bg-accent/10 text-accent' : 'bg-yellow-500/10 text-yellow-600'
+                  c.status === 'pass' ? 'bg-accent/10 text-accent' : 'bg-warnbg text-warn'
                 }`}>
                   {c.status === 'pass' ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <Hourglass className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />} {c.name}
                 </span>
@@ -147,7 +147,7 @@ export default function Risk() {
                     <td className="px-3 py-3 font-mono text-sm">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.totalOutstanding)}</td>
                     <td className="px-3 py-3 text-sm">{c.risk.byProvider.reduce((a, p) => a + p.openTrades, 0)}</td>
                     <td className="px-3 py-3 font-mono text-sm">{c.risk.effectiveRatePct}%</td>
-                    <td className={`px-3 py-3 font-mono text-sm ${c.risk.deltaBps >= 0 ? 'text-green-600' : 'text-red-500'}`}>{c.risk.deltaBps >= 0 ? '+' : ''}{c.risk.deltaBps} bps</td>
+                    <td className={`px-3 py-3 font-mono text-sm ${c.risk.deltaBps >= 0 ? 'text-ok' : 'text-bad'}`}>{c.risk.deltaBps >= 0 ? '+' : ''}{c.risk.deltaBps} bps</td>
                     <td className="px-3 py-3 text-sm text-muted">
                       {c.risk.upcomingMaturities[0]
                         ? `${new Date(c.risk.upcomingMaturities[0].at).toLocaleDateString()} · ${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.upcomingMaturities[0].amount)}`
@@ -171,13 +171,13 @@ export default function Risk() {
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {stress.scenarios.map(s => (
               <div key={s.id} className={`rounded-[10px] border p-4 ${
-                s.severity === 'high' ? 'border-red-500/40 bg-red-500/5'
-                : s.severity === 'medium' ? 'border-yellow-500/40 bg-yellow-500/5'
+                s.severity === 'high' ? 'border-bad/40 bg-badbg'
+                : s.severity === 'medium' ? 'border-warn/40 bg-warnbg'
                 : 'border-border bg-raised'
               }`}>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold">{s.name}</span>
-                  <span className={`text-sm font-extrabold ${s.severity === 'high' ? 'text-red-500' : 'text-yellow-600'}`}>
+                  <span className={`text-sm font-extrabold ${s.severity === 'high' ? 'text-bad' : 'text-warn'}`}>
                     {s.impactPct}%
                   </span>
                 </div>

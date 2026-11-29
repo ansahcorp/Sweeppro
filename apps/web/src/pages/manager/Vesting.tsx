@@ -162,7 +162,7 @@ export default function Vesting() {
                   <span className="font-semibold">{t.clientName}</span>
                   <span className="ml-2 text-xs text-muted">{t.lockUpDays}-day lock-up · {t.penaltyPct}% early-exit penalty · created {new Date(t.createdAt).toLocaleDateString()}</span>
                 </div>
-                <button className="text-xs font-semibold text-muted hover:text-red-500" onClick={() => deleteCustom.mutate(t.id)}>
+                <button className="text-xs font-semibold text-muted hover:text-bad" onClick={() => deleteCustom.mutate(t.id)}>
                   Remove
                 </button>
               </div>

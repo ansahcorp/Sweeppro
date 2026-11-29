@@ -102,7 +102,7 @@ export default function AlertRules() {
                       </button>
                     </Td>
                     <Td className="text-muted">{r.lastTriggeredAt ? `${fmtDate(r.lastTriggeredAt)} · ${r.triggerCount}×` : 'never'}</Td>
-                    <Td><div className="flex justify-end"><button className="text-xs font-semibold text-muted hover:text-red-500" onClick={() => remove.mutate(r.id)}>Delete</button></div></Td>
+                    <Td><div className="flex justify-end"><button className="text-xs font-semibold text-muted hover:text-bad" onClick={() => remove.mutate(r.id)}>Delete</button></div></Td>
                   </tr>
                 ))}
               </tbody>
@@ -168,7 +168,7 @@ export default function AlertRules() {
               </label>
             </div>
           </div>
-          {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModal(false)}>Cancel</button>
             <button className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Creating…' : 'Create rule'}</button>

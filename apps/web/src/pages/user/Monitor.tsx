@@ -13,7 +13,7 @@ import Reveal from '../../components/Reveal';
 
 // Labels, tones and the status-board lanes all come from the shared lifecycle
 // registry — no per-page copies to drift.
-const DOT_TONE = { green: 'bg-accent', gold: 'bg-yellow-500', blue: 'animate-pulse bg-blue-500', red: 'bg-red-500', gray: 'bg-border' } as const;
+const DOT_TONE = { green: 'bg-accent', gold: 'bg-warnbg', blue: 'animate-pulse bg-infobg', red: 'bg-bad', gray: 'bg-border' } as const;
 
 /** Sankey fund-flow: source accounts (left) flowing into portfolios (right), last 7 days. */
 function FundFlow({ sweeps, accounts, portfolios }: {
@@ -193,7 +193,7 @@ export default function Monitor() {
                   <span className="font-semibold text-accent">CORRA−SOFR basis:</span>{' '}
                   {repoMarkets.marketContext.corraSofrSpreadBps > 0 ? '+' : ''}{repoMarkets.marketContext.corraSofrSpreadBps} bps
                   {repoMarkets.marketContext.corraSofrSpreadBps < -100 && (
-                    <span className="ml-2 inline-flex items-center gap-1 text-yellow-500"><TriangleAlert className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />Spread narrows — consider shifting CAD allocations toward USD overnight pool</span>
+                    <span className="ml-2 inline-flex items-center gap-1 text-warn"><TriangleAlert className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />Spread narrows — consider shifting CAD allocations toward USD overnight pool</span>
                   )}
                 </div>
               )}
@@ -317,7 +317,7 @@ export default function Monitor() {
                   <Td>
                     <div className="flex gap-1">
                       {m.stages.map((s, i) => (
-                        <span key={i} className={`h-1.5 w-5 rounded-full ${s.state === 'done' ? 'bg-accent' : s.state === 'active' ? 'animate-pulse bg-blue-500' : 'bg-border'}`} />
+                        <span key={i} className={`h-1.5 w-5 rounded-full ${s.state === 'done' ? 'bg-accent' : s.state === 'active' ? 'animate-pulse bg-infobg' : 'bg-border'}`} />
                       ))}
                     </div>
                   </Td>
@@ -384,7 +384,7 @@ export default function Monitor() {
               <div className="space-y-2">
                 {detail.stages.map((s, i) => (
                   <div key={i} className="flex items-center gap-3 rounded-[10px] bg-raised px-3 py-2">
-                    <span className={`inline-flex items-center gap-1 ${s.state === 'done' ? 'text-accent' : s.state === 'active' ? 'text-blue-500' : 'text-muted'}`}>
+                    <span className={`inline-flex items-center gap-1 ${s.state === 'done' ? 'text-accent' : s.state === 'active' ? 'text-info' : 'text-muted'}`}>
                       {s.state === 'done'
                         ? <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
                         : s.state === 'active'
@@ -403,7 +403,7 @@ export default function Monitor() {
                   onClick={() => act.mutate({ id: detail.transaction.id, action: 'retry' })}>Retry sweep</button>
               )}
               {sweepLifecycle.can(detail.transaction.status, 'cancel') && (
-                <button className="btn-ghost !text-red-500" disabled={act.isPending}
+                <button className="btn-ghost !text-bad" disabled={act.isPending}
                   onClick={() => act.mutate({ id: detail.transaction.id, action: 'cancel' })}>Cancel sweep</button>
               )}
               <button className="btn-primary" onClick={() => setDetail(null)}>Close</button>

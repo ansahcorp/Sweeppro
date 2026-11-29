@@ -52,7 +52,7 @@ export default function Roles() {
         action={<button className="btn-primary" onClick={() => setCreateModal(true)}>+ Custom role</button>}
       />
 
-      {error && <div className="mb-4 rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">{error}</div>}
+      {error && <div className="mb-4 rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">{error}</div>}
 
       {/* Role cards */}
       <div className="grid gap-4 md:grid-cols-2">
@@ -68,7 +68,7 @@ export default function Roles() {
                 <div className="mt-2 text-xs text-muted">{r.userCount} assigned user{r.userCount !== 1 ? 's' : ''} · {r.permissions.length} permissions</div>
               </div>
               {!r.builtIn && (
-                <button className="text-sm text-muted hover:text-red-500" onClick={() => removeRole.mutate(r.id)}>Delete</button>
+                <button className="text-sm text-muted hover:text-bad" onClick={() => removeRole.mutate(r.id)}>Delete</button>
               )}
             </div>
             {/* Permission matrix */}
@@ -120,7 +120,7 @@ export default function Roles() {
                   <div className="space-y-1">
                     {data.permissions.filter(p => p.category === cat).map(p => (
                       <label key={p.key} className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" className="h-4 w-4 accent-emerald-500" checked={perms.includes(p.key)}
+                        <input type="checkbox" className="h-4 w-4 accent-ok" checked={perms.includes(p.key)}
                           onChange={e => setPerms(e2 => e.target.checked ? [...e2, p.key] : e2.filter(k => k !== p.key))} />
                         {p.label}
                       </label>
@@ -131,7 +131,7 @@ export default function Roles() {
             </div>
             <div className="mt-1 text-xs text-muted">{perms.length} selected · role appears in user role assignment immediately</div>
           </div>
-          {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setCreateModal(false)}>Cancel</button>
             <button className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Creating…' : 'Create role'}</button>

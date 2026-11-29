@@ -68,8 +68,8 @@ export default function Allocations() {
                 <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `${v}%`} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => `${v}%`} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="target" fill="#6366f1" radius={[4, 4, 0, 0]} name="Target APY" />
-                <Bar dataKey="actual" fill="#10b981" radius={[4, 4, 0, 0]} name="Realized APY" />
+                <Bar dataKey="target" fill="rgb(var(--c-info))" radius={[4, 4, 0, 0]} name="Target APY" />
+                <Bar dataKey="actual" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="Realized APY" />
               </BarChart>
             </ResponsiveContainer>
           </div>

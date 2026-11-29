@@ -140,7 +140,7 @@ export default function Verification() {
           </div>
 
           {start.isError && (
-            <p className="text-sm text-red-500">
+            <p className="text-sm text-bad">
               {(start.error as Error).message || 'Could not start verification — please try again.'}
             </p>
           )}

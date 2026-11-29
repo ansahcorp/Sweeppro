@@ -84,13 +84,13 @@ export default function OAuthCallback() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-raised p-4">
       <div className="card max-w-md w-full p-6 text-center">
-        <div className={`mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full text-xl ${busy ? 'bg-raised text-muted' : result?.ok ? 'bg-emerald-500/10 text-emerald-600' : 'bg-red-500/10 text-red-500'}`}>
+        <div className={`mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full text-xl ${busy ? 'bg-raised text-muted' : result?.ok ? 'bg-badbg text-ok' : 'bg-okbg text-bad'}`}>
           {busy ? <Loader2 className="h-6 w-6 animate-spin" strokeWidth={2} aria-hidden="true" /> : result?.ok ? <Check className="h-6 w-6" strokeWidth={2} aria-hidden="true" /> : <X className="h-6 w-6" strokeWidth={2} aria-hidden="true" />}
         </div>
         <h1 className="mb-2 text-lg font-bold">
           {busy ? 'Completing authorization…' : result?.ok ? 'Provider connected' : 'Authorization failed'}
         </h1>
-        <p className={busy ? 'text-sm text-muted' : `text-sm ${result?.ok ? 'text-emerald-600' : 'text-red-500'}`}>
+        <p className={busy ? 'text-sm text-muted' : `text-sm ${result?.ok ? 'text-ok' : 'text-bad'}`}>
           {busy ? 'Exchanging the authorization code — this window will close itself.' : result?.message}
         </p>
         {!busy && result && !result.ok && (

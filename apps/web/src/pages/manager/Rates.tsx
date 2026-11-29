@@ -83,7 +83,7 @@ export default function Rates() {
                       <XAxis dataKey="date" hide />
                       <YAxis domain={['auto', 'auto']} hide />
                       <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => `${v}%`} />
-                      <Line type="monotone" dataKey="apy" stroke="#eab308" strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey="apy" stroke="rgb(var(--c-warn))" strokeWidth={2} dot={false} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -107,8 +107,8 @@ export default function Rates() {
                   <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `${v}%`} />
                   <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => `${v}%`} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="market" fill="#6366f1" radius={[4, 4, 0, 0]} name="Market benchmark" />
-                  <Bar dataKey="ours" fill="#10b981" radius={[4, 4, 0, 0]} name="SweepPro rate" />
+                  <Bar dataKey="market" fill="rgb(var(--c-info))" radius={[4, 4, 0, 0]} name="Market benchmark" />
+                  <Bar dataKey="ours" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="SweepPro rate" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -116,7 +116,7 @@ export default function Rates() {
               {market.map(m => (
                 <div key={m.category} className="rounded-[10px] bg-raised px-3 py-2 text-sm">
                   <div className="text-xs text-muted">{m.category}</div>
-                  <div className={`font-bold ${m.delta >= 0 ? 'text-accent' : 'text-red-500'}`}>
+                  <div className={`font-bold ${m.delta >= 0 ? 'text-accent' : 'text-bad'}`}>
                     {m.delta >= 0 ? '+' : ''}{m.delta.toFixed(2)}% vs market
                   </div>
                 </div>
@@ -149,13 +149,13 @@ export default function Rates() {
                       onChange={e => setTier(i, { apy: Number(e.target.value) })} />
                     <span className="flex items-center text-sm text-muted">%</span>
                     {tiers.length > 1 && (
-                      <button className="px-1 text-muted hover:text-red-500" aria-label="Remove tier" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}><X className="h-4 w-4" strokeWidth={2} aria-hidden="true" /></button>
+                      <button className="px-1 text-muted hover:text-bad" aria-label="Remove tier" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}><X className="h-4 w-4" strokeWidth={2} aria-hidden="true" /></button>
                     )}
                   </div>
                 ))}
               </div>
             </div>
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <p className="text-xs text-muted">Saving updates the portfolio's live target APY immediately — client-side displays and the optimizer see the new rate.</p>
             <div className="flex justify-end gap-2">
               <button className="btn-ghost" onClick={() => setEdit(null)}>Cancel</button>

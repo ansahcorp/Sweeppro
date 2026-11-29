@@ -58,7 +58,7 @@ export default function Team() {
         action={<button className="btn-primary" onClick={() => { setError(''); setInviteModal(true); }}>+ Invite member</button>}
       />
 
-      {error && <div className="mb-4 rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">{error}</div>}
+      {error && <div className="mb-4 rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">{error}</div>}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard label="Team Members" value={String(members?.length ?? 0)} icon="☰" />
@@ -116,7 +116,7 @@ export default function Team() {
                   <Td><StateBadge lifecycle="teamMember" state={m.status} /></Td>
                   <Td className="text-right">
                     {m.role !== 'owner' && (
-                      <button className="text-sm text-muted hover:text-red-500" onClick={() => remove.mutate(m.id)}>Remove</button>
+                      <button className="text-sm text-muted hover:text-bad" onClick={() => remove.mutate(m.id)}>Remove</button>
                     )}
                   </Td>
                 </tr>
@@ -163,7 +163,7 @@ export default function Team() {
               ]}
             />
           </div>
-          {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setInviteModal(false)}>Cancel</button>
             <button className="btn-primary" disabled={invite.isPending}>{invite.isPending ? 'Sending…' : 'Send invitation'}</button>

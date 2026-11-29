@@ -11,7 +11,7 @@ export default function AdminDashboard() {
   const { data: d, isLoading } = useQuery({ queryKey: ['admin-dashboard'], queryFn: () => api.get<AdminDashboardSummary>('/admin/dashboard') });
   if (isLoading || !d) return <Spinner />;
 
-  const statusTone = d.systemStatus === 'operational' ? 'text-accent' : d.systemStatus === 'degraded' ? 'text-yellow-500' : 'text-blue-500';
+  const statusTone = d.systemStatus === 'operational' ? 'text-accent' : d.systemStatus === 'degraded' ? 'text-warn' : 'text-info';
   const tooltipStyle = { background: 'rgb(var(--c-surface))', border: '1px solid rgb(var(--c-border))', borderRadius: 12, fontSize: 12 };
 
   return (
@@ -53,7 +53,7 @@ export default function AdminDashboard() {
         <Reveal variant="fade-up" delay={100}>
           <div className="mb-6 space-y-2">
             {d.criticalAlerts.map(a => (
-              <div key={a.id} className={`card border-l-4 p-4 ${a.severity === 'red' ? 'border-l-red-500' : 'border-l-yellow-500'}`}>
+              <div key={a.id} className={`card border-l-4 p-4 ${a.severity === 'red' ? 'border-l-bad' : 'border-l-warn'}`}>
                 <div className="text-sm font-bold">{a.title}</div>
                 <div className="mt-0.5 text-xs text-muted">{a.detail}</div>
               </div>
@@ -77,7 +77,7 @@ export default function AdminDashboard() {
                 <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: string) => v.slice(5)} />
                 <YAxis tick={{ fontSize: 11 }} stroke="rgb(var(--c-muted))" tickFormatter={(v: number) => `$${(v / 1e6).toFixed(0)}M`} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoney(v)} />
-                <Bar dataKey="volume" fill="#10b981" radius={[4, 4, 0, 0]} name="Swept volume" />
+                <Bar dataKey="volume" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="Swept volume" />
               </BarChart>
             </ResponsiveContainer>
           </div>

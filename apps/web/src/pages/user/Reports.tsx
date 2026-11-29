@@ -131,17 +131,17 @@ export default function Reports() {
           ))}
           {(range.from || range.to) && (
             <button type="button" onClick={() => setRange({ from: '', to: '' })}
-              className="rounded-xl px-3 py-2 text-xs font-semibold text-muted hover:text-red-500">
+              className="rounded-xl px-3 py-2 text-xs font-semibold text-muted hover:text-bad">
               Clear
             </button>
           )}
         </div>
         <div className="text-xs text-muted">
           {range.from && range.to && range.from > range.to
-            ? <span className="text-red-500">From date is after To date — fix the range before generating.</span>
+            ? <span className="text-bad">From date is after To date — fix the range before generating.</span>
             : (range.from || range.to ? `Window: ${range.from || '…'} → ${range.to || '…'}` : 'Optional — defaults to the last 30 days.')}
         </div>
-        {generate.isError && <div className="text-xs text-red-500">{(generate.error as Error).message}</div>}
+        {generate.isError && <div className="text-xs text-bad">{(generate.error as Error).message}</div>}
       </div>
 
       {/* 13-week cash-flow projection */}
@@ -207,7 +207,7 @@ export default function Reports() {
                 onBlur={e => saveDelivery.mutate({ recipients: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} />
             </div>
             <label className="flex items-end gap-2 pb-2.5 text-sm">
-              <input type="checkbox" className="h-4 w-4 accent-emerald-500" checked={delivery.includeCharts}
+              <input type="checkbox" className="h-4 w-4 accent-ok" checked={delivery.includeCharts}
                 onChange={e => saveDelivery.mutate({ includeCharts: e.target.checked })} />
               Include charts
             </label>
@@ -249,7 +249,7 @@ export default function Reports() {
                       <Td className="text-right tabular-nums">{h.pdfSizeBytes > 0 ? `${Math.round(h.pdfSizeBytes / 1024)} KB` : '—'}</Td>
                       <Td>
                         <Badge tone={h.status === 'sent' ? 'green' : 'red'}>{h.status === 'sent' ? 'Delivered' : `Failed${h.error ? '' : ''}`}</Badge>
-                        {h.error && <span className="ml-2 text-xs text-red-500" title={h.error}>{h.error.slice(0, 60)}…</span>}
+                        {h.error && <span className="ml-2 text-xs text-bad" title={h.error}>{h.error.slice(0, 60)}…</span>}
                       </Td>
                     </tr>
                   ))}

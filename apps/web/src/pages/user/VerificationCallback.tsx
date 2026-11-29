@@ -87,7 +87,7 @@ export default function VerificationCallback() {
         )}
         {phase === 'error' && (
           <>
-            <TriangleAlert className="h-8 w-8 text-yellow-500" strokeWidth={1.75} aria-hidden="true" />
+            <TriangleAlert className="h-8 w-8 text-warn" strokeWidth={1.75} aria-hidden="true" />
             <h1 className="text-lg font-semibold">Sync pending</h1>
             <p className="text-sm text-muted">{message}</p>
             <Link to="/app/verification" className="btn btn-primary w-full">

@@ -25,7 +25,7 @@ function CollateralBaskets({ ranked, flat }: { ranked?: RankedBasket[]; flat: st
     <div className="flex max-w-[300px] flex-wrap gap-1">
       {list.slice(0, 4).map(b => (
         <span key={b.basket}
-          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${b.rank <= 2 ? 'bg-green-500/10 text-green-700' : b.rank <= 3 ? 'bg-blue-500/10 text-blue-700' : b.rank === 4 ? 'bg-amber-500/10 text-amber-700' : 'bg-raised text-muted'}`}
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${b.rank <= 2 ? 'bg-infobg text-ok' : b.rank <= 3 ? 'bg-warnbg text-info' : b.rank === 4 ? 'bg-okbg text-warn' : 'bg-raised text-muted'}`}
           title={`Collateral quality: ${rankLabel(b.rank)} (rank ${b.rank})`}>
           {b.rank <= 2 && <Star className="h-3 w-3 fill-current" strokeWidth={0} aria-hidden="true" />}{b.basket}
         </span>
@@ -151,7 +151,7 @@ export default function RepoTrading() {
             <span className="font-semibold">{c.name}</span>
             <span className="text-muted">{c.transport.split('·')[0].trim()}</span>
             {c.anchorRatePct != null && <span className="text-muted">anchor {c.anchorRatePct}%</span>}
-            {c.mode === 'live' && c.status !== 'connected' && <span className="text-red-500">health: {c.status}</span>}
+            {c.mode === 'live' && c.status !== 'connected' && <span className="text-bad">health: {c.status}</span>}
           </div>
         ))}
         {stale && <Badge tone="gold">market snapshot stale — quotes may lag</Badge>}
@@ -218,12 +218,12 @@ export default function RepoTrading() {
                   <Td className="font-mono">{o.expectedRatePct}%</Td>
                   <Td>
                     <StateBadge lifecycle="repoOrder" state={o.status} />
-                    {o.rejectionReason && <div className="mt-1 max-w-[260px] text-[11px] text-red-500">{o.rejectionReason}</div>}
+                    {o.rejectionReason && <div className="mt-1 max-w-[260px] text-[11px] text-bad">{o.rejectionReason}</div>}
                   </Td>
                   <Td className="text-xs text-muted">{fmtDate(o.createdAt)}</Td>
                   <Td className="text-right">
                     {(o.status === 'submitted' || o.status === 'matched') && (
-                      <button className="text-xs font-semibold text-red-500 hover:underline" onClick={() => cancelOrder.mutate(o.id)}>Cancel</button>
+                      <button className="text-xs font-semibold text-bad hover:underline" onClick={() => cancelOrder.mutate(o.id)}>Cancel</button>
                     )}
                   </Td>
                 </tr>
@@ -338,7 +338,7 @@ export default function RepoTrading() {
             <div className="card p-5">
               <h3 className="mb-2 text-sm font-bold">Rate position</h3>
               <p className="text-sm">Blended book rate <span className="font-mono font-bold">{risk.data.effectiveRatePct}%</span> vs market anchor <span className="font-mono">{risk.data.marketRatePct}%</span></p>
-              <p className={`mt-1 text-sm ${risk.data.deltaBps >= 0 ? 'text-green-600' : 'text-red-500'}`}>{risk.data.deltaBps >= 0 ? '+' : ''}{risk.data.deltaBps} bps {risk.data.deltaBps >= 0 ? 'ahead of' : 'behind'} the overnight market</p>
+              <p className={`mt-1 text-sm ${risk.data.deltaBps >= 0 ? 'text-ok' : 'text-bad'}`}>{risk.data.deltaBps >= 0 ? '+' : ''}{risk.data.deltaBps} bps {risk.data.deltaBps >= 0 ? 'ahead of' : 'behind'} the overnight market</p>
             </div>
           </div>
         </div>
@@ -388,7 +388,7 @@ export default function RepoTrading() {
               {selected.termDays === 1 ? 'Overnight' : `${selected.termDays}-day`} tri-party · quote <span className="font-mono">{selected.quoteRatePct.toFixed(3)}%</span> · rate basis {selected.rateBasis} · {selected.mode} venue
             </p>
           )}
-          {formError && <p className="text-sm text-red-500">{formError}</p>}
+          {formError && <p className="text-sm text-bad">{formError}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className="btn-ghost !px-4 !py-2 text-xs" onClick={() => setOrderOpen(false)}>Cancel</button>
             <button type="submit" disabled={placeOrder.isPending} className="btn-primary !px-4 !py-2 text-xs">

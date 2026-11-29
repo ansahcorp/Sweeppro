@@ -58,7 +58,7 @@ export default function Forgot() {
             <input id="email" className="input" type="email" autoComplete="email" value={email}
               onChange={e => setEmail(e.target.value)} required autoFocus />
           </div>
-          {error && <div role="alert" className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div role="alert" className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <button className="btn-primary w-full" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
         </form>
       )}

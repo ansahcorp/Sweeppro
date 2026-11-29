@@ -14,6 +14,7 @@ export default {
         accent: 'rgb(var(--c-accent) / <alpha-value>)',
         accent2: 'rgb(var(--c-accent2) / <alpha-value>)',
         neon: 'rgb(var(--c-neon) / <alpha-value>)',
+        chart: 'rgb(var(--c-chart) / <alpha-value>)',
         faint: 'rgb(var(--c-faint) / <alpha-value>)',
         edge: 'rgb(var(--c-edge) / <alpha-value>)',
         brand: 'rgb(var(--c-brand) / <alpha-value>)',

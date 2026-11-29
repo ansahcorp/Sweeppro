@@ -120,7 +120,7 @@ export default function Layout() {
             </div>
             <span className="text-muted">⋯</span>
           </button>
-          <button onClick={logout} className="w-full rounded-[10px] border border-border px-3 py-2 text-xs font-semibold text-muted transition hover:border-red-400/50 hover:text-red-400">
+          <button onClick={logout} className="w-full rounded-[10px] border border-border px-3 py-2 text-xs font-semibold text-muted transition hover:border-bad/50 hover:text-bad">
             Sign out
           </button>
         </div>
@@ -276,7 +276,7 @@ export default function Layout() {
           </div>
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setProfileOpen(false)}>Close</button>
-            <button className="btn-primary !bg-red-500" onClick={logout}>Sign out</button>
+            <button className="btn-primary !bg-bad" onClick={logout}>Sign out</button>
           </div>
         </div>
       </Modal>

@@ -310,7 +310,7 @@ export default function BankLinks() {
                   <StateBadge lifecycle="bankHealth" state={a.health} />
                   {a.verified
                     ? <Badge tone="blue"><span className="inline-flex items-center gap-1"><Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />Verified</span></Badge>
-                    : <button className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-semibold text-blue-500 hover:bg-blue-500/20" onClick={() => verify.mutate(a.id)}>Verify account</button>}
+                    : <button className="rounded-full bg-infobg px-2.5 py-0.5 text-xs font-semibold text-info hover:bg-infobg" onClick={() => verify.mutate(a.id)}>Verify account</button>}
                 </div>
                 <div className="mt-1 text-sm text-muted">
                   {a.accountName} ••{a.mask} · via <span className="capitalize">{a.provider.replace('_', ' ')}</span> ({a.mode})
@@ -330,7 +330,7 @@ export default function BankLinks() {
             </div>
             <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4 text-xs font-semibold">
               {a.health !== 'healthy' && (
-                <button className="rounded-lg bg-red-500/10 px-3 py-1.5 text-red-500 hover:bg-red-500/20" onClick={() => reconnect.mutate(a.id)}>Reconnect</button>
+                <button className="rounded-lg bg-badbg px-3 py-1.5 text-bad hover:bg-badbg" onClick={() => reconnect.mutate(a.id)}>Reconnect</button>
               )}
               <button className="rounded-lg bg-raised px-3 py-1.5 hover:border-accent/40" onClick={() => sync.mutate(a.id)}>Refresh sync</button>
               <button className="rounded-lg bg-raised px-3 py-1.5 hover:border-accent/40" onClick={() => openConfigure(a)}>Configure limits & purpose</button>
@@ -378,7 +378,7 @@ export default function BankLinks() {
             gateway and links it for sweeps. Sandbox uses virtual funds.
           </p>
           {connectMyStocks.isPending && <div className="py-6 text-center text-sm text-muted">Creating your sub-account…</div>}
-          {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={closeProviderModal}>Cancel</button>
             <button className="btn-primary" disabled={connectMyStocks.isPending} onClick={() => { setError(''); connectMyStocks.mutate(); }}>
@@ -441,7 +441,7 @@ export default function BankLinks() {
                     </button>
                   </>
                 ) : (
-                  <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-500">
+                  <p className="rounded-xl bg-warnbg px-3 py-2 text-sm text-warn">
                     Mono is configured for API calls but the Connect widget needs the app&apos;s
                     <strong> public key</strong> — add it under Admin → Integrations → Mono
                     (pk_… from the Mono dashboard), then try again.
@@ -450,7 +450,7 @@ export default function BankLinks() {
               </>
             )}
 
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end">
               <button className="btn-ghost" onClick={closeProviderModal}>Cancel</button>
             </div>
@@ -459,7 +459,7 @@ export default function BankLinks() {
       ) : (
       <Modal open={!!provider && statusReady} onClose={closeProviderModal} title="Select account to link">
         {accountPickList(linkable, fetchingLinkable)}
-        {error && <div className="mt-3 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+        {error && <div className="mt-3 rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
       </Modal>
       )}
 

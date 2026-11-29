@@ -261,9 +261,9 @@ export default function Integrations() {
                       <p className="mt-2 text-xs text-muted">No accounts returned by the provider yet.</p>
                     )}
                     {(books.error || books.stale) && (
-                      <p className={`mt-2 text-xs ${books.error ? 'text-red-500' : 'text-muted'}`}>
+                      <p className={`mt-2 text-xs ${books.error ? 'text-bad' : 'text-muted'}`}>
                         {books.error
-                          ? <span className="inline-flex items-center gap-1"><X className="h-3.5 w-3.5 text-red-500" strokeWidth={2.5} aria-hidden="true" />{books.error}</span>
+                          ? <span className="inline-flex items-center gap-1"><X className="h-3.5 w-3.5 text-bad" strokeWidth={2.5} aria-hidden="true" />{books.error}</span>
                           : `Snapshot from ${books.fetchedAt ? new Date(books.fetchedAt).toLocaleString() : 'connect time'}`}
                       </p>
                     )}
@@ -287,7 +287,7 @@ export default function Integrations() {
                       <div className="flex items-center justify-between rounded-[10px] bg-raised px-3 py-2.5 text-sm">
                         <span>{item}</span>
                         <button
-                          className={`text-xs font-semibold ${connected ? 'text-muted hover:text-red-500' : 'text-accent hover:underline'}`}
+                          className={`text-xs font-semibold ${connected ? 'text-muted hover:text-bad' : 'text-accent hover:underline'}`}
                           disabled={popping || dropping || recordConnect.isPending}
                           onClick={() => {
                             setOauthStatus(null);
@@ -300,7 +300,7 @@ export default function Integrations() {
                         </button>
                       </div>
                       {oauthStatus?.provider === providerId && (
-                        <div className={`mt-1.5 flex items-center gap-1 px-1 text-xs ${oauthStatus.ok ? 'text-emerald-600' : 'text-red-500'}`}>
+                        <div className={`mt-1.5 flex items-center gap-1 px-1 text-xs ${oauthStatus.ok ? 'text-ok' : 'text-bad'}`}>
                           {oauthStatus.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{oauthStatus.message}
                           {oauthStatus.ok && recordConnect.isPending && <span className="text-muted"> · recording link…</span>}
                         </div>
@@ -326,7 +326,7 @@ export default function Integrations() {
                         </button>
                       </div>
                       {msResult && (
-                        <p className={`mt-1.5 flex items-center gap-1 px-1 text-xs ${msResult.ok ? 'text-emerald-600' : 'text-red-500'}`}>
+                        <p className={`mt-1.5 flex items-center gap-1 px-1 text-xs ${msResult.ok ? 'text-ok' : 'text-bad'}`}>
                           {msResult.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{msResult.message}
                         </p>
                       )}
@@ -376,7 +376,7 @@ export default function Integrations() {
                   <Td className="text-xs text-muted">{new Date(k.createdAt).toLocaleDateString()}</Td>
                   <Td className="text-xs text-muted">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString() : 'Never'}</Td>
                   <Td className="text-right">
-                    <button className="text-sm text-muted hover:text-red-500" onClick={() => deleteKey.mutate(k.id)}>Revoke</button>
+                    <button className="text-sm text-muted hover:text-bad" onClick={() => deleteKey.mutate(k.id)}>Revoke</button>
                   </Td>
                 </tr>
               ))}
@@ -403,7 +403,7 @@ export default function Integrations() {
                     {w.events.map(e => <Badge key={e} tone="blue">{e}</Badge>)}
                   </div>
                 </div>
-                <button className="text-sm text-muted hover:text-red-500" onClick={() => deleteHook.mutate(w.id)}>Remove</button>
+                <button className="text-sm text-muted hover:text-bad" onClick={() => deleteHook.mutate(w.id)}>Remove</button>
               </div>
             ))}
           </div>
@@ -425,7 +425,7 @@ export default function Integrations() {
             Sandbox keys (<code className="font-mono text-xs">sk_test_…</code>) authenticate every <code className="font-mono text-xs">/api</code> endpoint
             at the sandbox rate limit of 100 req/min — maximum of 5 keys.
           </p>
-          {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+          {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setKeyModal(false)}>Cancel</button>
             <button className="btn-primary" disabled={createKey.isPending}>Generate</button>
@@ -460,7 +460,7 @@ export default function Integrations() {
             <div className="space-y-2">
               {WEBHOOK_EVENTS.map(ev => (
                 <label key={ev} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" className="h-4 w-4 accent-emerald-500"
+                  <input type="checkbox" className="h-4 w-4 accent-ok"
                     checked={hookForm.events.includes(ev)}
                     onChange={e => setHookForm(f => ({
                       ...f,

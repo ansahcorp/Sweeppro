@@ -261,7 +261,7 @@ export default function GlobalSettingsPage() {
                   <span key={l} className="flex items-center gap-1.5 rounded-full bg-raised px-3 py-1.5 text-xs font-semibold">
                     {l}
                     {form.localization.enabledLanguages.length > 1 && (
-                      <button type="button" className="text-muted hover:text-red-500"
+                      <button type="button" className="text-muted hover:text-bad"
                         aria-label={`Remove ${l}`}
                         onClick={() => set('localization', { enabledLanguages: form.localization.enabledLanguages.filter(x => x !== l) })}><X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" /></button>
                     )}
@@ -390,7 +390,7 @@ export default function GlobalSettingsPage() {
                 </button>
               </div>
               {testResult && section === 'email' && (
-                <div className={`mt-3 rounded-xl px-3 py-2 text-sm ${testResult.ok ? 'bg-accent/10 text-accent' : 'bg-red-500/10 text-red-500'}`}>{testResult.message}</div>
+                <div className={`mt-3 rounded-xl px-3 py-2 text-sm ${testResult.ok ? 'bg-accent/10 text-accent' : 'bg-badbg text-bad'}`}>{testResult.message}</div>
               )}
             </div>
           </>
@@ -441,7 +441,7 @@ export default function GlobalSettingsPage() {
                 </button>
               </div>
               {testResult && section === 'sms' && (
-                <div className={`mt-3 rounded-xl px-3 py-2 text-sm ${testResult.ok ? 'bg-accent/10 text-accent' : 'bg-red-500/10 text-red-500'}`}>{testResult.message}</div>
+                <div className={`mt-3 rounded-xl px-3 py-2 text-sm ${testResult.ok ? 'bg-accent/10 text-accent' : 'bg-badbg text-bad'}`}>{testResult.message}</div>
               )}
             </div>
           </>

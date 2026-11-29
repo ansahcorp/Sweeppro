@@ -90,7 +90,7 @@ export default function Reconciliation() {
       />
 
       {error && (
-        <div className="mb-4 flex items-center justify-between rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">
+        <div className="mb-4 flex items-center justify-between rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">
           <span>{error}</span>
           <button className="text-xs font-semibold" onClick={() => setError('')}>Dismiss</button>
         </div>
@@ -125,7 +125,7 @@ export default function Reconciliation() {
                   <YAxis yAxisId="var" orientation="right" {...chartAxisProps} tickFormatter={compactNum} width={52} />
                   <Tooltip content={<GlassTooltip />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                   <Bar yAxisId="count" dataKey="count" name="Exceptions" fill="url(#reconCount)" radius={[4, 4, 0, 0]} animationDuration={900} />
-                  <Line yAxisId="var" type="monotone" dataKey="absVarianceSum" name="abs variance (mixed)" stroke="#F59E0B" strokeWidth={2} dot={false} animationDuration={1100} />
+                  <Line yAxisId="var" type="monotone" dataKey="absVarianceSum" name="abs variance (mixed)" stroke="rgb(var(--c-warn))" strokeWidth={2} dot={false} animationDuration={1100} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -162,7 +162,7 @@ export default function Reconciliation() {
                     <div className="text-xs text-muted">{ex.source}</div>
                   </Td>
                   <Td className="whitespace-nowrap text-muted">{ex.entity}{ex.entityId ? `:${ex.entityId}` : ''}</Td>
-                  <Td className={`text-right font-semibold tabular-nums ${ex.variance < 0 ? 'text-red-500' : 'text-accent2'}`}>
+                  <Td className={`text-right font-semibold tabular-nums ${ex.variance < 0 ? 'text-bad' : 'text-accent2'}`}>
                     {ex.variance < 0 ? '' : '+'}{fmtMoneyShort(ex.variance, ex.currency)}
                   </Td>
                   <Td><StateBadge lifecycle="reconciliation" state={ex.status} /></Td>
@@ -176,7 +176,7 @@ export default function Reconciliation() {
                           <button key={next}
                             className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                               danger
-                                ? 'bg-raised hover:text-red-500'
+                                ? 'bg-raised hover:text-bad'
                                 : next === 'resolved'
                                   ? 'bg-accent/10 text-accent hover:bg-accent/20'
                                   : 'bg-raised hover:border-accent/40'
@@ -235,7 +235,7 @@ export default function Reconciliation() {
               ].map(([k, v]) => (
                 <div key={k as string} className="rounded-[10px] bg-raised px-3 py-2">
                   <div className="text-xs text-muted">{k as string}</div>
-                  <div className={`font-bold tabular-nums ${(v as number) < 0 ? 'text-red-500' : ''}`}>
+                  <div className={`font-bold tabular-nums ${(v as number) < 0 ? 'text-bad' : ''}`}>
                     {fmtMoneyShort(v as number, detail.currency)}
                   </div>
                 </div>
@@ -286,7 +286,7 @@ export default function Reconciliation() {
             <div className="rounded-[10px] bg-raised p-4">
               <div className="font-semibold">{resolution.ex.kind.replace(/_/g, ' ')} · {resolution.ex.id}</div>
               <div className="mt-0.5 text-muted">
-                Variance <span className={resolution.ex.variance < 0 ? 'text-red-500' : 'text-accent2'}>
+                Variance <span className={resolution.ex.variance < 0 ? 'text-bad' : 'text-accent2'}>
                   {resolution.ex.variance < 0 ? '' : '+'}{fmtMoneyShort(resolution.ex.variance, resolution.ex.currency)}
                 </span> · {ACTION_COPY[resolution.status]?.prompt}
               </div>
@@ -300,7 +300,7 @@ export default function Reconciliation() {
                 onChange={e => setNote(e.target.value)}
               />
             </div>
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setResolution(null)}>Cancel</button>
               <button

@@ -22,6 +22,7 @@
   --c-accent: 15 81 50;    /* #0F5132 — deep green brand */
   --c-accent2: 20 108 67;  /* #146C43 */
   --c-neon: 29 122 79;     /* #1D7A4F — chart/decoration green */
+  --c-chart: 29 122 79;    /* #1D7A4F — mock chart accent (light) */
   --c-brand: 15 81 50;     /* #0F5132 — primary buttons, active nav */
   --c-brandink: 11 61 46;  /* #0B3D2E — KPI values, card titles */
   --c-soft: 228 242 234;   /* #E4F2EA — active pill/nav background */
@@ -43,6 +44,7 @@
   --c-accent: 62 182 85;  /* #3EB655 — chart/decoration green */
   --c-accent2: 99 213 131;
   --c-neon: 110 190 150;
+  --c-chart: 62 182 85;    /* #3EB655 — mock chart accent (dark) */
   --c-brand: 52 168 107;  /* #34A86B — primary buttons, active nav */
   --c-brandink: 76 187 132;/* #4CBB84 — KPI values, card titles */
   --c-soft: 20 48 31;     /* #14301F — active pill/nav background */

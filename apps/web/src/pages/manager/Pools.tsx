@@ -100,7 +100,7 @@ export default function Pools() {
                   <span>{p.utilizationPct}%</span>
                 </div>
                 <div className="relative h-3 overflow-hidden rounded-full bg-raised">
-                  <div className={`h-full rounded-full ${nearMax ? 'bg-red-500' : nearSoftClose ? 'bg-yellow-500' : 'bg-accent'}`}
+                  <div className={`h-full rounded-full ${nearMax ? 'bg-bad' : nearSoftClose ? 'bg-warnbg' : 'bg-accent'}`}
                     style={{ width: `${Math.min(100, p.utilizationPct)}%` }} />
                   {p.softCloseAt != null && (
                     <div className="absolute top-0 h-full w-0.5 bg-accent2" style={{ left: `${p.portfolio.softClosePct ?? 90}%` }} title="Soft close" />
@@ -186,7 +186,7 @@ export default function Pools() {
                 onChange={e => setForm({ ...form, softClosePct: Number(e.target.value) })} />
               <div className="mt-1 text-xs text-muted">New investors restricted above this utilization. Hard close at 100%.</div>
             </div>
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end gap-2">
               <button className="btn-ghost" onClick={() => setEdit(null)}>Cancel</button>
               <button className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending}>

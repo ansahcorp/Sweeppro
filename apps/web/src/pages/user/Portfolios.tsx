@@ -9,7 +9,7 @@ import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps } from '../../c
 
 const TYPE_LABEL = { money_market: 'Money Market', bonds: 'Bonds', short_term: 'Short-Term Instruments', treasury: 'Overnight Treasury' } as const;
 const RISK_TONE = { low: 'green', medium: 'gold', high: 'red' } as const;
-const RISK_COLOR = { low: '#3EB655', medium: '#F59E0B', high: '#EF4444' } as const;
+const RISK_COLOR = { low: 'rgb(var(--c-ok))', medium: 'rgb(var(--c-warn))', high: 'rgb(var(--c-bad))' } as const;
 const RISK_FALLBACK = { low: 3, medium: 5.5, high: 8 } as const;
 
 export default function UserPortfolios() {

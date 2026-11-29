@@ -42,7 +42,7 @@ export default function Config() {
 
       {/* Maintenance mode banner */}
       {form.maintenance.enabled && (
-        <div className="mb-6 flex items-center gap-2 rounded-[10px] border border-blue-500/40 bg-blue-500/5 px-4 py-3 text-sm font-semibold text-blue-500">
+        <div className="mb-6 flex items-center gap-2 rounded-[10px] border border-info/40 bg-infobg px-4 py-3 text-sm font-semibold text-info">
           <TriangleAlert className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" /> Maintenance mode is ENABLED — new sweeps are paused platform-wide.
         </div>
       )}
@@ -140,7 +140,7 @@ export default function Config() {
             </div>
             <button
               onClick={() => setForm({ ...form, maintenance: { ...form.maintenance, enabled: !form.maintenance.enabled } })}
-              className={`relative h-7 w-12 rounded-full transition ${form.maintenance.enabled ? 'bg-blue-500' : 'border border-border bg-raised'}`}>
+              className={`relative h-7 w-12 rounded-full transition ${form.maintenance.enabled ? 'bg-infobg' : 'border border-border bg-raised'}`}>
               <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${form.maintenance.enabled ? 'left-6' : 'left-1'}`} />
             </button>
           </div>

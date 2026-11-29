@@ -139,14 +139,14 @@ export default function AccountSettingsPage() {
       <PageHeader title="Account Settings" subtitle="Profile, security preferences, and notification settings." />
 
       {msg && (
-        <div className={`mb-4 rounded-xl px-4 py-2.5 text-sm ${msg.ok ? 'bg-accent/10 text-accent' : 'bg-red-500/10 text-red-500'}`}>{msg.text}</div>
+        <div className={`mb-4 rounded-xl px-4 py-2.5 text-sm ${msg.ok ? 'bg-accent/10 text-accent' : 'bg-badbg text-bad'}`}>{msg.text}</div>
       )}
 
       {/* Email verification & passwordless sign-in */}
       <div className="card mb-6 p-5">
         <h2 className="mb-4 font-bold">Email & Sign-in</h2>
         {emailMsg && (
-          <div className={`mb-4 rounded-xl px-4 py-2.5 text-sm ${emailMsg.ok ? 'bg-accent/10 text-accent' : 'bg-red-500/10 text-red-500'}`}>{emailMsg.text}</div>
+          <div className={`mb-4 rounded-xl px-4 py-2.5 text-sm ${emailMsg.ok ? 'bg-accent/10 text-accent' : 'bg-badbg text-bad'}`}>{emailMsg.text}</div>
         )}
         {emailState ? (
           <div className="space-y-3">
@@ -273,7 +273,7 @@ export default function AccountSettingsPage() {
                   <div className="text-xs text-muted">{s.location} · {s.ip} · active {fmtDate(s.lastActive)}</div>
                 </div>
                 {!s.current && (
-                  <button className="text-xs font-semibold text-muted hover:text-red-500" onClick={() => revokeSession.mutate(s.id)}>
+                  <button className="text-xs font-semibold text-muted hover:text-bad" onClick={() => revokeSession.mutate(s.id)}>
                     Revoke
                   </button>
                 )}
@@ -395,7 +395,7 @@ export default function AccountSettingsPage() {
             <input
               className="input text-center font-mono text-xl tracking-[0.4em]" inputMode="numeric" maxLength={6}
               value={twoFaCode} onChange={e => setTwoFaCode(e.target.value.replace(/\D/g, ''))} required autoFocus />
-            {twoFaError && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{twoFaError}</div>}
+            {twoFaError && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{twoFaError}</div>}
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-ghost" onClick={() => setTwoFaModal(false)}>Cancel</button>
               <button className="btn-primary" disabled={disableTwoFa.isPending || twoFaCode.length !== 6}>
@@ -423,7 +423,7 @@ export default function AccountSettingsPage() {
               <input
                 className="input text-center font-mono text-xl tracking-[0.4em]" inputMode="numeric" maxLength={6}
                 placeholder="123456" value={twoFaCode} onChange={e => setTwoFaCode(e.target.value.replace(/\D/g, ''))} required />
-              {twoFaError && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{twoFaError}</div>}
+              {twoFaError && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{twoFaError}</div>}
               <div className="flex justify-end gap-2">
                 <button type="button" className="btn-ghost" onClick={() => setTwoFaModal(false)}>Cancel</button>
                 <button className="btn-primary" disabled={enrollTwoFa.isPending || twoFaCode.length !== 6}>
@@ -540,7 +540,7 @@ function PushSection() {
       </div>
       {!status?.configured && <p className="text-[11px] text-muted">Web push is not configured on this platform yet (VAPID keys missing) — talk to your administrator.</p>}
       {pushMsg && (
-        <div className={`rounded-xl px-3 py-2 text-xs ${pushMsg.ok ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border border-red-500/30 bg-red-500/10 text-red-500'}`}>{pushMsg.text}</div>
+        <div className={`rounded-xl px-3 py-2 text-xs ${pushMsg.ok ? 'border border-ok/30 bg-badbg text-ok dark:text-ok' : 'border border-bad/30 bg-okbg text-bad'}`}>{pushMsg.text}</div>
       )}
       {(devices ?? []).length > 0 && (
         <div className="mt-3 space-y-2">
@@ -551,7 +551,7 @@ function PushSection() {
                 <div className="truncate text-xs font-mono text-muted" title={d.endpoint}>{d.endpoint.replace(/^https?:\/\//, '').slice(0, 48)}</div>
                 <div className="truncate text-[11px] text-muted">{d.userAgent ?? 'Unknown device'} · since {new Date(d.createdAt).toLocaleDateString()}</div>
               </div>
-              <button className="text-xs font-semibold text-red-500 hover:underline" onClick={() => remove.mutate(d)}>Remove</button>
+              <button className="text-xs font-semibold text-bad hover:underline" onClick={() => remove.mutate(d)}>Remove</button>
             </div>
           ))}
           <TablePager page={deviceRows.page} pageCount={deviceRows.pageCount} total={deviceRows.total} setPage={deviceRows.setPage} label="devices" />

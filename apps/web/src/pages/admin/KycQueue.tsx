@@ -191,7 +191,7 @@ export default function KycQueue() {
                   <div>Tax ID / Doc ID: <span className="text-text font-medium">{selectedCase.personal.taxId} / {selectedCase.personal.idNumber}</span></div>
                   <div>Residential Address: <span className="text-text font-medium">{selectedCase.personal.residentialAddress}</span></div>
                   <div>Source of Funds: <span className="text-text font-medium">{selectedCase.personal.sourceOfFunds}</span></div>
-                  <div>PEP Status: <span className={selectedCase.personal.isPep ? 'text-red-500 font-bold' : 'text-text font-medium'}>{selectedCase.personal.isPep ? 'PEP Positive' : 'No'}</span></div>
+                  <div>PEP Status: <span className={selectedCase.personal.isPep ? 'text-bad font-bold' : 'text-text font-medium'}>{selectedCase.personal.isPep ? 'PEP Positive' : 'No'}</span></div>
                 </div>
               )}
 
@@ -267,7 +267,7 @@ export default function KycQueue() {
 
               <div className="flex flex-wrap justify-end gap-2">
                 <button
-                  className="btn-ghost text-red-500 hover:bg-red-500/10"
+                  className="btn-ghost text-bad hover:bg-badbg"
                   disabled={rejectMutation.isPending}
                   onClick={() => rejectMutation.mutate({ id: selectedCase.id, reason: reviewNote || 'Application rejected by compliance review.' })}
                 >

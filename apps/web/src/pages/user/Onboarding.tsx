@@ -272,7 +272,7 @@ export default function Onboarding() {
         </div>
       </div>
 
-      {error && <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">{error}</div>}
+      {error && <div className="rounded-[10px] border border-bad/30 bg-badbg px-4 py-3 text-sm text-bad">{error}</div>}
 
       {/* Review notes / EDD banner */}
       {application.reviewNotes && (
@@ -281,8 +281,8 @@ export default function Onboarding() {
             application.status === 'approved'
               ? 'border-l-accent'
               : application.status === 'rejected'
-              ? 'border-l-red-500 bg-red-500/5'
-              : 'border-l-yellow-500 bg-yellow-500/5'
+              ? 'border-l-bad bg-badbg'
+              : 'border-l-warn bg-warnbg'
           }`}
         >
           <div className="flex items-center justify-between">
@@ -463,7 +463,7 @@ export default function Onboarding() {
                 <label className="flex items-start gap-3 text-sm">
                   <input
                     type="checkbox"
-                    className="mt-1 h-4 w-4 accent-emerald-500"
+                    className="mt-1 h-4 w-4 accent-ok"
                     checked={personal.isPep}
                     onChange={e => setPersonal({ ...personal, isPep: e.target.checked })}
                   />
@@ -595,7 +595,7 @@ export default function Onboarding() {
                       <div className="flex items-center justify-between">
                         <span className="font-bold">UBO #{idx + 1}</span>
                         {corporate.beneficialOwners.length > 1 && (
-                          <button type="button" className="text-red-500 hover:underline" onClick={() => removeOwner(idx)}>
+                          <button type="button" className="text-bad hover:underline" onClick={() => removeOwner(idx)}>
                             Remove
                           </button>
                         )}
@@ -630,7 +630,7 @@ export default function Onboarding() {
                       <label className="flex items-center gap-2">
                         <input
                           type="checkbox"
-                          className="accent-emerald-500"
+                          className="accent-ok"
                           checked={owner.isPep}
                           onChange={e => updateOwner(idx, { isPep: e.target.checked })}
                         />
@@ -724,7 +724,7 @@ export default function Onboarding() {
             <label className="flex items-start gap-2.5">
               <input
                 type="checkbox"
-                className="mt-0.5 accent-emerald-500"
+                className="mt-0.5 accent-ok"
                 checked={declarations.accurate}
                 onChange={e => setDeclarations({ ...declarations, accurate: e.target.checked })}
                 required
@@ -737,7 +737,7 @@ export default function Onboarding() {
             <label className="flex items-start gap-2.5">
               <input
                 type="checkbox"
-                className="mt-0.5 accent-emerald-500"
+                className="mt-0.5 accent-ok"
                 checked={declarations.sanctions}
                 onChange={e => setDeclarations({ ...declarations, sanctions: e.target.checked })}
                 required
@@ -750,7 +750,7 @@ export default function Onboarding() {
             <label className="flex items-start gap-2.5">
               <input
                 type="checkbox"
-                className="mt-0.5 accent-emerald-500"
+                className="mt-0.5 accent-ok"
                 checked={declarations.beneficialOwnership}
                 onChange={e => setDeclarations({ ...declarations, beneficialOwnership: e.target.checked })}
                 required
@@ -831,8 +831,8 @@ export default function Onboarding() {
           </div>
 
           {application.status === 'edd_review' && (
-            <div className="rounded-[10px] border border-yellow-500/40 bg-yellow-500/10 p-5 text-sm space-y-2">
-              <div className="font-bold text-yellow-600">Stage 4: Enhanced Due Diligence (EDD) In Progress</div>
+            <div className="rounded-[10px] border border-warn/40 bg-warnbg p-5 text-sm space-y-2">
+              <div className="font-bold text-warn">Stage 4: Enhanced Due Diligence (EDD) In Progress</div>
               <p className="text-xs text-muted leading-relaxed">
                 Your file has been routed to our compliance review team per regulatory policy (e.g. PEP declaration, high monthly transaction baseline, or corporate structural review). No funds may be swept or transferred until compliance sign-off is completed.
               </p>
@@ -946,7 +946,7 @@ export default function Onboarding() {
             </div>
           ) : (
             <div className="space-y-4 py-4">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-500/20 text-red-500">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-badbg text-bad">
                 <X className="h-8 w-8" strokeWidth={2} aria-hidden="true" />
               </div>
               <h2 className="text-xl font-bold">Onboarding Restricted</h2>

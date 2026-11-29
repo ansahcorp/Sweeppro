@@ -11,7 +11,7 @@ import { GlassChartCard, GlassTooltip, chartGrid, chartAxisProps, compactNum } f
 const TX_TONE = { send: 'red', receive: 'green', convert: 'blue', escrow_lock: 'gold', escrow_release: 'gold', sweep: 'green' } as const;
 const TX_LABEL = { send: 'Send', receive: 'Receive', convert: 'Convert', escrow_lock: 'Escrow lock', escrow_release: 'Escrow release', sweep: 'Sweep' } as const;
 
-const BAR_COLORS = ['#3EB655', '#146C43', '#7CFFB2', '#6366F1', '#8B5CF6', '#EC4899'];
+const BAR_COLORS = ['rgb(var(--c-chart))', 'rgb(var(--c-brand))', 'rgb(var(--c-info))', 'rgb(var(--c-warn))', 'rgb(var(--c-brandink))', 'rgb(var(--c-faint))'];
 
 type OpType = 'send' | 'receive' | 'convert' | 'escrow_lock' | 'escrow_release';
 
@@ -210,7 +210,7 @@ export default function Wallets() {
             <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => { setMsOp({ type: 'withdraw', amount: 1_000 }); setMsMessage(null); }}>Withdraw</button>
             <button className="rounded-lg bg-accent2/10 px-3 py-1.5 text-xs font-semibold text-accent2" onClick={() => { setMsOp({ type: 'invest', amount: Math.min(1_000, Math.max(msWallet.data.walletBalance, 1)) }); setMsMessage(null); }}>Invest into USD Basket</button>
           </div>
-          {msMessage && <p className={`mt-3 flex items-center gap-1 text-xs ${msMessage.ok ? 'text-emerald-600' : 'text-red-500'}`}>{msMessage.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{msMessage.text}</p>}
+          {msMessage && <p className={`mt-3 flex items-center gap-1 text-xs ${msMessage.ok ? 'text-ok' : 'text-bad'}`}>{msMessage.ok ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /> : <X className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />}{msMessage.text}</p>}
         </div>
       )}
 
@@ -248,7 +248,7 @@ export default function Wallets() {
                     <YAxis {...chartAxisProps} tickFormatter={compactNum} width={44} />
                     <Tooltip content={<GlassTooltip money />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
                     <Bar dataKey="inflow" name="Inflow" fill="rgb(var(--c-accent))" radius={[3, 3, 0, 0]} animationDuration={900} />
-                    <Bar dataKey="outflow" name="Outflow" fill="#F59E0B" fillOpacity={0.8} radius={[3, 3, 0, 0]} animationDuration={1100} />
+                    <Bar dataKey="outflow" name="Outflow" fill="rgb(var(--c-warn))" fillOpacity={0.8} radius={[3, 3, 0, 0]} animationDuration={1100} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -320,7 +320,7 @@ export default function Wallets() {
                     <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => setQuoteTick(t => t + 1)}>Refresh</button>
                   </div>
                 </div>
-                {quoteErr && <div className="mt-2 text-xs text-red-500">{quoteErr}</div>}
+                {quoteErr && <div className="mt-2 text-xs text-bad">{quoteErr}</div>}
                 {quote && (
                   <div className="mt-3 space-y-1.5 text-sm">
                     <div className="flex items-center justify-between">
@@ -348,7 +348,7 @@ export default function Wallets() {
                 {!quote && !quoteErr && <div className="mt-2 text-xs text-muted">Fetching locked quote…</div>}
               </div>
             )}
-            {error && <div className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</div>}
+            {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setOp(null)}>Cancel</button>
               <button className="btn-primary" disabled={submitOp.isPending}>{submitOp.isPending ? 'Processing…' : 'Confirm'}</button>

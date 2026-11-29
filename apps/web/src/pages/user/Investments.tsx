@@ -95,7 +95,7 @@ export default function Investments() {
       />
 
       {(market?.error || portfolio?.error) && (
-        <div className="mb-4 rounded-[10px] border border-[color:var(--c-danger)] px-4 py-3 text-xs" style={{ borderColor: '#EF4444' }}>
+        <div className="mb-4 rounded-[10px] border border-[color:var(--c-danger)] px-4 py-3 text-xs" style={{ borderColor: 'rgb(var(--c-bad))' }}>
           <strong className="font-bold">Live provider error:</strong> {errText(market?.error ?? portfolio?.error)}
           <div className="mt-1 text-muted">Requests are reaching the real gateway — verify the partner key in Admin → Integrations → MyStocks (Test connection).</div>
         </div>
@@ -111,7 +111,7 @@ export default function Investments() {
                 <div className="text-[11px] text-muted">{q.name ?? ''}{q.exchange ? ` · ${q.exchange}` : ''}</div>
               </div>
               {q.changePct != null && (
-                <div className={`text-xs font-bold ${q.changePct >= 0 ? 'text-[#3EB655]' : 'text-[#EF4444]'}`}>
+                <div className={`text-xs font-bold ${q.changePct >= 0 ? 'text-ok' : 'text-bad'}`}>
                   {q.changePct >= 0 ? '+' : ''}{q.changePct}%
                 </div>
               )}
@@ -186,7 +186,7 @@ export default function Investments() {
                     <Td className="text-right tabular-nums">{p.quantity}</Td>
                     <Td className="text-right tabular-nums">{fmtMoney(p.price, p.currency)}</Td>
                     <Td className="text-right font-semibold tabular-nums">{fmtMoney(p.value, p.currency)}</Td>
-                    <Td className={`text-right font-bold tabular-nums ${((p.changePct ?? 0) >= 0 ? 'text-[#3EB655]' : 'text-[#EF4444]')}`}>
+                    <Td className={`text-right font-bold tabular-nums ${((p.changePct ?? 0) >= 0 ? 'text-ok' : 'text-bad')}`}>
                       {p.changePct != null ? `${(p.changePct ?? 0) >= 0 ? '+' : ''}${p.changePct}%` : '—'}
                     </Td>
                   </tr>
