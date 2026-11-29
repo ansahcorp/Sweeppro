@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SweepPro — Portal Trust Theme Mock</title>
+<style>
+  /* ── Page chrome (neutral, outside both mocks) ─────────────────────────── */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", Inter, Roboto, sans-serif; background: #eceeed; color: #1c2420; padding: 40px 24px 80px; }
+  .page-head { max-width: 1280px; margin: 0 auto 28px; }
+  .page-head h1 { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+  .page-head p { margin-top: 6px; font-size: 13.5px; color: #5b6b63; max-width: 760px; line-height: 1.55; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; max-width: 1280px; margin: 0 auto; align-items: start; }
+  @media (max-width: 1100px) { .compare { grid-template-columns: 1fr; } }
+  .col-label { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; padding: 0 4px; }
+  .col-label h2 { font-size: 15px; font-weight: 650; }
+  .col-label span { font-size: 12px; color: #7a8a81; }
+  .frame { border-radius: 14px; overflow: hidden; border: 1px solid rgba(0,0,0,.08); box-shadow: 0 12px 40px rgba(11,61,46,.08); }
+
+  /* ════════════════════════════════════════════════════════════════════════
+     CURRENT — energetic glass/neon portal aesthetic
+     ════════════════════════════════════════════════════════════════════════ */
+  .cur { --bg:#0b1512; --surface:rgba(20,40,32,.72); --raised:#132a20; --border:rgba(124,255,178,.14);
+         --text:#e9f5ee; --muted:#8aa69b; --accent:#3eb655; --neon:#7cffb2; --danger:#ff7a7a; }
+  .cur { background: var(--bg); color: var(--text); font-size: 13px; }
+  .cur .app { display: grid; grid-template-columns: 200px 1fr; min-height: 560px; }
+  .cur .side { border-right: 1px solid var(--border); padding: 18px 12px; background: linear-gradient(180deg, rgba(10,25,19,.9), rgba(7,21,15,.9)); }
+  .cur .logo { display:flex; align-items:center; gap:8px; padding: 4px 10px 18px; font-weight:700; font-size:14px; }
+  .cur .logo i { width:22px; height:22px; border-radius:7px; background:linear-gradient(135deg,#3eb655,#7cffb2); box-shadow:0 0 12px rgba(124,255,178,.5); }
+  .cur .navsec { font-size:10px; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); padding:14px 10px 6px; }
+  .cur .nav a { display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:10px; color:var(--muted); text-decoration:none; font-size:12.5px; margin-bottom:2px; position:relative; }
+  .cur .nav a.on { background:rgba(62,182,85,.14); color:var(--text); }
+  .cur .nav a.on::before { content:""; position:absolute; left:-12px; top:20%; bottom:20%; width:3px; border-radius:2px; background:var(--neon); box-shadow:0 0 8px var(--neon); }
+  .cur .nav a .dot { width:6px; height:6px; border-radius:50%; background:var(--neon); box-shadow:0 0 6px var(--neon); margin-left:auto; }
+  .cur .main { padding: 20px 22px; }
+  .cur .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
+  .cur .crumb { font-size:12px; color:var(--muted); } .cur .crumb b { color:var(--text); }
+  .cur .live { display:inline-flex; align-items:center; gap:7px; font-size:11px; padding:5px 11px; border-radius:999px; border:1px solid var(--border); background:var(--surface); backdrop-filter:blur(8px); }
+  .cur .live i { width:7px; height:7px; border-radius:50%; background:var(--neon); box-shadow:0 0 8px var(--neon); animation:pulse 2s infinite; }
+  @keyframes pulse { 50% { opacity:.4; } }
+  .cur .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:18px; }
+  .cur .kpi { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px 18px; backdrop-filter:blur(10px); position:relative; overflow:hidden; }
+  .cur .kpi::after { content:""; position:absolute; inset:auto -30% -60% auto; width:140px; height:140px; border-radius:50%; background:radial-gradient(circle, rgba(124,255,178,.10), transparent 70%); }
+  .cur .kpi .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+  .cur .kpi .val { font-size:24px; font-weight:700; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .cur .kpi .delta { font-size:11.5px; color:var(--neon); margin-top:4px; }
+  .cur .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:18px; backdrop-filter:blur(10px); }
+  .cur .card h3 { font-size:13px; font-weight:600; margin-bottom:12px; display:flex; justify-content:space-between; }
+  .cur table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .cur th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); padding:8px 10px; border-bottom:1px solid var(--border); }
+  .cur td { padding:11px 10px; border-bottom:1px solid rgba(124,255,178,.07); }
+  .cur tr:hover td { background:rgba(124,255,178,.04); }
+  .cur .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .cur .pill { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:600; }
+  .cur .pill.ok { background:rgba(124,255,178,.12); color:var(--neon); box-shadow:0 0 10px rgba(124,255,178,.15) inset; }
+  .cur .pill.warn { background:rgba(255,200,87,.12); color:#ffd479; }
+  .cur .btn { display:inline-flex; align-items:center; gap:6px; padding:9px 16px; border-radius:12px; font-size:12.5px; font-weight:600; border:none; cursor:pointer; }
+  .cur .btn.pri { background:linear-gradient(135deg,#3eb655,#2ea34a); color:#fff; box-shadow:0 4px 18px rgba(62,182,85,.4); }
+  .cur .btn.sec { background:var(--raised); color:var(--text); border:1px solid var(--border); }
+  .cur .chart { display:flex; align-items:flex-end; gap:8px; height:110px; padding-top:8px; }
+  .cur .chart i { flex:1; border-radius:6px 6px 3px 3px; background:linear-gradient(180deg, rgba(124,255,178,.85), rgba(62,182,85,.35)); box-shadow:0 0 14px rgba(124,255,178,.18); }
+
+  /* ════════════════════════════════════════════════════════════════════════
+     PROPOSED — "Trust" treatment for authenticated portals
+     calm surfaces · deep green brand · hairlines · tabular data · no glow
+     ════════════════════════════════════════════════════════════════════════ */
+  .trust { --bg:#f6f7f5; --surface:#ffffff; --raised:#f0f2ef; --border:#e2e6e1;
+           --border-strong:#cfd6cf; --text:#14201a; --muted:#5f6f66; --faint:#8a9a90;
+           --brand:#0f5132; --brand-ink:#0b3d2e; --accent:#1d7a4f; --accent-soft:#e4f2ea;
+           --ok:#177245; --ok-bg:#e2f4e9; --warn:#9a6206; --warn-bg:#faf0dc; --bad:#b3261e; --bad-bg:#fbe9e7;
+           --shadow:0 1px 2px rgba(16,42,30,.05); }
+  .trust { background: var(--bg); color: var(--text); font-size: 13px; }
+  .trust .app { display: grid; grid-template-columns: 216px 1fr; min-height: 560px; }
+  .trust .side { background: var(--surface); border-right: 1px solid var(--border); padding: 16px 12px; }
+  .trust .logo { display:flex; align-items:center; gap:9px; padding: 4px 10px 16px; font-weight:650; font-size:14px; color:var(--brand-ink); }
+  .trust .logo i { width:24px; height:24px; border-radius:6px; background:var(--brand-ink); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; font-style:normal; }
+  .trust .navsec { font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.09em; color:var(--faint); padding:14px 10px 6px; }
+  .trust .nav a { display:flex; align-items:center; gap:9px; padding:7px 10px; border-radius:7px; color:var(--muted); text-decoration:none; font-size:12.5px; margin-bottom:1px; }
+  .trust .nav a:hover { background:var(--raised); color:var(--text); }
+  .trust .nav a.on { background:var(--accent-soft); color:var(--brand); font-weight:600; }
+  .trust .nav a svg { width:14px; height:14px; opacity:.75; }
+  .trust .main { padding: 20px 24px; }
+  .trust .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+  .trust .crumb { font-size:12.5px; color:var(--muted); } .trust .crumb b { color:var(--text); font-weight:600; }
+  .trust .env { display:inline-flex; align-items:center; gap:7px; font-size:11px; font-weight:600; padding:4px 10px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--muted); }
+  .trust .env i { width:7px; height:7px; border-radius:50%; background:var(--ok); }
+  .trust .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:18px; }
+  .trust .kpi { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 18px; box-shadow:var(--shadow); }
+  .trust .kpi .lbl { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.07em; }
+  .trust .kpi .val { font-size:23px; font-weight:650; margin-top:6px; font-variant-numeric:tabular-nums; letter-spacing:-0.01em; color:var(--brand-ink); }
+  .trust .kpi .delta { font-size:11.5px; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .trust .delta.up { color:var(--ok); } .trust .delta.down { color:var(--bad); }
+  .trust .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:18px 20px; box-shadow:var(--shadow); }
+  .trust .card h3 { font-size:13px; font-weight:650; margin-bottom:4px; color:var(--brand-ink); }
+  .trust .card .sub { font-size:11.5px; color:var(--muted); margin-bottom:14px; }
+  .trust table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .trust th { text-align:left; font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.07em; color:var(--faint); padding:9px 12px; border-bottom:1px solid var(--border-strong); }
+  .trust td { padding:10px 12px; border-bottom:1px solid var(--border); }
+  .trust tbody tr:last-child td { border-bottom:none; }
+  .trust tbody tr:hover { background:#fafbfa; }
+  .trust .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .trust .pill { display:inline-block; padding:2px 9px; border-radius:5px; font-size:11px; font-weight:600; }
+  .trust .pill.ok { background:var(--ok-bg); color:var(--ok); }
+  .trust .pill.warn { background:var(--warn-bg); color:var(--warn); }
+  .trust .pill.bad { background:var(--bad-bg); color:var(--bad); }
+  .trust .btn { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:7px; font-size:12.5px; font-weight:600; border:1px solid transparent; cursor:pointer; }
+  .trust .btn.pri { background:var(--brand); color:#fff; }
+  .trust .btn.pri:hover { background:var(--brand-ink); }
+  .trust .btn.sec { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
+  .trust .btn.sec:hover { border-color:var(--brand); color:var(--brand); }
+  .trust .chart { display:flex; align-items:flex-end; gap:6px; height:110px; padding-top:10px; }
+  .trust .chart i { flex:1; border-radius:3px 3px 0 0; background:var(--accent-soft); border-top:2px solid var(--accent); }
+  .trust .chart i.hi { background:var(--accent); }
+  .trust .pager { display:flex; align-items:center; justify-content:space-between; margin-top:12px; font-size:11.5px; color:var(--muted); }
+  .trust .pager button { font:inherit; font-size:11.5px; padding:5px 11px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--muted); cursor:pointer; }
+  .trust .pager button:hover { border-color:var(--border-strong); color:var(--text); }
+
+  /* ── Token table ─────────────────────────────────────────────────────── */
+  .tokens { max-width:1280px; margin:36px auto 0; background:#fff; border:1px solid #e2e6e1; border-radius:12px; padding:22px 24px; }
+  .tokens h2 { font-size:14px; font-weight:650; margin-bottom:14px; }
+  .tokens table { width:100%; border-collapse:collapse; font-size:12px; }
+  .tokens th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:#8a9a90; padding:6px 10px; border-bottom:1px solid #e8ece8; }
+  .tokens td { padding:8px 10px; border-bottom:1px solid #f0f3f0; font-variant-numeric:tabular-nums; }
+  .tokens .sw { display:inline-block; width:14px; height:14px; border-radius:4px; border:1px solid rgba(0,0,0,.08); vertical-align:-2px; margin-right:8px; }
+</style>
+</head>
+<body>
+
+<div class="page-head">
+  <h1>SweepPro authenticated portals — "Trust" theme proposal</h1>
+  <p>Side-by-side of the current energetic treatment (left) vs the proposed restrained treatment (right). The proposal keeps the green brand family — money, not cyberpunk — but trades glow, glassmorphism and neon for hairlines, calm surfaces, tabular numerals and honest status semantics. Landing/marketing pages keep the current energy; this applies to user, manager and admin portals only.</p>
+</div>
+
+<div class="compare">
+
+  <!-- ═══════════ CURRENT ═══════════ -->
+  <div>
+    <div class="col-label"><h2>Current</h2><span>glass · neon glow · dark surfaces</span></div>
+    <div class="frame cur">
+      <div class="app">
+        <aside class="side">
+          <div class="logo"><i></i>SweepPro</div>
+          <div class="navsec">Cash &amp; Investments</div>
+          <nav class="nav">
+            <a href="#" class="on">Dashboard</a>
+            <a href="#">Sweeps</a>
+            <a href="#">Wallets</a>
+            <a href="#">Investments <span class="dot"></span></a>
+          </nav>
+          <div class="navsec">Rules &amp; Compliance</div>
+          <nav class="nav">
+            <a href="#">Sweep Rules</a>
+            <a href="#">Reports</a>
+            <a href="#">Integrations</a>
+          </nav>
+        </aside>
+        <main class="main">
+          <div class="topbar">
+            <div class="crumb">Dashboard / <b>Overview</b></div>
+            <div class="live"><i></i>Live engine connected</div>
+          </div>
+          <div class="kpis">
+            <div class="kpi"><div class="lbl">Total Swept</div><div class="val">$1,284,930</div><div class="delta">▲ 12.4% vs last month</div></div>
+            <div class="kpi"><div class="lbl">Idle Cash</div><div class="val">$42,180</div><div class="delta">▼ 3.1% vs last month</div></div>
+            <div class="kpi"><div class="lbl">Est. Interest</div><div class="val">$8,412</div><div class="delta">▲ 8.9% vs last month</div></div>
+          </div>
+          <div class="card">
+            <h3>Sweep activity <span style="color:var(--neon);font-size:11px">View all →</span></h3>
+            <table>
+              <thead><tr><th>Account</th><th>Portfolio</th><th class="num">Amount</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td>Operating — Chase</td><td>Overnight Repo</td><td class="num">$250,000.00</td><td><span class="pill ok">Settled</span></td></tr>
+                <tr><td>Payroll — BofA</td><td>T-Bill Ladder</td><td class="num">$84,500.00</td><td><span class="pill ok">Settled</span></td></tr>
+                <tr><td>Reserve — Wells</td><td>Money Market</td><td class="num">$12,000.00</td><td><span class="pill warn">Pending</span></td></tr>
+                <tr><td>Collections — Citi</td><td>Overnight Repo</td><td class="num">$45,200.00</td><td><span class="pill warn">Pending</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:14px">
+            <button class="btn pri">＋ New sweep</button>
+            <button class="btn sec">Export report</button>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ PROPOSED ═══════════ -->
+  <div>
+    <div class="col-label"><h2>Proposed — Trust</h2><span>hairlines · calm · dense data</span></div>
+    <div class="frame trust">
+      <div class="app">
+        <aside class="side">
+          <div class="logo"><i>S</i>SweepPro</div>
+          <div class="navsec">Cash &amp; Investments</div>
+          <nav class="nav">
+            <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Dashboard</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>Sweeps</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M2 10h20"/></svg>Wallets</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>Investments</a>
+          </nav>
+          <div class="navsec">Rules &amp; Compliance</div>
+          <nav class="nav">
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Sweep Rules</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Reports</a>
+            <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/></svg>Integrations</a>
+          </nav>
+        </aside>
+        <main class="main">
+          <div class="topbar">
+            <div class="crumb">Dashboard / <b>Overview</b></div>
+            <div class="env"><i></i>All systems operational</div>
+          </div>
+          <div class="kpis">
+            <div class="kpi"><div class="lbl">Total swept</div><div class="val">$1,284,930</div><div class="delta up">▲ 12.4% vs last month</div></div>
+            <div class="kpi"><div class="lbl">Idle cash</div><div class="val">$42,180</div><div class="delta down">▼ 3.1% vs last month</div></div>
+            <div class="kpi"><div class="lbl">Est. interest</div><div class="val">$8,412</div><div class="delta up">▲ 8.9% vs last month</div></div>
+          </div>
+          <div class="card">
+            <h3>Sweep activity</h3>
+            <div class="sub">Last 14 days · USD · settled &amp; pending</div>
+            <div class="chart">
+              <i style="height:38%"></i><i style="height:52%"></i><i style="height:44%"></i><i style="height:61%"></i><i style="height:57%"></i><i style="height:72%"></i><i class="hi" style="height:88%"></i><i style="height:66%"></i><i style="height:74%"></i><i style="height:81%"></i><i class="hi" style="height:95%"></i><i style="height:70%"></i><i style="height:78%"></i><i style="height:85%"></i>
+            </div>
+          </div>
+          <div class="card" style="margin-top:14px;padding:0">
+            <table>
+              <thead><tr><th>Account</th><th>Portfolio</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                <tr><td><b style="font-weight:600">Operating — Chase</b><br><span style="color:var(--faint);font-size:11px">ba_8841 ····2210</span></td><td>Overnight Repo</td><td class="num">$250,000.00</td><td><span class="pill ok">Settled</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
+                <tr><td><b style="font-weight:600">Payroll — BofA</b><br><span style="color:var(--faint);font-size:11px">ba_2210 ····0934</span></td><td>T-Bill Ladder</td><td class="num">$84,500.00</td><td><span class="pill ok">Settled</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
+                <tr><td><b style="font-weight:600">Reserve — Wells</b><br><span style="color:var(--faint);font-size:11px">ba_5527 ····7712</span></td><td>Money Market</td><td class="num">$12,000.00</td><td><span class="pill warn">Pending</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
+                <tr><td><b style="font-weight:600">Collections — Citi</b><br><span style="color:var(--faint);font-size:11px">ba_9904 ····3388</span></td><td>Overnight Repo</td><td class="num">$45,200.00</td><td><span class="pill warn">Pending</span></td><td class="num"><button class="btn sec" style="padding:4px 10px;font-size:11px">View</button></td></tr>
+              </tbody>
+            </table>
+            <div class="pager" style="padding:0 20px 14px">
+              <span>Showing 1–4 of 38</span>
+              <span><button>← Prev</button> <button>Next →</button></span>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:14px">
+            <button class="btn pri">New sweep</button>
+            <button class="btn sec">Export report</button>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ TOKENS ═══════════ -->
+<div class="tokens">
+  <h2>Proposed token mapping (applies to authenticated portals only)</h2>
+  <table>
+    <thead><tr><th>Token</th><th>Current</th><th>Proposed</th><th>Rationale</th></tr></thead>
+    <tbody>
+      <tr><td>Page background</td><td><span class="sw" style="background:#f6faf7"></span>#F6FAF7 (light) / deep green (dark)</td><td><span class="sw" style="background:#f6f7f5"></span>#F6F7F5 neutral-warm gray</td><td>Desaturated canvas; surfaces carry the brand, not the background</td></tr>
+      <tr><td>Surface / card</td><td>white + glass blur</td><td>#FFFFFF, 1px #E2E6E1 hairline, 10px radius, 1px shadow</td><td>Opaque, crisp edges — reads as ledger paper, not a demo</td></tr>
+      <tr><td>Brand / primary action</td><td>#3EB655 bright green CTA</td><td>#0F5132 deep green (hover #0B3D2E)</td><td>Deep green = institution, not startup; bright green reserved for data</td></tr>
+      <tr><td>Accent in data</td><td>#3EB655 + neon #7CFFB2 glows</td><td>#1D7A4F lines/bars; neon removed entirely</td><td>Charts stay in-family but lose the glow</td></tr>
+      <tr><td>Status colors</td><td>neon-tinted pills</td><td>ok #177245/#E2F4E9 · warn #9A6206/#FAF0DC · bad #B3261E/#FBE9E7</td><td>WCAG-safe pairs, meaningful only — no decoration</td></tr>
+      <tr><td>Typography</td><td>current weights</td><td>+ font-variant-numeric: tabular-nums on all money/rate cells</td><td>Columns align like a ledger</td></tr>
+      <tr><td>Density</td><td>16–24px radii, airy padding</td><td>7–10px radii, 10–12px cell padding, 40px rows</td><td>More data per screen — the Bloomberg-lite feel</td></tr>
+      <tr><td>Live indicators</td><td>pulsing neon dots everywhere</td><td>single quiet status chip ("All systems operational")</td><td>One honest signal beats ambient decoration</td></tr>
+      <tr><td>Dark mode</td><td>deep green surfaces</td><td>kept, but desaturated toward neutral charcoal + deep green brand</td><td>Same restraint in both modes</td></tr>
+    </tbody>
+  </table>
+</div>
+
+</body>
+</html>

@@ -30,11 +30,11 @@ export function fmtDate(iso: string): string {
 
 export function StatCard({ label, value, sub, icon, spark }: { label: string; value: string; sub?: string; icon?: ReactNode; spark?: ReactNode }) {
   return (
-    <div className="card group p-5 transition duration-300 hover:-translate-y-1 hover:border-accent/40 hover:shadow-card">
+    <div className="card p-5 transition duration-200 hover:border-accent/40">
       <div className="flex items-start justify-between">
         <div className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</div>
         {icon && (
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent transition-transform duration-300 group-hover:scale-110" aria-hidden="true">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent" aria-hidden="true">
             {typeof icon === 'string' ? <GlyphIcon glyph={icon} className="h-4 w-4" /> : icon}
           </div>
         )}

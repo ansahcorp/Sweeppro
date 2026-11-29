@@ -155,6 +155,60 @@ h1, h2, h3, .font-heading {
 .h1-hero { font-size: clamp(2.5rem, 5vw, 3.75rem); line-height: 1.08; letter-spacing: -0.02em; }
 .h2-section { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.15; letter-spacing: -0.015em; }
 
+/* ── Portal trust theme ──────────────────────────────────────────────────────
+   Authenticated portals (/app, /manager, /admin) get a restrained treatment:
+   calm neutral surfaces, deep-green brand, hairline borders, tabular data, no
+   glow. Landing/marketing pages keep the energetic theme. Scoped via the
+   .portal-trust class on the Layout root — unlayered rules below intentionally
+   outrank Tailwind's layered utilities within the portal subtree only. */
+.portal-trust {
+  --c-bg: 246 247 245;      /* #F6F7F5 — neutral-warm canvas */
+  --c-surface: 255 255 255;
+  --c-raised: 240 242 239;  /* #F0F2EF */
+  --c-border: 226 230 225;  /* #E2E6E1 hairline */
+  --c-text: 20 32 26;       /* #14201A */
+  --c-muted: 95 111 102;    /* #5F6F66 */
+  --c-accent: 15 81 50;     /* #0F5132 — deep green brand */
+  --c-accent2: 20 108 67;   /* #146C43 */
+  --c-neon: 29 122 79;      /* desaturated — neon glows die in portals */
+}
+.dark .portal-trust {
+  --c-bg: 9 17 13;
+  --c-surface: 17 26 21;
+  --c-raised: 24 36 29;
+  --c-border: 38 52 44;
+  --c-text: 226 236 230;
+  --c-muted: 148 166 156;
+  --c-accent: 62 182 85;
+  --c-accent2: 99 213 131;
+  --c-neon: 110 190 150;
+}
+
+/* Tighter radii + quieter elevation inside portals */
+.portal-trust .card {
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgb(16 42 30 / 0.05);
+}
+.portal-trust .btn-primary,
+.portal-trust .btn-ghost,
+.portal-trust .input { border-radius: 8px; }
+.portal-trust .badge { border-radius: 5px; }
+.portal-trust .glass-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgb(var(--c-raised));
+}
+.portal-trust .neon-dot {
+  background: #5FA97E;
+  box-shadow: none;
+}
+.portal-trust .neon-glow {
+  color: rgb(var(--c-muted));
+  text-shadow: none;
+}
+/* Ledger-grade numerals across every portal table */
+.portal-trust table { font-variant-numeric: tabular-nums; }
+
 /* Accessibility: respect reduced-motion — disable non-essential animation */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
