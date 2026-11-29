@@ -71,34 +71,36 @@ export default function Risk() {
         {riskRows.pageRows.map(r => (
           <div key={r.portfolioId} className={`card p-5 ${(r.utilizationBreached || r.clientBreached) ? 'border-bad/40' : ''}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-bold">{r.portfolioName}</h3>
                   {r.utilizationBreached && <Badge tone="red">Utilization breach</Badge>}
                   {r.clientBreached && <Badge tone="red">Concentration breach</Badge>}
                 </div>
-                <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
-                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
+                <div className="mt-2 grid gap-2 text-[13px] sm:grid-cols-2">
+                  <div className="flex items-center justify-between gap-3 rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">Utilization</span>
-                    <span className={r.utilizationBreached ? 'font-bold text-bad' : 'font-semibold'}>
-                      {r.currentUtilizationPct}% <span className="text-xs font-normal text-muted">/ {r.maxUtilizationPct}%</span>
+                    <span className={`whitespace-nowrap tabular-nums ${r.utilizationBreached ? 'font-bold text-bad' : 'font-semibold'}`}>
+                      {r.currentUtilizationPct}% <span className="text-[11px] font-normal text-muted">/ {r.maxUtilizationPct}%</span>
                     </span>
                   </div>
-                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
+                  <div className="flex items-center justify-between gap-3 rounded-[10px] bg-raised px-3 py-2">
                     <span className="text-muted">Largest client</span>
-                    <span className={r.clientBreached ? 'font-bold text-bad' : 'font-semibold'}>
-                      {r.currentSingleClientPct}% <span className="text-xs font-normal text-muted">/ {r.maxSingleClientPct}%</span>
+                    <span className={`whitespace-nowrap tabular-nums ${r.clientBreached ? 'font-bold text-bad' : 'font-semibold'}`}>
+                      {r.currentSingleClientPct}% <span className="text-[11px] font-normal text-muted">/ {r.maxSingleClientPct}%</span>
                     </span>
                   </div>
-                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
-                    <span className="text-muted">VaR limit</span><span className="font-semibold">{r.varLimitPct}%</span>
+                  <div className="flex items-center justify-between gap-3 rounded-[10px] bg-raised px-3 py-2">
+                    <span className="text-muted">VaR limit</span>
+                    <span className="whitespace-nowrap tabular-nums font-semibold">{r.varLimitPct}%</span>
                   </div>
-                  <div className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
-                    <span className="text-muted">Stress loss (est.)</span><span className="font-semibold">{r.stressLossPct}%</span>
+                  <div className="flex items-center justify-between gap-3 rounded-[10px] bg-raised px-3 py-2">
+                    <span className="text-muted">Stress loss (est.)</span>
+                    <span className="whitespace-nowrap tabular-nums font-semibold">{r.stressLossPct}%</span>
                   </div>
                 </div>
               </div>
-              <button className="btn-ghost !px-4 !py-2 text-xs" onClick={() => openEdit(r)}>Set limits</button>
+              <button className="btn-ghost self-start" onClick={() => openEdit(r)}>Set limits</button>
             </div>
             <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
               {r.compliance.map(c => (
