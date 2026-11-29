@@ -27,3 +27,6 @@ server.err
 # ESLint & Prettier
 .eslintcache
 .prettierignore
+
+# Local KV runtime state (dev persistence)
+apps/api/kv-fallback.json
