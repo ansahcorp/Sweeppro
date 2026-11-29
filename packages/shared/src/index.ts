@@ -1172,6 +1172,13 @@ export interface PublicBranding {
   primaryColor: string;
   accentColor: string;
   loginHeroHeadline: string;
+  /** Public legal-document links from Admin → Global Settings → Legal. */
+  legal?: {
+    termsUrl: string;
+    privacyUrl: string;
+    dpaUrl: string;
+    cookieBannerEnabled: boolean;
+  };
 }
 
 export interface LocalizationSettings {

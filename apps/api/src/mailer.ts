@@ -11,6 +11,7 @@
 
 import { createTransport, type Transporter } from 'nodemailer';
 import { logger } from './logger.js';
+import { globalSettings } from './store.js';
 
 // ── Email ─────────────────────────────────────────────────────────────────────
 
@@ -24,22 +25,33 @@ const SMTP_PRESETS: Record<string, { host: string; port: number; secure: boolean
 };
 
 export function smtpProviderName(): string {
-  return (process.env.SMTP_PROVIDER ?? 'maildog').toLowerCase();
+  const fromEnv = process.env.SMTP_PROVIDER?.toLowerCase();
+  if (fromEnv) return fromEnv;
+  // Admin → Global Settings → Email provider, when it names a known preset.
+  const fromSettings = String(globalSettings.email?.provider ?? '').toLowerCase();
+  return fromSettings in SMTP_PRESETS ? fromSettings : 'maildog';
 }
 
-/** Effective SMTP endpoint: explicit env overrides, else the named preset. */
+/** Effective SMTP endpoint: explicit env overrides, then Admin → Global
+ *  Settings → Email (host/port/encryption), else the named preset. */
 export function smtpEndpoint(): { provider: string; host: string; port: number; secure: boolean } | null {
   const name = smtpProviderName();
   const preset = SMTP_PRESETS[name];
-  const host = process.env.SMTP_HOST ?? preset?.host;
+  const gs = globalSettings.email as { smtpHost?: string; smtpPort?: number; encryption?: string } | undefined;
+  // Settings host/port/encryption only take over when the admin actually
+  // configured a relay — an empty smtpHost means "use env/preset".
+  const gsHost = gs?.smtpHost?.trim();
+  const host = process.env.SMTP_HOST ?? (gsHost || preset?.host);
   if (!host) return null;
+  const gsPort = Number(gs?.smtpPort);
+  const enc = gsHost ? gs?.encryption : undefined;
   return {
     provider: name,
     host,
-    port: parseInt(process.env.SMTP_PORT ?? String(preset?.port ?? '587'), 10),
-    secure: process.env.SMTP_SECURE == null
-      ? (preset?.secure ?? false)
-      : process.env.SMTP_SECURE === 'true',
+    port: parseInt(process.env.SMTP_PORT ?? String(gsHost && gsPort > 0 ? gsPort : preset?.port ?? '587'), 10),
+    secure: process.env.SMTP_SECURE != null
+      ? process.env.SMTP_SECURE === 'true'
+      : enc === 'ssl' ? true : enc === 'tls' || enc === 'none' ? false : (preset?.secure ?? false),
   };
 }
 
@@ -147,8 +159,11 @@ export interface EmailOptions {
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
 
-const FROM_ADDRESS = process.env.EMAIL_FROM ?? 'notifications@sweep.pro';
-const FROM_NAME = process.env.EMAIL_FROM_NAME ?? 'SweepPro';
+// Sender identity: env wins, then Admin → Global Settings → Email, then defaults.
+const fromAddress = () => process.env.EMAIL_FROM ?? ((globalSettings.email?.fromAddress as string) || 'notifications@sweep.pro');
+const fromName = () => process.env.EMAIL_FROM_NAME ?? ((globalSettings.email?.fromName as string) || 'SweepPro');
+const emailEnabled = () => globalSettings.email?.enabled !== false;
+const notifEmailEnabled = () => globalSettings.notifications?.emailEnabled !== false;
 
 /** In-memory capture of every email this process — used by tests and the dev console. */
 export const emailOutbox: { to: string; subject: string; text: string; status: 'logged' | 'sent' | 'failed'; error?: string; attachmentCount?: number; at: Date }[] = [];
@@ -207,6 +222,11 @@ function textToHtml(text: string): string {
 }
 
 export async function sendEmail(opts: EmailOptions): Promise<{ ok: boolean; error?: string; status: 'logged' | 'sent' | 'failed' }> {
+  if (!emailEnabled()) {
+    emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'logged', attachmentCount: opts.attachments?.length ?? 0, at: new Date() });
+    logger.info(`[email:disabled] To: ${opts.to} | Subject: ${opts.subject} — suppressed by Global Settings`);
+    return { ok: true, status: 'logged' };
+  }
   const mailer = getMailer();
   if (!mailer) {
     // Dev fallback: log instead of send so the app works with zero config.
@@ -217,11 +237,12 @@ export async function sendEmail(opts: EmailOptions): Promise<{ ok: boolean; erro
   const html = opts.html ?? wrapHtml(opts.subject.replace(/^SweepPro — /, ''), textToHtml(opts.text));
   try {
     await withRetry(() => mailer.sendMail({
-      from: `"${FROM_NAME}" <${FROM_ADDRESS}>`,
+      from: `"${fromName()}" <${fromAddress()}>`,
       to: opts.to,
       subject: opts.subject,
       text: opts.text,
       html,
+      ...(globalSettings.email?.replyTo ? { replyTo: globalSettings.email.replyTo as string } : {}),
       ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
     }));
     emailOutbox.push({ to: opts.to, subject: opts.subject, text: opts.text, status: 'sent', attachmentCount: opts.attachments?.length ?? 0, at: new Date() });
@@ -243,6 +264,10 @@ export async function sendRequiredEmail(opts: EmailOptions): Promise<{ ok: boole
 
 // Convenience: send a one-liner notification email
 export async function sendNotificationEmail(to: string, title: string, detail: string) {
+  if (!notifEmailEnabled()) {
+    logger.info(`[email:notif-disabled] ${title} → ${to} — suppressed by Global Settings`);
+    return { ok: true, status: 'logged' as const };
+  }
   return sendEmail({
     to,
     subject: `SweepPro — ${title}`,
@@ -265,16 +290,21 @@ export function authEmailHtml(action: string, url: string, validityNote: string)
 
 const TWILIO_SID = process.env.TWILIO_ACCOUNT_SID;
 const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN;
-const TWILIO_FROM = process.env.TWILIO_FROM_NUMBER ?? process.env.TWILIO_SENDER_ID ?? 'SWEEPPRO';
+const twilioFrom = () => process.env.TWILIO_FROM_NUMBER ?? process.env.TWILIO_SENDER_ID ?? ((globalSettings.sms?.senderId as string) || 'SWEEPPRO');
+const smsEnabled = () => globalSettings.sms?.enabled !== false && globalSettings.notifications?.smsEnabled !== false;
 
 export async function sendSms(to: string, body: string): Promise<{ ok: boolean; error?: string }> {
+  if (!smsEnabled()) {
+    console.log(`[sms:disabled] To: ${to} | ${body} — suppressed by Global Settings`);
+    return { ok: true };
+  }
   if (!TWILIO_SID || !TWILIO_TOKEN) {
     console.log(`[sms:dev] To: ${to} | ${body}`);
     return { ok: true };
   }
   try {
     const endpoint = `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`;
-    const params = new URLSearchParams({ To: to, From: TWILIO_FROM, Body: body });
+    const params = new URLSearchParams({ To: to, From: twilioFrom(), Body: body });
     const res = await withRetry(() => fetch(endpoint, {
       method: 'POST',
       headers: {

@@ -12,6 +12,7 @@
 
 import { createHmac, randomUUID } from 'node:crypto';
 import { CONFIG } from './config.js';
+import { globalSettings } from './store.js';
 
 export interface WebhookRegistration {
   id: string;
@@ -41,7 +42,15 @@ export interface WebhookDelivery {
 }
 
 const GLOBAL_SECRET = process.env.WEBHOOK_SECRET ?? 'sweeppro-webhook-secret-change-me';
-const TIMEOUT_MS = parseInt(process.env.WEBHOOK_TIMEOUT_MS ?? String(CONFIG.api.webhookTimeoutSec * 1000), 10) || 10_000;
+// Delivery timeout: WEBHOOK_TIMEOUT_MS env wins, then Admin → Global Settings →
+// API webhookTimeoutSec, then the deployment default. Resolved per attempt so
+// admin changes apply without a restart.
+function webhookTimeoutMs(): number {
+  const env = parseInt(process.env.WEBHOOK_TIMEOUT_MS ?? '', 10);
+  if (env > 0) return env;
+  const fromSettings = Number(globalSettings.api?.webhookTimeoutSec);
+  return (fromSettings > 0 ? fromSettings * 1000 : 0) || CONFIG.api.webhookTimeoutSec * 1000 || 10_000;
+}
 const MAX_RETRIES = 3;
 const BASE_BACKOFF_MS = 2_000;
 const MAX_BACKOFF_MS = 30_000;
@@ -80,7 +89,7 @@ async function deliver(reg: WebhookRegistration, event: string, payload: string,
     entry.attempts = attempt;
     const sig = sign(payload, secret);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), webhookTimeoutMs());
     try {
       const res = await fetch(reg.url, {
         method: 'POST',

@@ -522,7 +522,7 @@ export const globalSettings: GlobalSettings = {
     dateFormat: 'MM/DD/YYYY', numberFormat: '1,234.56', firstDayOfWeek: 'monday',
   },
   email: {
-    enabled: true, provider: 'smtp', smtpHost: 'smtp.sendgrid.net', smtpPort: 587,
+    enabled: true, provider: 'smtp', smtpHost: '', smtpPort: 587,
     smtpUser: 'apikey', encryption: 'tls',
     fromAddress: 'notifications@sweep.pro', fromName: 'SweepPro', replyTo: 'no-reply@sweep.pro',
   },

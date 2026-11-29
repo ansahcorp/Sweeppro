@@ -29,6 +29,12 @@ describe('GET /api/public/branding — unauthenticated', () => {
       primaryColor: expect.any(String),
       accentColor: expect.any(String),
       loginHeroHeadline: expect.any(String),
+      legal: expect.objectContaining({
+        termsUrl: expect.any(String),
+        privacyUrl: expect.any(String),
+        dpaUrl: expect.any(String),
+        cookieBannerEnabled: expect.any(Boolean),
+      }),
     });
   });
 
@@ -49,7 +55,7 @@ describe('GET /api/public/branding — unauthenticated', () => {
       }
     }
     // Field whitelist enforced structurally.
-    const allowed = new Set(['platformName', 'tagline', 'logoUrl', 'faviconUrl', 'primaryColor', 'accentColor', 'loginHeroHeadline']);
+    const allowed = new Set(['platformName', 'tagline', 'logoUrl', 'faviconUrl', 'primaryColor', 'accentColor', 'loginHeroHeadline', 'legal']);
     for (const k of Object.keys(res.body)) expect(allowed.has(k)).toBe(true);
   });
 

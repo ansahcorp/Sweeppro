@@ -78,7 +78,7 @@ import {
   recordReconciliationException, listReconciliationExceptions, transitionReconciliationException,
   wireReconciliationSink, EXCEPTION_TRANSITIONS, type ReconciliationExceptionDraft,
 } from './reconciliation.js';
-import { smtpHealth, testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer } from './mailer.js';
+import { smtpHealth, testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer, resetMailerForTests } from './mailer.js';
 import { dispatchWebhook, generateWebhookSecret, webhookDeliveries, pingWebhook, redeliverWebhook, type WebhookRegistration } from './webhooks.js';
 import { openApiSpec, adminOpenApiSpec } from './openapi.js';
 import { getRepoMarketSnapshot, warmRepoMarketCache } from './repoMarket.js';
@@ -165,10 +165,22 @@ const app = express();
 // Security: restrictive CORS (no wildcard), hardened security headers
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:4173')
   .split(',').map(o => o.trim()).filter(Boolean);
+const corsOrigins = () => {
+  const extra = String((globalSettings.api?.corsOrigins as string) ?? '').split(',').map(o => o.trim()).filter(Boolean);
+  return new Set([...ALLOWED_ORIGINS, ...extra]);
+};
 app.use(cors({
-  origin: (origin, cb) => cb(null, !origin || ALLOWED_ORIGINS.includes(origin)),
+  origin: (origin, cb) => cb(null, !origin || corsOrigins().has(origin)),
   methods: ['GET', 'POST', 'PATCH', 'DELETE'],
 }));
+// Admin-configured IP allowlist (Global Settings → Security). Empty = no restriction.
+app.use((req, res, next) => {
+  const list = String((globalSettings.security?.ipAllowlist as string) ?? '').split(',').map(o => o.trim()).filter(Boolean);
+  if (list.length && req.path.startsWith('/api') && !list.includes(req.ip ?? '')) {
+    return res.status(403).json({ error: 'Access denied from this address' });
+  }
+  next();
+});
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -264,7 +276,10 @@ setInterval(() => {
 
 app.use((req, res, next) => {
   const ip = req.ip ?? 'unknown';
-  if (!rateLimit(`g:${ip}`, 120, 60_000)) return res.status(429).json({ error: 'Too many requests — slow down' });
+  const api = globalSettings.api as { rateLimitPerMin?: number; burstLimit?: number } | undefined;
+  if (!rateLimit(`g:${ip}`, Math.max(10, Number(api?.rateLimitPerMin) || 120), 60_000)) return res.status(429).json({ error: 'Too many requests — slow down' });
+  // Burst ceiling: short-window cap from Global Settings → API (default 300/10s).
+  if (!rateLimit(`gb:${ip}`, Math.max(10, Number(api?.burstLimit) || 300), 10_000)) return res.status(429).json({ error: 'Burst limit exceeded — slow down' });
   next();
 });
 
@@ -4757,6 +4772,10 @@ app.patch('/api/admin/global-settings', auth, requireRole('admin'), (req: Reques
     }
     body.pricing.plans = plans;
   }
+  // Email endpoint/enabled/from changes take effect on the next send — drop
+  // the cached transport so smtpEndpoint() re-resolves from the new settings.
+  if (body.email) resetMailerForTests();
+  markDirty(); // settings persist through the shared data file
   appendAudit(req.userId!, 'global_settings.updated', 'global_settings', Object.keys(body).join(','));
   res.json(globalSettings);
 });
@@ -4775,6 +4794,12 @@ app.get('/api/public/branding', (_req, res) => {
     primaryColor: b.primaryColor,
     accentColor: b.accentColor,
     loginHeroHeadline: b.loginHeroHeadline,
+    legal: {
+      termsUrl: globalSettings.legal?.termsUrl ?? '',
+      privacyUrl: globalSettings.legal?.privacyUrl ?? '',
+      dpaUrl: globalSettings.legal?.dpaUrl ?? '',
+      cookieBannerEnabled: globalSettings.legal?.cookieBannerEnabled ?? true,
+    },
   };
   res.json(branding);
 });
@@ -5867,15 +5892,25 @@ export function notificationDeepLink(kind: AppNotification['kind'] | string, tit
 function notify(userId: string, kind: AppNotification['kind'], title: string, detail: string) {
   const id = `nt${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
   const link = notificationDeepLink(kind, title, detail);
-  prisma.notification.create({ data: { id, userId, type: kind, title, detail, link, read: false } }).catch(() => {});
-  notifications.unshift({
-    id,
-    userId, kind, title, detail, link, at: new Date().toISOString(), read: false,
-  });
-  // Real-time charts: every notification-worthy moment also pushes a fresh
-  // balance snapshot to the user's open SSE stream, so dashboards tick within
-  // a second instead of waiting for the next poll interval.
-  pushSseEvent(userId, 'wallet.update', realtimeSnapshotFor(userId));
+  // Global Settings → Notifications → inAppEnabled gates the in-app row, the
+  // SSE tick and browser push. Webhook dispatch below is unaffected — those
+  // are user-registered integrations, not notifications.
+  if (globalSettings.notifications?.inAppEnabled !== false) {
+    prisma.notification.create({ data: { id, userId, type: kind, title, detail, link, read: false } }).catch(() => {});
+    notifications.unshift({
+      id,
+      userId, kind, title, detail, link, at: new Date().toISOString(), read: false,
+    });
+    // Real-time charts: every notification-worthy moment also pushes a fresh
+    // balance snapshot to the user's open SSE stream, so dashboards tick within
+    // a second instead of waiting for the next poll interval.
+    pushSseEvent(userId, 'wallet.update', realtimeSnapshotFor(userId));
+    // Browser push (Web Push / VAPID): best-effort fire-and-forget parallel to
+    // the in-app row and SSE ping. push.ts no-ops when WEB_PUSH_* is unset or
+    // the user has no subscriptions — a misconfigured push must never delay or
+    // break the notification write above.
+    void sendPushToUser(userId, { title, body: detail, link: link ?? undefined, tag: kind }).catch(() => {});
+  }
   // Fire outbound webhooks for actionable events
   const eventMap: Partial<Record<AppNotification['kind'], string>> = {
     sweep: 'sweep.completed', alert: 'platform.alert',
@@ -5895,11 +5930,6 @@ function notify(userId: string, kind: AppNotification['kind'], title: string, de
       dispatchWebhook(allHooksFor(userId), event, { userId, title, detail });
     }
   }
-  // Browser push (Web Push / VAPID): best-effort fire-and-forget parallel to
-  // the in-app row and SSE ping. push.ts no-ops when WEB_PUSH_* is unset or
-  // the user has no subscriptions — a misconfigured push must never delay or
-  // break the notification write above.
-  void sendPushToUser(userId, { title, body: detail, link: link ?? undefined, tag: kind }).catch(() => {});
 }
 
 // Hand the feature router the live notify/SSE/webhook helpers (all defined above).
@@ -6320,6 +6350,7 @@ loadPersistedData({
   reconciliationExceptions: { arr: reconciliationExceptions },
   platformWebhooks:  { arr: platformWebhooks },
   providerConfig:    { obj: providerStore as unknown as Record<string, unknown> },
+  globalSettings:     { obj: globalSettings as unknown as Record<string, unknown> },
   scimConnections:   { arr: scimConnections },
   legalDocs:         { obj: legalDocs as unknown as Record<string, unknown> },
 });
@@ -6392,6 +6423,7 @@ wirePersistence({
   repoOrders, repoTrades, repoLedger, repoPortfolios,
   oauthClients, platformWebhooks,
   providerConfig: providerStore,
+  globalSettings,
   // SSO secrets are vaulted at rest — the persisted shape is produced by the
   // dedicated codec (ssoConfigsSerializable), not the raw plaintext array.
   ssoConfigsWithVaultedSecrets: { get: ssoConfigsSerializable } as unknown as typeof ssoConfigs,
