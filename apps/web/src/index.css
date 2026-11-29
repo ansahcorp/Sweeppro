@@ -2,34 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
-/* SweepPro brand tokens — "premium & trustworthy" forest green system */
+/* SweepPro brand tokens — "trust" system: calm neutrals, deep-green brand.
+   Applied globally (marketing + auth + all portals); see docs/design/
+   trust-theme-mock.html for the proposal this implements. */
 :root {
-  --green-deep: #0B3D2E;   /* header on scroll, dark sections, footer */
-  --green-mid: #146C43;    /* gradient stops, secondary accents */
-  --green-accent: #3EB655; /* primary CTA, links, active states, icons */
-  --green-neon: #7CFFB2;   /* micro-interactions ONLY: pulses, live-status glows */
+  --green-deep: #0B3D2E;   /* dark sections, footer */
+  --green-mid: #146C43;
+  --green-accent: #3EB655;
+  --green-neon: #7CFFB2;
 
-  --c-bg: 246 250 247;     /* #F6FAF7 */
+  --c-bg: 246 247 245;     /* #F6F7F5 — neutral-warm canvas */
   --c-surface: 255 255 255;
-  --c-raised: 240 247 242; /* #F0F7F2 */
-  --c-border: 216 231 222;
-  --c-text: 15 36 25;      /* #0F2419 */
-  --c-muted: 91 107 99;    /* #5B6B63 */
-  --c-accent: 62 182 85;   /* #3EB655 */
+  --c-raised: 240 242 239; /* #F0F2EF */
+  --c-border: 226 230 225; /* #E2E6E1 hairline */
+  --c-text: 20 32 26;      /* #14201A */
+  --c-muted: 95 111 102;   /* #5F6F66 */
+  --c-accent: 15 81 50;    /* #0F5132 — deep green brand */
   --c-accent2: 20 108 67;  /* #146C43 */
-  --c-neon: 124 255 178;   /* #7CFFB2 */
+  --c-neon: 29 122 79;     /* desaturated — decorative glows stay quiet */
 }
 
 .dark {
-  --c-bg: 7 21 15;
-  --c-surface: 11 36 27;   /* green-deep adjacent */
-  --c-raised: 15 48 35;
-  --c-border: 28 70 54;
-  --c-text: 233 245 238;
-  --c-muted: 138 166 155;  /* #8AA69B */
+  --c-bg: 9 17 13;
+  --c-surface: 17 26 21;
+  --c-raised: 24 36 29;
+  --c-border: 38 52 44;
+  --c-text: 226 236 230;
+  --c-muted: 148 166 156;
   --c-accent: 62 182 85;
   --c-accent2: 99 213 131;
-  --c-neon: 124 255 178;
+  --c-neon: 110 190 150;
 }
 
 body {
@@ -82,31 +84,30 @@ h1, h2, h3, .font-heading {
 
 @layer components {
   .card {
-    @apply bg-surface border border-border rounded-2xl shadow-card;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+    @apply bg-surface border border-border rounded-[10px] shadow-card;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-raised px-4 py-2.5 text-sm font-semibold text-text transition hover:border-accent/50;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-raised px-4 py-2.5 text-sm font-semibold text-text transition hover:border-accent/50;
   }
   .input {
-    @apply w-full rounded-xl border border-border bg-raised px-3.5 py-2.5 text-sm text-text outline-none transition placeholder:text-muted focus:border-accent/60 focus:ring-2 focus:ring-accent/20;
+    @apply w-full rounded-lg border border-border bg-raised px-3.5 py-2.5 text-sm text-text outline-none transition placeholder:text-muted focus:border-accent/60 focus:ring-2 focus:ring-accent/20;
   }
   .label {
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted;
   }
   .badge {
-    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
+    @apply inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold;
   }
 }
 
 /* ---- Motion utilities (all covered by the reduced-motion kill-switch below) ---- */
 .glass-panel {
-  @apply border border-border bg-raised/60 backdrop-blur-md rounded-2xl;
+  @apply border border-border bg-raised rounded-[10px];
 }
-.dark .glass-panel { background: rgb(var(--c-raised) / 0.45); }
 
 /* Animated gradient sweep for loading skeletons / highlight cards */
 .shimmer-bg {
@@ -136,78 +137,28 @@ h1, h2, h3, .font-heading {
 .reveal-slide-left { transform: translateX(-32px); }
 .reveal-slide-right { transform: translateX(32px); }
 
-/* Neon is reserved for micro-interactions — tiny animated details only */
+/* Status dots stay quiet — a calm green marker, no glow */
 .neon-dot {
-  background: var(--green-neon);
-  box-shadow: 0 0 8px var(--green-neon);
+  background: #4C9A6E;
   border-radius: 9999px;
 }
 .neon-glow {
-  color: var(--green-neon);
-  text-shadow: 0 0 12px rgba(124, 255, 178, 0.45);
+  color: rgb(var(--c-accent2));
 }
 .dark-section {
+  --c-accent: 124 255 178;   /* legible mint accents on the deep-green panel */
+  --c-accent2: 149 255 200;
+  --c-neon: 124 255 178;
   background: var(--green-deep);
   color: #E9F5EE;
 }
 
+/* Ledger-grade numerals in every data table */
+table { font-variant-numeric: tabular-nums; }
+
 /* Type scale anchors */
 .h1-hero { font-size: clamp(2.5rem, 5vw, 3.75rem); line-height: 1.08; letter-spacing: -0.02em; }
 .h2-section { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.15; letter-spacing: -0.015em; }
-
-/* ── Portal trust theme ──────────────────────────────────────────────────────
-   Authenticated portals (/app, /manager, /admin) get a restrained treatment:
-   calm neutral surfaces, deep-green brand, hairline borders, tabular data, no
-   glow. Landing/marketing pages keep the energetic theme. Scoped via the
-   .portal-trust class on the Layout root — unlayered rules below intentionally
-   outrank Tailwind's layered utilities within the portal subtree only. */
-.portal-trust {
-  --c-bg: 246 247 245;      /* #F6F7F5 — neutral-warm canvas */
-  --c-surface: 255 255 255;
-  --c-raised: 240 242 239;  /* #F0F2EF */
-  --c-border: 226 230 225;  /* #E2E6E1 hairline */
-  --c-text: 20 32 26;       /* #14201A */
-  --c-muted: 95 111 102;    /* #5F6F66 */
-  --c-accent: 15 81 50;     /* #0F5132 — deep green brand */
-  --c-accent2: 20 108 67;   /* #146C43 */
-  --c-neon: 29 122 79;      /* desaturated — neon glows die in portals */
-}
-.dark .portal-trust {
-  --c-bg: 9 17 13;
-  --c-surface: 17 26 21;
-  --c-raised: 24 36 29;
-  --c-border: 38 52 44;
-  --c-text: 226 236 230;
-  --c-muted: 148 166 156;
-  --c-accent: 62 182 85;
-  --c-accent2: 99 213 131;
-  --c-neon: 110 190 150;
-}
-
-/* Tighter radii + quieter elevation inside portals */
-.portal-trust .card {
-  border-radius: 10px;
-  box-shadow: 0 1px 2px rgb(16 42 30 / 0.05);
-}
-.portal-trust .btn-primary,
-.portal-trust .btn-ghost,
-.portal-trust .input { border-radius: 8px; }
-.portal-trust .badge { border-radius: 5px; }
-.portal-trust .glass-panel {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  background: rgb(var(--c-raised));
-}
-.portal-trust .neon-dot {
-  background: #5FA97E;
-  box-shadow: none;
-}
-.portal-trust .neon-glow {
-  color: rgb(var(--c-muted));
-  text-shadow: none;
-}
-/* Ledger-grade numerals across every portal table */
-.portal-trust table { font-variant-numeric: tabular-nums; }
 
 /* Accessibility: respect reduced-motion — disable non-essential animation */
 @media (prefers-reduced-motion: reduce) {

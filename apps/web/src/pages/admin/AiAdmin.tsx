@@ -100,7 +100,7 @@ export default function AiAdmin() {
                   <td className="px-4 py-3">
                     {a.status === 'pending' && (
                       <div className="flex items-center gap-2">
-                        <button className="rounded bg-green-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={approve.isPending} onClick={() => approve.mutate(a.id)}>Approve</button>
+                        <button className="rounded bg-accent px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={approve.isPending} onClick={() => approve.mutate(a.id)}>Approve</button>
                         <input className="w-28 rounded border border-border bg-transparent px-2 py-1 text-xs" placeholder="deny note" value={denyNote[a.id] ?? ''} onChange={e => setDenyNote(s => ({ ...s, [a.id]: e.target.value }))} />
                         <button className="rounded bg-red-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={deny.isPending} onClick={() => deny.mutate({ id: a.id, note: denyNote[a.id] || undefined })}>Deny</button>
                       </div>
@@ -164,7 +164,7 @@ export default function AiAdmin() {
                     {s}
                   </label>
                 ))}
-                <button className="rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={mint.isPending} onClick={() => mint.mutate()}>Mint</button>
+                <button className="rounded bg-accent px-3 py-1 text-xs font-semibold text-white disabled:opacity-50" disabled={mint.isPending} onClick={() => mint.mutate()}>Mint</button>
               </div>
               {minted && (
                 <div className="mt-2 rounded border border-gold/40 bg-gold/10 p-2">

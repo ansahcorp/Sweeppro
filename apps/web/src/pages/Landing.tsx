@@ -57,8 +57,6 @@ export default function Landing() {
 
       {/* Hero */}
       <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute -right-40 -top-40 h-[28rem] w-[28rem] animate-float rounded-full bg-accent/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-40 -left-40 h-[28rem] w-[28rem] animate-float-slow rounded-full bg-accent2/10 blur-3xl" />
         <div className="mx-auto max-w-6xl px-6 py-24 text-center md:py-32">
           <div className="mx-auto mb-6 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">
             <Sparkles className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" /> Engine-powered liquidity management
@@ -80,7 +78,7 @@ export default function Landing() {
               ['$44M', 'Swept every night'],
               ['06:00', 'Funds back daily'],
             ].map(([v, l], i) => (
-              <Reveal key={l} variant="scale-in" delay={i * 120} className="card p-5 transition hover:-translate-y-1 hover:border-accent/40">
+              <Reveal key={l} variant="scale-in" delay={i * 120} className="card p-5 transition hover:border-accent/40">
                 <div className="text-2xl font-extrabold text-accent md:text-3xl">{v}</div>
                 <div className="mt-1 text-xs text-muted md:text-sm">{l}</div>
               </Reveal>
@@ -120,7 +118,7 @@ export default function Landing() {
           </div>
           <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f, i) => (
-              <Reveal key={f.title} variant="fade-up" delay={(i % 3) * 120} className="card group p-6 transition hover:-translate-y-1 hover:border-accent/40">
+              <Reveal key={f.title} variant="fade-up" delay={(i % 3) * 120} className="card p-6 transition hover:border-accent/40">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent"><f.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
                 <h3 className="mt-4 font-bold">{f.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{f.desc}</p>
@@ -173,7 +171,7 @@ export default function Landing() {
           </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {PLANS.map((p, i) => (
-              <Reveal key={p.name} variant="scale-in" delay={i * 130} className={`card p-6 transition hover:-translate-y-1 ${p.featured ? 'border-accent/50 ring-1 ring-accent/20' : ''}`}>
+              <Reveal key={p.name} variant="scale-in" delay={i * 130} className={`card p-6 transition hover:border-accent/40 ${p.featured ? 'border-accent/50 ring-1 ring-accent/20' : ''}`}>
                 {p.featured && (
                   <div className="mb-3 inline-flex rounded-full bg-accent/10 px-3 py-1 text-xs font-bold text-accent">Most popular</div>
                 )}

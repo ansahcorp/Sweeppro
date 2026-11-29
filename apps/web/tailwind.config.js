@@ -22,7 +22,7 @@ export default {
         heading: ['Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        card: '0 1px 3px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.06)',
+        card: '0 1px 2px rgb(16 42 30 / 0.05)',
       },
       keyframes: {
         float: {

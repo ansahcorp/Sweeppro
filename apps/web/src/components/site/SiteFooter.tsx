@@ -89,7 +89,7 @@ export default function SiteFooter() {
               returned with interest by morning.
             </p>
             <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent">
-              <span className="neon-dot h-1.5 w-1.5 animate-pulse" /> All systems operational
+              <span className="neon-dot h-1.5 w-1.5" /> All systems operational
             </div>
           </div>
           {COLUMNS.map((col, i) => (

@@ -38,7 +38,7 @@ export default function AuthLayout({ title, subtitle, children, footer, wide }: 
         <Link to="/" className="flex items-center gap-3 [&]:text-white">
           {brand?.logoUrl
             ? <img src={brand.logoUrl} alt="" className="h-10 w-10 rounded-xl object-contain" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
-            : <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-lg font-extrabold text-white">S</div>}
+            : <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neon font-extrabold text-greendeep">S</div>}
           <span className="font-heading text-lg font-extrabold tracking-tight">{platformName}</span>
         </Link>
         <div className="max-w-md">
@@ -57,10 +57,9 @@ export default function AuthLayout({ title, subtitle, children, footer, wide }: 
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs text-white/40">
-          <span className="neon-dot h-1.5 w-1.5 animate-pulse" />
+          <span className="neon-dot h-1.5 w-1.5" />
           SOC 2 · ISO 27001 · GDPR · AES-256-GCM encrypted
         </div>
-        <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-accent/10 blur-3xl" />
       </div>
 
       {/* Form panel */}

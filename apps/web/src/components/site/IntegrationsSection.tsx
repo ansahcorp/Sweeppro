@@ -73,21 +73,18 @@ const GROUPS: IntegrationGroup[] = [
 const MARQUEE_A = ['Plaid', 'Salt Edge', 'Mono', 'Kyriba', 'FIS Quantum', 'QuickBooks', 'Xero', 'Bloomberg'];
 const MARQUEE_B = ['Salesforce', 'HubSpot', 'Zoho', 'Refinitiv', 'FactSet', 'Fiserv', 'GTreasury', 'NetSuite'];
 
-function MarqueeRow({ items, reverse = false }: { items: string[]; reverse?: boolean }) {
-  const doubled = [...items, ...items];
+function PartnerRow({ items }: { items: string[] }) {
   return (
-    <div className="marquee-mask marquee-paused overflow-hidden">
-      <div className={`flex w-max gap-4 pr-4 ${reverse ? 'animate-marquee-reverse' : 'animate-marquee-slow'}`}>
-        {doubled.map((name, i) => (
-          <div
-            key={`${name}-${i}`}
-            className="glass-panel flex shrink-0 items-center gap-2.5 px-5 py-3 transition-transform duration-300 hover:-translate-y-1"
-          >
-            <span className="h-2 w-2 rounded-full bg-accent/60" aria-hidden="true" />
-            <span className="font-heading text-sm font-bold tracking-wide text-muted">{name}</span>
-          </div>
-        ))}
-      </div>
+    <div className="flex flex-wrap justify-center gap-3">
+      {items.map(name => (
+        <div
+          key={name}
+          className="glass-panel flex items-center gap-2.5 px-5 py-3"
+        >
+          <span className="h-2 w-2 rounded-full bg-accent/60" aria-hidden="true" />
+          <span className="font-heading text-sm font-bold tracking-wide text-muted">{name}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -95,14 +92,10 @@ function MarqueeRow({ items, reverse = false }: { items: string[]; reverse?: boo
 export default function IntegrationsSection() {
   return (
     <section className="relative overflow-hidden border-t border-border">
-      {/* floating accent blobs */}
-      <div className="pointer-events-none absolute -left-32 top-10 h-72 w-72 animate-float-slow rounded-full bg-accent/10 blur-3xl" />
-      <div className="pointer-events-none absolute -right-32 bottom-10 h-72 w-72 animate-float rounded-full bg-accent2/10 blur-3xl" />
-
       <div className="relative mx-auto max-w-6xl px-6 py-20">
         <Reveal className="mx-auto max-w-2xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">
-            <span className="neon-dot h-1.5 w-1.5 animate-pulse-glow" aria-hidden="true" />
+            <span className="neon-dot h-1.5 w-1.5" aria-hidden="true" />
             12+ systems · 40+ banks · live data
           </div>
           <h2 className="h2-section mt-4 font-extrabold font-heading">Plugs into the stack you already run</h2>
@@ -112,17 +105,16 @@ export default function IntegrationsSection() {
           </p>
         </Reveal>
 
-        {/* Marquee rows */}
+        {/* Partner rows */}
         <Reveal variant="fade-up" delay={100} className="mt-12 space-y-4">
-          <MarqueeRow items={MARQUEE_A} />
-          <MarqueeRow items={MARQUEE_B} reverse />
+          <PartnerRow items={MARQUEE_A} />
+          <PartnerRow items={MARQUEE_B} />
         </Reveal>
 
         {/* Category cards with featured integration */}
         <div className="mt-12 grid gap-5 md:grid-cols-2">
           {GROUPS.map((g, i) => (
-            <Reveal key={g.key} variant="scale-in" delay={i * 120} className="card group relative overflow-hidden p-6 transition hover:border-accent/40">
-              <div className="pointer-events-none absolute inset-0 shimmer-bg opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
+            <Reveal key={g.key} variant="scale-in" delay={i * 120} className="card relative overflow-hidden p-6 transition hover:border-accent/40">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 text-accent"><g.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></span>
