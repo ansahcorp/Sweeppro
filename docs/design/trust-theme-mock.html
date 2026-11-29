@@ -136,6 +136,47 @@
   html.dark .hero { background:linear-gradient(120deg,#0d241a,#123524); }
 
   .empty-note { text-align:center; color:var(--faint); font-size:12px; padding:26px 0; }
+
+  /* ── Landing page mock ─────────────────────────────────────────────────── */
+  .landing-mode .app { grid-template-columns:1fr; }
+  .landing-mode .side { display:none; }
+  .landnav { display:flex; align-items:center; gap:22px; padding:14px 26px;
+    background:var(--surface); border-bottom:1px solid var(--border); position:sticky; top:49px; z-index:20; }
+  .landnav .links { display:flex; gap:18px; font-size:12.5px; color:var(--muted); }
+  .landnav .links a { text-decoration:none; }
+  .landnav .links a:hover { color:var(--text); }
+  .landnav .sp { flex:1; }
+  .land-hero { text-align:center; padding:64px 26px 48px; }
+  .land-hero .eyebrow { font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--brand); }
+  .land-hero h1 { font-size:34px; font-weight:750; letter-spacing:-0.02em; margin:12px auto 14px; max-width:720px; line-height:1.15; }
+  .land-hero p { font-size:14px; color:var(--muted); max-width:560px; margin:0 auto 26px; line-height:1.6; }
+  .featgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:14px; }
+  .featgrid .card h3 { display:flex; align-items:center; gap:8px; }
+  .featgrid .fico { width:28px; height:28px; border-radius:7px; background:var(--soft); color:var(--brand);
+    display:flex; align-items:center; justify-content:center; font-size:13px; flex:none; }
+  .steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; counter-reset:step; }
+  .step { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:18px;
+    box-shadow:var(--shadow); position:relative; }
+  .step::before { counter-increment:step; content:counter(step); position:absolute; top:14px; right:16px;
+    font-size:20px; font-weight:800; color:var(--soft); }
+  .step h3 { font-size:13px; font-weight:650; color:var(--brand-ink); margin-bottom:5px; }
+  .step p { font-size:12px; color:var(--muted); line-height:1.55; }
+  .logo-strip { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; padding:8px 0 4px; }
+  .logo-strip span { font-size:11.5px; font-weight:600; color:var(--faint); border:1px solid var(--border);
+    border-radius:6px; padding:6px 12px; background:var(--surface); }
+  .land-cta { text-align:center; border-radius:12px; padding:38px 26px; margin-top:14px;
+    background:linear-gradient(120deg,#0b3d2e,#0f5132); color:#e9f5ee; }
+  .land-cta h2 { font-size:19px; font-weight:700; }
+  .land-cta p { font-size:12.5px; color:#bcd8c9; margin:6px auto 18px; max-width:480px; }
+  html.dark .land-cta { background:linear-gradient(120deg,#0d241a,#123524); }
+  .landfoot { border-top:1px solid var(--border); margin-top:34px; padding:26px; display:grid;
+    grid-template-columns:2fr 1fr 1fr 1fr; gap:22px; background:var(--surface); }
+  .landfoot h4 { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--faint); margin-bottom:10px; }
+  .landfoot a { display:block; font-size:12px; color:var(--muted); text-decoration:none; padding:3px 0; }
+  .landfoot a:hover { color:var(--text); }
+  .landfoot .brand { margin-bottom:8px; }
+  .landfoot .fine { font-size:11px; color:var(--faint); margin-top:8px; }
+  @media (max-width:900px){ .landfoot{grid-template-columns:1fr 1fr} }
 </style>
 </head>
 <body>
@@ -403,12 +444,84 @@ function findTab(portal,to){
 
 function renderSwitch(){
   $('#portalSwitch').innerHTML=Object.values(PORTALS).map(p=>
-    `<button class="${p.key===state.portal?'on':''}" data-p="${p.key}">${p.title.replace(' Portal','')}</button>`).join('');
+    `<button class="${p.key===state.portal?'on':''}" data-p="${p.key}">${p.title.replace(' Portal','')}</button>`).join('')
+    + `<button class="${state.portal==='s'?'on':''}" data-p="s">Website</button>`;
   [...$('#portalSwitch').children].forEach(b=>b.onclick=()=>{
-    state.portal=b.dataset.p; state.section=0; state.tab=0;
+    state.portal=b.dataset.p;
+    if(state.portal==='s'){ location.hash='#/s'; render(); return; }
+    state.section=0; state.tab=0;
     location.hash='#/'+state.portal+PORTALS[state.portal].home;
     render();
   });
+}
+
+/* ── Landing page (marketing site) mock ──────────────────────────────────── */
+function landingHTML(){
+  const feat=[
+    ['⟲','Automatic sweeps','Rules trigger nightly — excess cash moves to yield without you touching it.'],
+    ['◈','Smart allocation','Funds split across money-market, repo, T-bill and credit portfolios by rule.'],
+    ['✓','Bank-grade security','256-bit encryption, granular roles, full audit trail on every movement.'],
+    ['↗','Real-time visibility','Live balances, sweep status and interest accrual across every account.'],
+    ['▤','Institutional reports','PDF reports with charts, executive summaries and scheduled delivery.'],
+    ['⚙','Developer-first','REST API, webhooks and scoped API keys for every workflow you build.'],
+  ];
+  const steps=[
+    ['Connect','Link bank accounts via Plaid, Mono or Salt Edge — read-only, secured.'],
+    ['Set rules','Choose thresholds, schedules and target portfolios per account.'],
+    ['Earn overnight','Sweeps execute automatically; interest lands in your ledger nightly.'],
+  ];
+  return `
+  <nav class="landnav">
+    <div class="brand"><i>S</i>SweepPro</div>
+    <div class="links"><a href="#">Product</a><a href="#">Features</a><a href="#">Developers</a><a href="#">Pricing</a><a href="#">Help</a></div>
+    <div class="sp"></div>
+    <button class="btn ghost" style="padding:6px 12px">Sign in</button>
+    <button class="btn pri" style="padding:7px 14px">Get started</button>
+  </nav>
+  <div style="padding:0 26px 60px;max-width:1080px;margin:0 auto">
+    <div class="land-hero">
+      <div class="eyebrow">Engine-powered overnight liquidity</div>
+      <h1>Turn idle cash into earning assets — automatically.</h1>
+      <p>SweepPro moves excess funds into high-yield portfolios every night and returns them before you need them. Set the rules once; the engine runs the rest.</p>
+      <div class="row" style="justify-content:center">
+        <button class="btn pri" style="padding:9px 18px;font-size:13px">Start earning tonight</button>
+        <button class="btn sec" style="padding:9px 18px;font-size:13px">See how it works</button>
+      </div>
+      <div class="logo-strip" style="margin-top:30px">
+        <span>Plaid</span><span>Mono</span><span>Salt Edge</span><span>BNY Mellon</span><span>QuickBooks</span><span>Xero</span>
+      </div>
+    </div>
+
+    <div class="grid kpis" style="margin-bottom:18px">
+      ${[['$96.4M','swept daily'],['99.97%','settlement rate'],['312','organizations'],['0','security incidents']].map(k=>`<div class="kpi" style="text-align:center"><div class="val" style="font-size:24px">${k[0]}</div><div class="lbl" style="margin-top:4px">${k[1]}</div></div>`).join('')}
+    </div>
+
+    <div class="grid" style="margin-bottom:14px">
+      <div class="card"><h3>How it works</h3><div class="sub">Three steps to overnight yield</div>
+        <div class="steps">
+          ${steps.map(s=>`<div class="step"><h3>${s[0]}</h3><p>${s[1]}</p></div>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="featgrid" style="margin-bottom:14px">
+      ${feat.map(f=>`<div class="card"><h3><span class="fico">${f[0]}</span>${f[1]}</h3><p style="font-size:12px;color:var(--muted);line-height:1.55">${f[2]}</p></div>`).join('')}
+    </div>
+
+    <div class="land-cta">
+      <h2>Your idle cash is costing you yield every night.</h2>
+      <p>Connect a bank account and run your first sweep in under ten minutes.</p>
+      <button class="btn pri" style="padding:9px 18px;font-size:13px;background:#fff;color:var(--brand-ink)">Create free account</button>
+    </div>
+
+    <footer class="landfoot">
+      <div><div class="brand"><i>S</i>SweepPro</div>
+        <div class="fine">© 2026 SweepPro Inc. · Overnight liquidity infrastructure.</div></div>
+      <div><h4>Product</h4><a href="#">Sweeps</a><a href="#">Wallets</a><a href="#">Repo trading</a><a href="#">Reports</a></div>
+      <div><h4>Developers</h4><a href="#">API docs</a><a href="#">Webhooks</a><a href="#">Status</a><a href="#">Changelog</a></div>
+      <div><h4>Company</h4><a href="#">About</a><a href="#">Security</a><a href="#">Terms</a><a href="#">Privacy</a></div>
+    </footer>
+  </div>`;
 }
 
 function renderNav(){
@@ -460,7 +573,16 @@ function pageHTML(to,label){
 }
 
 function render(){
-  renderSwitch();renderNav();
+  renderSwitch();
+  if(state.portal==='s'){
+    document.body.classList.add('landing-mode');
+    document.querySelector('.side').style.display='none';
+    $('#main').innerHTML=landingHTML();
+    return;
+  }
+  document.body.classList.remove('landing-mode');
+  document.querySelector('.side').style.display='';
+  renderNav();
   const p=PORTALS[state.portal];
   const sec=p.sections[state.section];
   const tab=sec.tabs[state.tab];
@@ -482,7 +604,8 @@ function route(){
   const parts=h.split('/');
   const pk=parts[0]||'u';
   const path='/'+parts.slice(1).join('/');
-  const portal=PORTALS[pk]?pk:'u';
+  const portal=(pk==='s')?'s':(PORTALS[pk]?pk:'u');
+  if(portal==='s'){ state={portal:'s'}; render(); return; }
   const p=PORTALS[portal];
   const f=findTab(portal,path);
   state={portal,section:f.si,tab:f.ti};
