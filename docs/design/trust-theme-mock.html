@@ -406,7 +406,7 @@ function renderSwitch(){
     `<button class="${p.key===state.portal?'on':''}" data-p="${p.key}">${p.title.replace(' Portal','')}</button>`).join('');
   [...$('#portalSwitch').children].forEach(b=>b.onclick=()=>{
     state.portal=b.dataset.p; state.section=0; state.tab=0;
-    location.hash='#/'+state.portal+PORTALS[state.portal].home.slice(1);
+    location.hash='#/'+state.portal+PORTALS[state.portal].home;
     render();
   });
 }
@@ -415,7 +415,7 @@ function renderNav(){
   const p=PORTALS[state.portal];
   $('#sideNav').innerHTML=p.sections.map((s,si)=>{
     const active=si===state.section;
-    return `<a href="#/${state.portal}${s.tabs[0][0].slice(1)}" data-si="${si}" class="${active?'on':''}">
+    return `<a href="#/${state.portal}${s.tabs[0][0]}" data-si="${si}" class="${active?'on':''}">
       ${s.title}<span class="cnt">${s.tabs.length}</span></a>`;
   }).join('');
 }
@@ -423,7 +423,7 @@ function renderNav(){
 function syncHash(){
   const p=PORTALS[state.portal];
   const to=p.sections[state.section].tabs[state.tab][0];
-  location.hash='#/'+state.portal+to.slice(1);
+  location.hash='#/'+state.portal+to;
 }
 
 function chartSVG(spec){
