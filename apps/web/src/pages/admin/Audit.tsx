@@ -1,102 +1,178 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link2 } from 'lucide-react';
-import type { AccountAuditGroup } from '@sweeppro/shared';
+import { Download } from 'lucide-react';
+import type { AuditEvent } from '@sweeppro/shared';
 import { api } from '../../api';
-import { AccountHistory } from '../../components/AccountHistory';
-import { Badge, PageHeader, Spinner, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
+import { Combobox } from '../../components/Combobox';
+import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { GlassChartCard, GlassTooltip } from '../../components/charts';
 
-// The ledger's unit for support is the account, not the row: "what happened to
-// this customer?" The API groups every entry by the account it concerns and
-// attaches the same plan/role/status history the user modal shows.
+const CATEGORIES = [
+  ['all', 'All Events'],
+  ['user', 'User Activity'],
+  ['system', 'System Events'],
+  ['security', 'Security'],
+  ['data', 'Data Changes'],
+  ['financial', 'Financial Transactions'],
+] as const;
+
+const STATUS_TONE = { success: 'green', failed: 'red', pending: 'gray' } as const;
+
+/** Platform-wide audit trail — same table design as the user portal's
+ *  Audit Trail, scoped to the whole hash-chained ledger via
+ *  /api/admin/audit/events (category derived server-side from action/entity). */
 export default function Audit() {
-  const { data: accounts, isLoading } = useQuery({
-    queryKey: ['audit-accounts'],
-    queryFn: () => api.get<AccountAuditGroup[]>('/admin/audit/accounts'),
+  const [category, setCategory] = useState<string>('all');
+  const [status, setStatus] = useState<string>('all');
+  const [search, setSearch] = useState('');
+  const [detail, setDetail] = useState<AuditEvent | null>(null);
+  const [error, setError] = useState('');
+
+  const { data: eventsPage, isLoading } = useQuery({
+    queryKey: ['audit-admin', category, status],
+    queryFn: () => api.get<{ data: AuditEvent[]; nextCursor?: string; total: number }>(`/admin/audit/events?category=${category}&status=${status}`),
   });
+  const events = eventsPage?.data;
 
-  const [q, setQ] = useState('');
+  const filtered = events?.filter(e =>
+    !search || `${e.action} ${e.entity} ${e.entityId} ${e.actorId} ${e.detail ?? ''}`.toLowerCase().includes(search.toLowerCase())
+  ) ?? [];
+  const tablePage = usePagedRows(filtered, [category, status, search, filtered.length]);
 
-  // Hooks stay unconditional: filter + page before the loading short-circuit.
-  const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    const rows = accounts ?? [];
-    if (!term) return rows;
-    return rows.filter(a =>
-      a.name.toLowerCase().includes(term)
-      || (a.email ?? '').toLowerCase().includes(term)
-      || a.userId.toLowerCase().includes(term),
-    );
-  }, [accounts, q]);
-  const paged = usePagedRows(filtered, [q, filtered.length]);
+  const activity = useMemo(() => {
+    const cats = ['user', 'system', 'security', 'data', 'financial'];
+    const rows = new Map(cats.map(c => [c, { cat: c, success: 0, failed: 0, pending: 0 }]));
+    for (const e of events ?? []) {
+      const row = rows.get(e.category);
+      if (row) row[e.status] += 1;
+    }
+    return [...rows.values()];
+  }, [events]);
+  const hasActivity = (events?.length ?? 0) > 0;
 
-  if (isLoading) return <Spinner />;
+  const exportLogs = async () => {
+    try {
+      const res = await fetch('/api/admin/audit/export', {
+        headers: { Authorization: `Bearer ${localStorage.getItem('sweeppro_token')}` },
+      });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'sweeppro-admin-audit.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError('Export failed — please try again.');
+    }
+  };
 
   return (
     <div>
       <PageHeader
-        title="Compliance Audit Trail"
-        subtitle="Hash-chained ledger, grouped by the account each entry concerns."
+        title="Audit Trail"
+        subtitle="Immutable, hash-chained log of every action across the platform."
+        action={<button className="btn-ghost inline-flex items-center gap-1.5" onClick={exportLogs}><Download className="h-4 w-4" strokeWidth={2} aria-hidden="true" />Export logs</button>}
       />
 
-      <div className="mb-4 flex items-center gap-2 rounded-[10px] border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
-        <Link2 className="h-4 w-4 shrink-0 text-accent" strokeWidth={2} aria-hidden="true" />
-        Chain integrity verified — every entry hashes the previous one, making tampering detectable.
-      </div>
-
-      <div className="mb-4">
-        <input
-          className="input w-full sm:w-96"
-          placeholder="Filter by account name, email or id"
-          aria-label="Filter accounts"
-          value={q}
-          onChange={e => setQ(e.target.value)}
-        />
-      </div>
-
-      <div className="space-y-4">
-        {paged.pageRows.map(a => (
-          <section key={a.userId} className="card p-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <div className="font-heading text-lg font-bold">{a.name}</div>
-                <div className="text-xs text-muted">
-                  {a.email ?? a.userId} · {a.entryCount} ledger {a.entryCount === 1 ? 'entry' : 'entries'}
-                </div>
-              </div>
-              <div className="text-xs text-muted">Last activity {fmtDate(a.lastAt)}</div>
-            </div>
-
-            <AccountHistory history={a.history} className="mt-3" />
-
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-raised">
-                  <tr><Th>When</Th><Th>Action</Th><Th>Entity</Th><Th>Hash</Th></tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {a.entries.slice(0, 5).map(e => (
-                    <tr key={e.id}>
-                      <Td className="whitespace-nowrap text-muted">{fmtDate(e.createdAt)}</Td>
-                      <Td><Badge tone={e.action.startsWith('sweep') ? 'green' : 'blue'}>{e.action}</Badge></Td>
-                      <Td className="text-muted">{e.entity}:{e.entityId}</Td>
-                      <Td className="tabular-nums text-xs">{e.hash.slice(0, 12)}…</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {a.entryCount > 5 && (
-                <div className="pt-2 text-xs text-muted">Showing the 5 most recent of {a.entryCount} entries.</div>
-              )}
-            </div>
-          </section>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {CATEGORIES.map(([id, label]) => (
+          <button key={id} onClick={() => setCategory(id)}
+            className={`rounded-[10px] border px-3.5 py-2 text-xs font-semibold transition ${category === id ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted hover:border-accent/40'}`}>
+            {label}
+          </button>
         ))}
-        {filtered.length === 0 && (
-          <div className="card py-10 text-center text-sm text-muted">No accounts match this filter.</div>
-        )}
+        <span className="ml-auto !w-32">
+          <Combobox
+            value={status}
+            onChange={setStatus}
+            ariaLabel="Status filter"
+            options={[
+              { value: 'all', label: 'All statuses' },
+              { value: 'success', label: 'Success' },
+              { value: 'failed', label: 'Failed' },
+            ]}
+          />
+        </span>
+        <input className="input !w-56 !py-2 text-xs" placeholder="Search events…" value={search} onChange={e => setSearch(e.target.value)} />
       </div>
 
-      <TablePager page={paged.page} pageCount={paged.pageCount} total={paged.total} setPage={paged.setPage} label="accounts" />
+      {error && <div className="mb-4 rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">{error}</div>}
+      {hasActivity && (
+        <div className="mb-6">
+          <GlassChartCard title="Event activity" subtitle={`Audit events by category · ${events?.length ?? 0} in current view`}>
+            <div style={{ height: 220 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={activity} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+                  <Tooltip content={<GlassTooltip />} cursor={{ fill: 'rgb(var(--c-border) / 0.25)' }} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Bar dataKey="success" name="Success" stackId="s" fill="rgb(var(--c-accent))" radius={[0, 0, 0, 0]} animationDuration={900} />
+                  <Bar dataKey="failed" name="Failed" stackId="s" fill="rgb(var(--c-bad))" animationDuration={1000} />
+                  <Bar dataKey="pending" name="Pending" stackId="s" fill="rgb(var(--c-warn))" radius={[3, 3, 0, 0]} animationDuration={1100} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </GlassChartCard>
+        </div>
+      )}
+      {isLoading ? <Spinner /> : (
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-raised">
+                <tr><Th>Timestamp</Th><Th>Event</Th><Th>Category</Th><Th>Actor</Th><Th>Status</Th><Th>Hash</Th></tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {tablePage.pageRows.map(e => (
+                  <tr key={e.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(e)}>
+                    <Td className="whitespace-nowrap text-muted">{fmtDate(e.createdAt)}</Td>
+                    <Td className="font-medium">{e.action}<span className="block text-xs text-muted">{e.entity}:{e.entityId}</span></Td>
+                    <Td><Badge tone="blue">{e.category}</Badge></Td>
+                    <Td className="text-xs text-muted">{e.actorId}</Td>
+                    <Td><Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge></Td>
+                    <Td className="tabular-nums text-xs text-muted">{e.hash.slice(0, 12)}…</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {tablePage.pageRows.length === 0 && (
+              <div className="py-10 text-center text-sm text-muted">No events match your filters.</div>
+            )}
+          </div>
+          <TablePager page={tablePage.page} pageCount={tablePage.pageCount} total={tablePage.total} setPage={tablePage.setPage} label="events" />
+        </div>
+      )}
+
+      <Modal open={!!detail} onClose={() => setDetail(null)} title="Event detail">
+        {detail && (
+          <div className="space-y-3 text-sm">
+            {[
+              ['Event', detail.action],
+              ['Timestamp', fmtDate(detail.createdAt)],
+              ['Actor', detail.actorId],
+              ['Entity', `${detail.entity}:${detail.entityId}`],
+              ['Status', detail.status],
+            ].map(([k, v]) => (
+              <div key={k} className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
+                <span className="text-muted">{k}</span><span className="font-medium">{v}</span>
+              </div>
+            ))}
+            {detail.detail && (
+              <div className="rounded-[10px] bg-raised px-3 py-2">
+                <div className="text-xs text-muted">Changes</div>
+                <div className="mt-1 font-medium">{detail.detail}</div>
+              </div>
+            )}
+            <div className="break-all rounded-[10px] bg-raised px-3 py-2 tabular-nums text-xs text-muted">
+              hash: {detail.hash}<br />prev: {detail.prevHash}
+            </div>
+            <div className="text-right">
+              <button className="btn-primary" onClick={() => setDetail(null)}>Close</button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

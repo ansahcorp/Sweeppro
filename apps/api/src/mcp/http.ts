@@ -18,6 +18,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { JWT_SECRET, auth, requireRole, appendAudit } from '../index.js';
+import { aiAdminStatus } from '../aiAdmin.js';
 import { callTool, executeApprovedTool, listTools, type ToolActor } from './tools.js';
 import { mintMcpToken, listMcpTokens, revokeMcpToken, verifyMcpToken, MCP_SCOPES } from './tokens.js';
 import {
@@ -169,7 +170,10 @@ export function mountMcpSurface(app: Express): void {
 
   app.get('/api/admin/ai-admin/status', auth, requireRole('admin'), (_req, res) => {
     res.json({
-      enabled: process.env.AI_ADMIN_ENABLED === 'true',
+      // Effective state: service running AND the persisted admin toggle on.
+      enabled: aiAdminStatus().enabled,
+      serviceRunning: aiAdminStatus().serviceRunning,
+      adminEnabled: aiAdminStatus().adminEnabled,
       brain: process.env.AI_ADMIN_LLM_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY ? 'llm' : 'policy-engine',
       intervalMinutes: parseInt(process.env.AI_ADMIN_INTERVAL_MINUTES ?? '15', 10) || 15,
       mcpEndpoint: '/mcp',

@@ -10,7 +10,7 @@ interface AiApproval {
   result?: unknown; executedAt?: string;
 }
 interface AiAction { id: string; at: string; playbook: string; tool: string; argsSummary: string; outcome: string; detail: string }
-interface AiStatus { enabled: boolean; brain: string; intervalMinutes: number; mcpEndpoint: string; scopes: string[] }
+interface AiStatus { enabled: boolean; serviceRunning?: boolean; adminEnabled?: boolean; brain: string; intervalMinutes: number; mcpEndpoint: string; scopes: string[] }
 interface McpToken { id: string; label: string; scopes: string[]; createdBy: string; createdAt: string; lastUsedAt?: string; revokedAt?: string }
 
 const STATUS_TONE: Record<AiApproval['status'], 'green' | 'gold' | 'blue' | 'red' | 'gray'> = {
@@ -53,6 +53,10 @@ export default function AiAdmin() {
     mutationFn: (id: string) => api.del(`/admin/mcp-tokens/${id}`),
     onSuccess: refresh,
   });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) => api.patch('/admin/global-settings', { aiAdmin: { enabled } }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['ai-admin-status'] }); },
+  });
 
   const approvalRows = usePagedRows(approvals.data ?? [], [approvals.data?.length]);
   const actionRows = usePagedRows(actions.data ?? [], [actions.data?.length]);
@@ -67,6 +71,23 @@ export default function AiAdmin() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Service" value={status.data ? (status.data.enabled ? 'Enabled' : 'Disabled') : '…'} sub={status.data ? `brain: ${status.data.brain} · every ${status.data.intervalMinutes}m` : undefined} />
+        <div className="card flex items-center justify-between gap-3 p-4">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">AI administrator</div>
+            <div className="text-sm font-semibold">{status.data?.enabled ? 'Switched on' : 'Switched off'}</div>
+            <div className="text-[11px] text-muted">{status.data?.serviceRunning ? 'service running — toggle gates each tick' : 'service not started (AI_ADMIN_ENABLED=false at boot)'}</div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!status.data?.adminEnabled}
+            disabled={toggle.isPending || status.data?.serviceRunning === false}
+            onClick={() => toggle.mutate(!(status.data?.adminEnabled ?? true))}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition ${status.data?.adminEnabled ? 'bg-accent' : 'bg-raised'} disabled:opacity-50`}
+          >
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${status.data?.adminEnabled ? 'left-[22px]' : 'left-0.5'}`} />
+          </button>
+        </div>
         <StatCard label="Pending approvals" value={String(pending)} sub="money movement awaiting decision" />
         <StatCard label="MCP endpoint" value="/mcp" sub="Streamable HTTP · Bearer auth" />
         <StatCard label="MCP tokens" value={String((tokens.data ?? []).filter(t => !t.revokedAt).length)} sub="active credentials" />

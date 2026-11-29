@@ -96,6 +96,14 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/manager/risk', label: 'Risk Management', icon: 'risk' },
           { to: '/manager/clients', label: 'Client Management', icon: 'users' },
+          { to: '/manager/wallets', label: 'Wallets', icon: 'wallets' },
+        ],
+      },
+      {
+        title: 'Workspace',
+        icon: 'integrations',
+        tabs: [
+          { to: '/manager/messages', label: 'Messages', icon: 'messages' },
         ],
       },
       {
@@ -143,6 +151,8 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/admin/config', label: 'System Configuration', icon: 'config' },
           { to: '/admin/integrations', label: 'Integrations', icon: 'banks' },
           { to: '/admin/ai', label: 'AI Administrator', icon: 'monitor' },
+          { to: '/admin/wallets', label: 'Wallets', icon: 'wallets' },
+          { to: '/admin/messages', label: 'Messages', icon: 'messages' },
         ],
       },
     ],

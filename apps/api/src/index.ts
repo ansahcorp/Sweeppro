@@ -9,7 +9,7 @@ import {
   GlobalSettings, OnboardingApplication, OnboardingCheck, OnboardingSubmitInput, Portfolio, PortfolioRate,
   ReportTemplate, Role, SweepRule, User, WebhookInfo,
   type AccountSettings, type ActiveSession, type DeliverySettings, type PublicBranding, type ReportDeliveryRecord,
-  type OnboardingDocumentCategory, type OnboardingRiskAnswers, type OnboardingScreening,
+  type OnboardingDocumentCategory, type OnboardingRiskAnswers, type OnboardingScreening, type AuditEvent,
 } from '@sweeppro/shared';
 import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
@@ -2869,6 +2869,46 @@ app.get('/api/admin/audit', auth, requireRole('admin'), (_req, res) => {
   res.json([...db.auditLedger].reverse());
 });
 
+// Category derivation for the admin event feed — the hash-chained ledger
+// stores action/entity but not the user-audit taxonomy, so bucket by keyword.
+function auditEventCategory(action: string, entity: string): AuditEvent['category'] {
+  const s = `${action} ${entity}`.toLowerCase();
+  if (/auth|login|logout|kyc|verif|password|token|2fa|totp|sso|session|onboard/.test(s)) return 'security';
+  if (/sweep|wallet|repo|billing|transfer|payment|deposit|withdraw|settle|interest|invoice|charge/.test(s)) return 'financial';
+  if (/config|setting|role|permission|feature|flag|profile|update|patch|create|delete|invite/.test(s)) return 'data';
+  if (/job|cron|sync|health|maintenance|backup|webhook|deliver|schedule/.test(s)) return 'system';
+  return 'user';
+}
+
+// Flat event feed for the admin Audit Trail table — same envelope shape as
+// GET /api/audit so the page renders identically, scoped to the whole ledger.
+app.get('/api/admin/audit/events', auth, requireRole('admin'), (req: Request, res) => {
+  const q = validateQuery(req, res, PaginationSchema); if (!q) return;
+  const { category, status } = req.query as { category?: string; status?: string };
+  let list = [...db.auditLedger].reverse().map(e => ({
+    ...e,
+    category: auditEventCategory(e.action, e.entity),
+    ip: '—',           // the ledger does not record client IPs
+    status: 'success' as const, // ledger entries are recorded outcomes only
+    detail: e.detail ?? undefined,
+  }));
+  if (category && category !== 'all') list = list.filter(e => e.category === category);
+  if (status && status !== 'all') list = list.filter(e => e.status === status);
+  const lim2 = q.limit ?? 20;
+  const startIdx = q.cursor ? list.findIndex(e => e.id === q.cursor) + 1 : 0;
+  const page = list.slice(startIdx, startIdx + lim2);
+  const nextCursor = startIdx + lim2 < list.length ? page[page.length - 1]?.id : undefined;
+  res.json({ data: page, nextCursor, total: list.length });
+});
+
+app.get('/api/admin/audit/export', auth, requireRole('admin'), (_req, res) => {
+  const lines = [`${brandName()} Admin Audit Export`, `Generated: ${new Date().toISOString()}`, '']
+    .concat([...db.auditLedger].reverse().map(e =>
+      `${e.createdAt} | ${e.actorId} | ${e.action} | ${e.entity}:${e.entityId}${e.detail ? ` | ${e.detail}` : ''}`));
+  res.setHeader('Content-Type', 'text/plain');
+  res.send(lines.join('\n'));
+});
+
 // Same ledger, grouped by the account each entry concerns: rows about the user
 // record belong to that user, everything else to the actor who did it.
 app.get('/api/admin/audit/accounts', auth, requireRole('admin'), (_req, res) => {
@@ -4393,6 +4433,35 @@ app.post('/api/settings/account/2fa', auth, async (req: Request, res) => {
 
 // ---- Liquidity Manager portal ----
 const managerOnly = [auth, requireRole('liquidity_manager', 'admin')] as const;
+
+// Wallet overview for the manager/admin portals. The wallet ledger is the
+// single source of truth for money movement, so both oversight roles get the
+// full cross-user view (managers oversee client liquidity; admins everything).
+const walletOverview = () => {
+  const owner = (uid: string) => db.users.find(u => u.id === uid);
+  const txCount = new Map<string, number>();
+  for (const t of db.walletTransactions) txCount.set(t.walletId, (txCount.get(t.walletId) ?? 0) + 1);
+  const wallets = db.wallets.map(w => ({
+    id: w.id, userId: w.userId,
+    ownerName: owner(w.userId)?.name ?? w.userId,
+    ownerEmail: owner(w.userId)?.email ?? '',
+    currency: w.currency, label: w.label, balance: w.balance, escrowBalance: w.escrowBalance,
+    transactionCount: txCount.get(w.id) ?? 0,
+  })).sort((a, b) => a.ownerName.localeCompare(b.ownerName) || a.currency.localeCompare(b.currency));
+  const totals = new Map<string, { currency: string; balance: number; escrowBalance: number; wallets: number }>();
+  for (const w of wallets) {
+    const t = totals.get(w.currency) ?? { currency: w.currency, balance: 0, escrowBalance: 0, wallets: 0 };
+    t.balance += w.balance; t.escrowBalance += w.escrowBalance; t.wallets += 1;
+    totals.set(w.currency, t);
+  }
+  const transactions = [...db.walletTransactions]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100)
+    .map(t => ({ ...t, ownerName: owner(t.userId)?.name ?? t.userId }));
+  return { wallets, totals: [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency)), transactions };
+};
+
+app.get('/api/manager/wallets', ...managerOnly, (_req, res) => res.json(walletOverview()));
+app.get('/api/admin/wallets', auth, requireRole('admin'), (_req, res) => res.json(walletOverview()));
 
 app.get('/api/manager/dashboard', ...managerOnly, (_req, res) => {
   const active = db.portfolios.filter(p => p.status === 'open');
@@ -7005,10 +7074,12 @@ if (process.env.NODE_ENV === 'test') {
     console.log(`SweepPro API listening on http://localhost:${PORT}`);
     console.log(`API Reference:  http://localhost:${PORT}/docs`);
     startJobs();
-    // In-app AI administrator — opt-in via AI_ADMIN_ENABLED=true. It administers
-    // the platform through the same MCP tool layer as external clients; money
-    // movement is impossible without a human-approved approval record.
-    if (process.env.AI_ADMIN_ENABLED === 'true') {
+    // In-app AI administrator — on by default; AI_ADMIN_ENABLED=false disables
+    // at boot, and the persisted admin toggle (Global Settings → aiAdmin)
+    // gates every tick without a restart. It administers the platform through
+    // the same MCP tool layer as external clients; money movement is
+    // impossible without a human-approved approval record.
+    if (process.env.AI_ADMIN_ENABLED !== 'false') {
       void startAiAdminService(`http://127.0.0.1:${PORT}`).then(r => {
         if (!r.started) console.warn('[ai-admin] failed to start:', r.reason);
       });

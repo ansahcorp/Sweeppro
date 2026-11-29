@@ -1288,6 +1288,11 @@ export interface DataManagementSettings {
   exportFormat: 'json' | 'csv' | 'both';
 }
 
+export interface AiAdminSettings {
+  /** Admin-console kill switch for the in-app AI administrator service. */
+  enabled: boolean;
+}
+
 export interface GlobalSettings {
   branding: BrandingSettings;
   localization: LocalizationSettings;
@@ -1299,6 +1304,7 @@ export interface GlobalSettings {
   pricing: PricingSettings;
   legal: LegalSettings;
   data: DataManagementSettings;
+  aiAdmin: AiAdminSettings;
 }
 
 // ---- Chat / notifications / teams ----

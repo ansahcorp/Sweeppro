@@ -16,7 +16,7 @@
 // Every action — executed, gated, skipped or failed — is written to the
 // ai_admin_actions log visible in the admin portal, plus the audit ledger.
 
-import { db, PLANS, billing, reconciliationExceptions, brandName } from './store.js';
+import { db, PLANS, billing, reconciliationExceptions, brandName, globalSettings } from './store.js';
 import { buildSystemStatus } from './systemStatus.js';
 import { mintMcpToken } from './mcp/tokens.js';
 import { listApprovals, recordAiAction, type AiAdminAction } from './mcp/approvals.js';
@@ -243,6 +243,9 @@ async function runLlmPlanner(): Promise<void> {
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 async function tick(): Promise<void> {
+  // Admin-console kill switch (Global Settings → aiAdmin.enabled) — checked
+  // every tick so toggling takes effect without a restart.
+  if (globalSettings.aiAdmin?.enabled === false) return;
   if (running) return;
   running = true;
   try {
@@ -282,7 +285,9 @@ export async function startAiAdminService(apiBaseUrl: string): Promise<{ started
 
 export function aiAdminStatus() {
   return {
-    enabled: !!timer,
+    enabled: !!timer && globalSettings.aiAdmin?.enabled !== false,
+    serviceRunning: !!timer,
+    adminEnabled: globalSettings.aiAdmin?.enabled !== false,
     running,
     lastRunAt,
     intervalMinutes: POLL_MS / 60_000,

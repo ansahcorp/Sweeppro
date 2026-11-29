@@ -2014,7 +2014,12 @@ const adminOps: AnyRecord = {
   },
   '/api/admin/plans': { get: { tags: ['Admin'], operationId: 'listAdminPlans', summary: 'Plan catalog available for admin plan assignment', responses: { 200: { description: 'Plans (id, name, feePct)' } } } },
   '/api/admin/audit/accounts': { get: { tags: ['Admin'], operationId: 'listAuditLogByAccount', summary: 'Audit ledger grouped by account, with plan/role/status history', responses: { 200: { description: 'Account groups' } } } },
-  '/api/admin/audit': { get: { tags: ['Admin'], operationId: 'listAuditLog', summary: 'Hash-chained audit ledger (all users)', responses: { 200: { description: 'Audit entries' } } } },    '/api/admin/onboarding': { get: { tags: ['Admin'], operationId: 'listOnboardingCases', summary: 'KYC/KYB queue with application + user details', responses: { 200: { description: 'Onboarding cases' } } } },
+  '/api/admin/audit': { get: { tags: ['Admin'], operationId: 'listAuditLog', summary: 'Hash-chained audit ledger (all users)', responses: { 200: { description: 'Audit entries' } } } },
+  '/api/admin/audit/events': { get: { tags: ['Admin'], operationId: 'listAuditEvents', summary: 'Paginated audit event feed with derived category/status (admin Audit Trail table)', parameters: [{ name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'status', in: 'query', schema: { type: 'string' } }, { name: 'cursor', in: 'query', schema: { type: 'string' } }, { name: 'limit', in: 'query', schema: { type: 'integer' } }], responses: { 200: { description: 'Audit events page' } } } },
+  '/api/admin/audit/export': { get: { tags: ['Admin'], operationId: 'exportAuditLog', summary: 'Plain-text export of the full audit ledger', responses: { 200: { description: 'text/plain audit export' } } } },
+  '/api/manager/wallets': { get: { tags: ['Manager'], operationId: 'getManagerWalletOverview', summary: 'Cross-user wallet ledger overview (all client wallets, per-currency totals, recent transactions)', responses: { 200: { description: 'Wallet overview' } } } },
+  '/api/admin/wallets': { get: { tags: ['Admin'], operationId: 'getAdminWalletOverview', summary: 'Cross-user wallet ledger overview (all client wallets, per-currency totals, recent transactions)', responses: { 200: { description: 'Wallet overview' } } } },
+  '/api/admin/onboarding': { get: { tags: ['Admin'], operationId: 'listOnboardingCases', summary: 'KYC/KYB queue with application + user details', responses: { 200: { description: 'Onboarding cases' } } } },
     '/api/admin/onboarding/{id}/bank-confirm': {
       post: {
         tags: ['Admin'], operationId: 'confirmOnboardingBank',

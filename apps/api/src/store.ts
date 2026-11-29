@@ -566,6 +566,7 @@ export const globalSettings: GlobalSettings = {
     nightlyBackup: true, backupRetentionDays: 90,
     anonymizeInactiveAfterMonths: 24, exportFormat: 'both',
   },
+  aiAdmin: { enabled: true },
 };
 
 /** Live platform display name — Admin → Global Settings → Branding. Falls back
