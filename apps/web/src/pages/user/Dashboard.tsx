@@ -130,13 +130,28 @@ export default function Dashboard() {
       <Hero
         title={`${new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening'}${user?.name ? `, ${user.name.split(' ')[0]}` : ''}`}
         subtitle={`${user?.organization ?? 'Your workspace'} · ${accounts?.length ?? 0} bank connections · ${portfolios?.length ?? 0} active portfolios${summary.nextSweepAt ? ` · next sweep ${fmtDate(summary.nextSweepAt)}` : ''}`}
-        stats={[
-          { label: 'Total Funds Swept', value: fmtMoney(summary.totalSwept) },
-          { label: 'Interest Earned (MTD)', value: fmtMoney(summary.interestMtd) },
-          { label: 'Active Portfolios', value: String(summary.activePortfolios) },
-          { label: 'Idle Cash', value: fmtMoney(idleCash) },
-        ]}
       />
+
+      {/* Metric cards */}
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Reveal variant="scale-in">
+          <StatCard label="Total Funds Swept" value={fmtMoney(summary.totalSwept)} sub="Current cycle" icon="⇄" spark={<Sparkline data={earningsSpark} />} />
+        </Reveal>
+        <Reveal variant="scale-in" delay={100}>
+          <StatCard label="Interest Earned (MTD)" value={fmtMoney(summary.interestMtd)} sub={`YTD ${fmtMoney(summary.ytdEarnings)}`} icon="✦" />
+        </Reveal>
+        <Reveal variant="scale-in" delay={200}>
+          <StatCard label="Active Portfolios" value={String(summary.activePortfolios)} sub={`${summary.activeRules} active rules`} icon="❖" />
+        </Reveal>
+        <Reveal variant="scale-in" delay={300}>
+          <StatCard
+            label="Idle Cash"
+            value={fmtMoney(idleCash)}
+            sub="Not yet swept"
+            icon="💵"
+          />
+        </Reveal>
+      </div>
 
       {/* Quick actions — first thing on the dashboard */}
       <div className="card p-5">
@@ -171,7 +186,7 @@ export default function Dashboard() {
         const picks = [sofr, corra, dvp].filter(Boolean) as NonNullable<typeof sofr>[];
         if (picks.length === 0) return null;
         return (
-          <Reveal variant="scale-in" className="mb-4">
+          <Reveal variant="scale-in" className="mb-4 mt-6">
             <GlassChartCard
               title="Overnight Funding Markets"
               subtitle="Live repo rates · updated every 15 min"
@@ -196,71 +211,34 @@ export default function Dashboard() {
         );
       })()}
 
-      {/* Metric cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Reveal variant="scale-in">
-          <StatCard label="Total Funds Swept" value={fmtMoney(summary.totalSwept)} sub="Current cycle" icon="⇄" spark={<Sparkline data={earningsSpark} />} />
-        </Reveal>
-        <Reveal variant="scale-in" delay={100}>
-          <StatCard label="Interest Earned (MTD)" value={fmtMoney(summary.interestMtd)} sub={`YTD ${fmtMoney(summary.ytdEarnings)}`} icon="✦" />
-        </Reveal>
-        <Reveal variant="scale-in" delay={200}>
-          <StatCard label="Active Portfolios" value={String(summary.activePortfolios)} sub={`${summary.activeRules} active rules`} icon="❖" />
-        </Reveal>
-        <Reveal variant="scale-in" delay={300}>
-          <StatCard
-            label="Idle Cash"
-            value={fmtMoney(idleCash)}
-            sub="Not yet swept"
-            icon="💵"
-          />
-        </Reveal>
-      </div>
-
-      {/* Upcoming auto-rollover events — chain continues at maturity with no action needed */}
-      {rollovers && rollovers.upcoming.length > 0 && (
-        <Reveal delay={100} className="mt-6">
-          <GlassChartCard
-            title="Upcoming auto-rollovers"
-            subtitle="Trades that re-deploy principal + interest automatically at maturity — no action needed"
-            badge={<Badge tone="green">{rollovers.upcoming.length} queued</Badge>}
-          >
+      {/* Earnings + alerts — mock two-column layout */}
+      <div className="mt-6 grid items-start gap-3.5 lg:grid-cols-[2fr_1fr]">
+        <GlassChartCard title="Earnings — last 30 days" badge={<Badge tone="green">Live</Badge>}>
+          <TrendArea data={summary.earningsSeries ?? []} dataKey="earnings" xKey="date" height={260} />
+        </GlassChartCard>
+        <GlassChartCard title="Alerts & Notifications">
+          {alerts && alerts.length > 0 ? (
             <div className="space-y-2.5">
-              {rollovers.upcoming.slice(0, 4).map(r => (
-                <div key={r.tradeId} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3">
-                  <div className="flex items-center gap-2.5">
-                    <RefreshCw className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />
-                    <div>
-                      <div className="text-sm font-semibold">
-                        {fmtMoney(r.rolledAmount, r.currency)}
-                        <span className="ml-1.5 text-xs font-normal text-muted">rolls into a fresh {r.ratePct >= 0 ? `${r.ratePct}%` : ''} trade</span>
-                      </div>
-                      <div className="text-xs text-muted">
-                        {r.providerId.toUpperCase()} · trade …{r.tradeId.slice(-6)}
-                        {r.rolloverCount > 0 && <span className="ml-1 font-semibold text-accent">#{r.rolloverCount + 1}</span>}
-                      </div>
-                    </div>
+              {alerts.slice(0, 4).map(a => (
+                <div key={a.id} className={`rounded-[10px] border border-border border-l-4 bg-surface p-3 ${SEV_STYLE[a.severity]}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold">{a.title}</div>
+                    <span className="shrink-0 text-[11px] text-muted">{fmtDate(a.at)}</span>
                   </div>
-                  <div className="text-right">
-                    <div className="text-xs font-semibold">
-                      {r.daysUntil === 0 ? 'Today' : r.daysUntil === 1 ? 'Tomorrow' : `in ${r.daysUntil} days`}
-                    </div>
-                    <div className="text-xs text-muted">matures {r.maturityDate}</div>
-                  </div>
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{a.detail}</p>
                 </div>
               ))}
-              <div className="pt-1 text-right text-xs text-muted">
-                Next roll {rollovers.totals.nextMaturityDate ? fmtDate(rollovers.totals.nextMaturityDate) : '—'}
-                {rollovers.totals.nextMaturityAmount != null && <> · {fmtMoney(rollovers.totals.nextMaturityAmount)} redeployed</>}
-                {' · '}<Link to="/app/repo" className="inline-flex items-center gap-0.5 text-accent hover:underline">manage in Repo Trading <ArrowRight className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" /></Link>
-              </div>
             </div>
-          </GlassChartCard>
-        </Reveal>
-      )}
+          ) : (
+            <div className="rounded-[10px] border border-dashed border-border px-3 py-8 text-center text-xs text-muted">
+              No active alerts — your sweeps are running normally.
+            </div>
+          )}
+        </GlassChartCard>
+      </div>
 
       {/* Decision cockpit: efficiency gauge + goals + idle-cash opportunity */}
-      <Reveal delay={150} className="mt-6">
+      <Reveal delay={150} className="mt-8">
         <GlassChartCard title="Decision cockpit" subtitle="Where your cash stands right now — and what to do next">
           <div className="grid gap-6 md:grid-cols-3">
             <div>
@@ -303,10 +281,29 @@ export default function Dashboard() {
         </GlassChartCard>
       </Reveal>
 
+      {/* Account balances */}
+      <div className="card mt-8 p-5">
+        <h2 className="mb-3 font-bold">Account Balances</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {accounts?.map(a => (
+            <div key={a.id} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3">
+              <div>
+                <div className="text-sm font-semibold">{a.institutionName}</div>
+                <div className="text-xs text-muted">{a.accountName} ••{a.mask}</div>
+              </div>
+              <div className="text-right">
+                <div className="font-bold tabular-nums">{fmtMoney(a.balance, a.currency)}</div>
+                <div className={`flex items-center gap-1 text-xs ${a.health === 'healthy' ? 'text-accent' : a.health === 'attention' ? 'text-warn' : 'text-bad'}`}><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />{a.health}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Today's fund flow — same measured Sankey as the Fund Flow page.
           No scroll-entrance Reveal here: live-data cards should paint
           immediately, and the height-adapting chart confuses the observer. */}
-      <div className="mt-6">
+      <div className="mt-8">
         <GlassChartCard
           title="Today's Fund Flow"
           subtitle="Accounts → portfolios · last 24 hours"
@@ -328,55 +325,53 @@ export default function Dashboard() {
         </GlassChartCard>
       </div>
 
-      {/* Account balances */}
-      <div className="card mt-6 p-5">
-        <h2 className="mb-3 font-bold">Account Balances</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {accounts?.map(a => (
-            <div key={a.id} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3">
-              <div>
-                <div className="text-sm font-semibold">{a.institutionName}</div>
-                <div className="text-xs text-muted">{a.accountName} ••{a.mask}</div>
-              </div>
-              <div className="text-right">
-                <div className="font-bold tabular-nums">{fmtMoney(a.balance, a.currency)}</div>
-                <div className={`flex items-center gap-1 text-xs ${a.health === 'healthy' ? 'text-accent' : a.health === 'attention' ? 'text-warn' : 'text-bad'}`}><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />{a.health}</div>
+      {/* Upcoming auto-rollover events — chain continues at maturity with no action needed */}
+      {rollovers && rollovers.upcoming.length > 0 && (
+        <Reveal delay={100} className="mt-8">
+          <GlassChartCard
+            title="Upcoming auto-rollovers"
+            subtitle="Trades that re-deploy principal + interest automatically at maturity — no action needed"
+            badge={<Badge tone="green">{rollovers.upcoming.length} queued</Badge>}
+          >
+            <div className="space-y-2.5">
+              {rollovers.upcoming.slice(0, 4).map(r => (
+                <div key={r.tradeId} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <RefreshCw className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />
+                    <div>
+                      <div className="text-sm font-semibold">
+                        {fmtMoney(r.rolledAmount, r.currency)}
+                        <span className="ml-1.5 text-xs font-normal text-muted">rolls into a fresh {r.ratePct >= 0 ? `${r.ratePct}%` : ''} trade</span>
+                      </div>
+                      <div className="text-xs text-muted">
+                        {r.providerId.toUpperCase()} · trade …{r.tradeId.slice(-6)}
+                        {r.rolloverCount > 0 && <span className="ml-1 font-semibold text-accent">#{r.rolloverCount + 1}</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs font-semibold">
+                      {r.daysUntil === 0 ? 'Today' : r.daysUntil === 1 ? 'Tomorrow' : `in ${r.daysUntil} days`}
+                    </div>
+                    <div className="text-xs text-muted">matures {r.maturityDate}</div>
+                  </div>
+                </div>
+              ))}
+              <div className="pt-1 text-right text-xs text-muted">
+                Next roll {rollovers.totals.nextMaturityDate ? fmtDate(rollovers.totals.nextMaturityDate) : '—'}
+                {rollovers.totals.nextMaturityAmount != null && <> · {fmtMoney(rollovers.totals.nextMaturityAmount)} redeployed</>}
+                {' · '}<Link to="/app/repo" className="inline-flex items-center gap-0.5 text-accent hover:underline">manage in Repo Trading <ArrowRight className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" /></Link>
               </div>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Alerts & notifications */}
-      {alerts && alerts.length > 0 && (
-        <div className="mt-6">
-          <h2 className="mb-3 font-bold">Alerts & Notifications</h2>
-          <div className="grid gap-3 md:grid-cols-2">
-            {alerts.slice(0, 4).map(a => (
-              <div key={a.id} className={`card border-l-4 p-4 ${SEV_STYLE[a.severity]}`}>
-                <div className="flex items-center justify-between">
-                  <div className="text-sm font-semibold">{a.title}</div>
-                  <span className="text-xs text-muted">{fmtDate(a.at)}</span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{a.detail}</p>
-              </div>
-            ))}
-          </div>
-        </div>
+          </GlassChartCard>
+        </Reveal>
       )}
-
-      {/* Earnings chart */}
-      <Reveal delay={100} className="mt-6">
-        <GlassChartCard title="Earnings — last 30 days" badge={<Badge tone="green">Live</Badge>}>
-          <TrendArea data={summary.earningsSeries ?? []} dataKey="earnings" xKey="date" height={260} />
-        </GlassChartCard>
-      </Reveal>
 
       {/* Savings goals — server-derived funding progress (P1) */}
       <GoalsCard />
 
       {/* Recent activity */}
-      <div className="card mt-6 overflow-hidden">
+      <div className="card mt-8 overflow-hidden">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <span className="font-bold">Recent Activity</span>
           <Link to="/app/rules" className="inline-flex items-center gap-0.5 text-xs font-semibold text-accent hover:underline">View all <ArrowRight className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" /></Link>
@@ -564,7 +559,7 @@ function GoalsCard() {
   const list = goals ?? [];
 
   return (
-    <div className="card mt-6 p-5" data-testid="goals-card">
+    <div className="card mt-8 p-5" data-testid="goals-card">
       <div className="flex items-center justify-between">
         <div>
           <span className="font-bold">Savings goals</span>
