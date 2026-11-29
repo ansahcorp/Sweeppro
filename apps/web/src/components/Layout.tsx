@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import ChatWidget from './ChatWidget';
 import { getTheme, applyTheme } from '../theme';
@@ -9,12 +9,37 @@ import NotificationBell from './NotificationBell';
 import { Modal } from './ui';
 import ErrorBoundary from './ErrorBoundary';
 import { AccordionItem } from './Accordion';
-import { PORTAL_NAV, activeSection, activeTab, sectionMatches } from '../navigation';
+import { PORTAL_NAV, activeSection, activeTab, sectionMatches, NavSection } from '../navigation';
 
 function useTheme() {
   const [dark, setDark] = useState(getTheme);
   useEffect(() => { applyTheme(dark); }, [dark]);
   return { dark, toggle: () => setDark(d => !d) };
+}
+
+/** URL-addressable tab strip shown above page content — mock .tabs row. */
+function GroupTabs({ section }: { section: NavSection }) {
+  const location = useLocation();
+  return (
+    <div className="mb-[18px] flex w-max max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-surface p-[3px] shadow-card" role="tablist" aria-label={section.title}>
+      {section.tabs.map(tab => {
+        const isActive = location.pathname === tab.to;
+        return (
+          <Link
+            key={tab.to}
+            to={tab.to}
+            role="tab"
+            aria-selected={isActive}
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-[6px] text-[11.5px] font-semibold transition ${
+              isActive ? 'bg-soft text-brand' : 'text-muted hover:text-text'
+            }`}
+          >
+            {tab.label}
+          </Link>
+        );
+      })}
+    </div>
+  );
 }
 
 export default function Layout() {
@@ -66,30 +91,21 @@ export default function Layout() {
         </div>
         <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
           {portal.sections.map(item => {
+            const isActive = sectionMatches(item, location.pathname);
             return (
-              <div key={item.title}>
-                <div className="px-2.5 pb-1 text-[10.5px] font-bold uppercase tracking-[0.09em] text-faint">
-                  {item.title}
-                </div>
-                <div className="mt-0.5 space-y-px">
-                  {item.tabs.map(tab => (
-                    <NavLink
-                      key={tab.to}
-                      to={tab.to}
-                      end={tab.to === prefix}
-                      className={({ isActive }) =>
-                        `block truncate rounded-[7px] px-2.5 py-[7px] text-[12.5px] transition ${
-                          isActive
-                            ? 'bg-soft font-semibold text-brand'
-                            : 'text-muted hover:bg-raised hover:text-text'
-                        }`
-                      }
-                    >
-                      {tab.label}
-                    </NavLink>
-                  ))}
-                </div>
-              </div>
+              <NavLink
+                key={item.title}
+                to={item.tabs[0].to}
+                end={item.tabs[0].to === prefix}
+                className={`mb-px flex items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-[12.5px] transition ${
+                  isActive ? 'bg-soft font-semibold text-brand' : 'text-muted hover:bg-raised hover:text-text'
+                }`}
+              >
+                <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                <span className={`rounded px-1.5 py-px text-[10px] font-bold ${isActive ? 'text-brand' : 'bg-raised text-faint'}`}>
+                  {item.tabs.length}
+                </span>
+              </NavLink>
             );
           })}
         </nav>
@@ -212,6 +228,7 @@ export default function Layout() {
         </header>
         <main className="flex-1 p-6">
           <div className="mx-auto max-w-6xl">
+            {section ? <GroupTabs section={section} /> : null}
             <ErrorBoundary>
               <Outlet />
             </ErrorBoundary>

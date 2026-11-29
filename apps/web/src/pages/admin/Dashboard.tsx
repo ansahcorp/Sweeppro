@@ -3,7 +3,7 @@ import { Circle } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AdminDashboardSummary } from '@sweeppro/shared';
 import { api } from '../../api';
-import { PageHeader, Spinner, StatCard, fmtMoney } from '../../components/ui';
+import { Hero, PageHeader, Spinner, StatCard, fmtMoney } from '../../components/ui';
 import { GlassChartCard, TrendArea } from '../../components/charts';
 import Reveal from '../../components/Reveal';
 
@@ -17,6 +17,17 @@ export default function AdminDashboard() {
   return (
     <div>
       <PageHeader title="Admin Dashboard" subtitle="System-wide overview of platform health, user activity, and key metrics." />
+
+      <Hero
+        title="Platform control"
+        subtitle={`SweepPro production · ${d.systemStatus === 'operational' ? 'all systems operational' : `system ${d.systemStatus}`}`}
+        stats={[
+          { label: 'Active users', value: String(d.activeUsers) },
+          { label: 'New (30d)', value: String(d.newUsers30d) },
+          { label: 'Revenue MTD', value: fmtMoney(d.revenue.thisMonth) },
+          { label: 'Suspended', value: String(d.suspendedUsers) },
+        ]}
+      />
 
       <Reveal variant="fade-up">
         <div className="card mb-6 flex flex-wrap items-center gap-6 p-5">

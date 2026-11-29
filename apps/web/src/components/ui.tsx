@@ -58,6 +58,26 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   );
 }
 
+/** Deep-green hero strip — mock .hero: greeting, context line, stat row. */
+export function Hero({ title, subtitle, stats }: { title: string; subtitle?: string; stats?: { label: string; value: string }[] }) {
+  return (
+    <div className="mb-[18px] rounded-xl bg-[linear-gradient(120deg,#0b3d2e,#0f5132)] px-7 py-[26px] text-[#e9f5ee] dark:bg-[linear-gradient(120deg,#0d241a,#123524)]">
+      <h2 className="text-[17px] font-bold">{title}</h2>
+      {subtitle && <p className="mt-1 max-w-[560px] text-[12.5px] text-[#bcd8c9]">{subtitle}</p>}
+      {stats && stats.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-7">
+          {stats.map(s => (
+            <div key={s.label}>
+              <div className="text-[19px] font-extrabold tabular-nums">{s.value}</div>
+              <div className="text-[10.5px] uppercase tracking-[0.07em] text-[#9dc4b0]">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Badge({ tone, children }: { tone: 'green' | 'gold' | 'blue' | 'red' | 'gray'; children: ReactNode }) {
   const tones = {
     green: 'bg-okbg text-ok',

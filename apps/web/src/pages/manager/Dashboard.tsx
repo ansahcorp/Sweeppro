@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ManagerDashboardSummary } from '@sweeppro/shared';
 import { api } from '../../api';
-import { PageHeader, Spinner, StatCard, TablePager, fmtMoneyShort, usePagedRows } from '../../components/ui';
+import { Hero, PageHeader, Spinner, StatCard, TablePager, fmtMoneyShort, usePagedRows } from '../../components/ui';
 import { GlassChartCard, TrendArea } from '../../components/charts';
 import Reveal from '../../components/Reveal';
 
@@ -16,6 +16,17 @@ export default function ManagerDashboard() {
   return (
     <div>
       <PageHeader title="Manager Dashboard" subtitle="Centralized view of managed portfolios, client accounts, and aggregate performance." />
+
+      <Hero
+        title="Liquidity desk"
+        subtitle={`${d.clientCount} clients · ${fmtMoneyShort(d.totalAum)} AUM · ${d.avgYield.toFixed(2)}% blended APY`}
+        stats={[
+          { label: 'AUM', value: fmtMoneyShort(d.totalAum) },
+          { label: 'Active portfolios', value: String(d.activePortfolios) },
+          { label: 'Active clients', value: String(d.clientCount) },
+          { label: 'Realized APY', value: `${d.performance.realizedApy.toFixed(2)}%` },
+        ]}
+      />
 
       <Reveal variant="fade-up" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Active Portfolios" value={String(d.activePortfolios)} sub="Open for allocation" icon="❖" />

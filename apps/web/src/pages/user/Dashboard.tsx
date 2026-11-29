@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Alert, BankAccount, DashboardSummary, GoalProgress, Portfolio, RepoMarketSnapshot, SweepTransaction, TodayFundFlow, UpcomingRolloversResponse, Wallet } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
-import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
+import { Badge, Hero, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
+import { useAuth } from '../../auth';
 import { StateBadge } from '../../components/StateBadge';
 import { EfficiencyGauge, GlassChartCard, GoalBar, Sparkline, TrendArea } from '../../components/charts';
 import { SankeyFlowDiagram } from '../../components/fundflow';
@@ -23,6 +24,7 @@ const SEV_STYLE = {
 
 export default function Dashboard() {
   const qc = useQueryClient();
+  const { user } = useAuth();
   // Real-time engine feed: SSE stream pushes a fresh balance snapshot on every
   // money-moving event (sweep, wallet op, interest credit) and flips the live
   // badge. Domain events also invalidate queries so charts re-render instantly.
@@ -123,6 +125,17 @@ export default function Dashboard() {
         action={realtime.connected
           ? <Badge tone="green"><span className="inline-flex items-center gap-1"><Circle className="h-2 w-2 fill-current" strokeWidth={0} aria-hidden="true" />Live — streaming</span></Badge>
           : <Badge tone="gold"><span className="inline-flex items-center gap-1"><Circle className="h-2 w-2" strokeWidth={2} aria-hidden="true" />Reconnecting…</span></Badge>}
+      />
+
+      <Hero
+        title={`${new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening'}${user?.name ? `, ${user.name.split(' ')[0]}` : ''}`}
+        subtitle={`${user?.organization ?? 'Your workspace'} · ${accounts?.length ?? 0} bank connections · ${portfolios?.length ?? 0} active portfolios${summary.nextSweepAt ? ` · next sweep ${fmtDate(summary.nextSweepAt)}` : ''}`}
+        stats={[
+          { label: 'Total swept', value: fmtMoney(summary.totalSwept) },
+          { label: 'Interest MTD', value: fmtMoney(summary.interestMtd) },
+          { label: 'Active rules', value: String(summary.activeRules) },
+          { label: 'Idle cash', value: fmtMoney(idleCash) },
+        ]}
       />
 
       {/* Quick actions — first thing on the dashboard */}
