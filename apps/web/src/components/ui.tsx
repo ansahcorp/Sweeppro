@@ -30,11 +30,14 @@ export function fmtDate(iso: string): string {
 
 export function StatCard({ label, value, sub, spark }: { label: string; value: string; sub?: string; icon?: ReactNode; spark?: ReactNode }) {
   return (
-    <div className="card px-[18px] py-[14px]">
+    <div className="card flex min-h-[92px] flex-col px-[18px] py-[14px]">
       <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">{label}</div>
       <div className="mt-1.5 text-[22px] font-bold tracking-[-0.01em] text-brandink tabular-nums">{value}</div>
-      {spark && <div className="mt-1 -mx-1">{spark}</div>}
-      {sub && <div className="mt-1 text-[11.5px] tabular-nums text-muted">{sub}</div>}
+      <div className="mt-auto pt-1">
+        {spark && <div className="-mx-1">{spark}</div>}
+        {sub && <div className="text-[11.5px] tabular-nums text-muted">{sub}</div>}
+        {!spark && !sub && <div className="h-[15px]" />}
+      </div>
     </div>
   );
 }

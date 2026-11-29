@@ -12,7 +12,7 @@ import { SankeyFlowDiagram } from '../../components/fundflow';
 import CountUp from '../../components/CountUp';
 import Reveal from '../../components/Reveal';
 import { useRealtime } from '../../hooks/useRealtime';
-import { ArrowLeftRight, ArrowRight, ArrowUpRight, Check, Circle, Diamond, Download, List, Phone, RefreshCw, Settings, Shapes, Timer, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, Circle, Diamond, Download, RefreshCw, Shapes, Timer, type LucideIcon } from 'lucide-react';
 
 // Status label/tone come from the shared lifecycle registry (StateBadge).
 const SEV_STYLE = {
@@ -153,28 +153,14 @@ export default function Dashboard() {
         </Reveal>
       </div>
 
-      {/* Quick actions — first thing on the dashboard */}
-      <div className="card p-5">
-        <h2 className="mb-3 font-bold">Quick Actions</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {([
-            { label: 'Initiate Manual Sweep', desc: 'Sweep funds now', icon: ArrowLeftRight, onClick: openSweepModal, primary: true },
-            { label: 'Modify Sweep Rules', desc: 'Adjust thresholds & schedules', icon: Settings, to: '/app/rules' },
-            { label: 'Generate Report', desc: 'Export performance summary', icon: List, onClick: () => setReportModal(true) },
-            { label: 'Contact Support', desc: 'We reply within 1 hour', icon: Phone, onClick: () => { setSupportSent(false); setSupportModal(true); } },
-          ] as { label: string; desc: string; icon: LucideIcon; onClick?: () => void; to?: string; primary?: boolean }[]).map(a => a.to ? (
-            <Link key={a.label} to={a.to} className="group rounded-[10px] border border-border p-4 transition hover:border-accent/50">
-              <div className="text-accent"><a.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
-              <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
-              <div className="text-xs text-muted">{a.desc}</div>
-            </Link>
-          ) : (
-            <button key={a.label} onClick={a.onClick} className={`group rounded-[10px] border p-4 text-left transition hover:border-accent/50 ${a.primary ? 'border-accent/30 bg-accent/5' : 'border-border'}`}>
-              <div className="text-accent"><a.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
-              <div className="mt-2 text-sm font-semibold group-hover:text-accent">{a.label}</div>
-              <div className="text-xs text-muted">{a.desc}</div>
-            </button>
-          ))}
+      {/* Quick actions — mock .actions row: slim card, button pills + muted hints */}
+      <div className="card px-[18px] py-[14px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn-primary" onClick={openSweepModal} title="Sweep funds now">Initiate Manual Sweep</button>
+          <Link to="/app/rules" className="btn-ghost" title="Adjust thresholds & schedules">Modify Sweep Rules</Link>
+          <button className="btn-ghost" onClick={() => setReportModal(true)} title="Export performance summary">Generate Report</button>
+          <button className="btn-ghost" onClick={() => { setSupportSent(false); setSupportModal(true); }} title="We reply within 1 hour">Contact Support</button>
+          <span className="self-center text-[11.5px] text-muted">Sweep funds now · Adjust thresholds &amp; schedules · Export performance summary · We reply within 1 hour</span>
         </div>
       </div>
 

@@ -235,7 +235,7 @@ export default function Monitor() {
           { label: 'Interest earned (7d)', value: weekStats.interest, money: true },
           { label: 'Active flows', value: weekStats.count, money: false },
         ].map((k, i) => (
-          <Reveal key={k.label} variant="scale-in" delay={i * 100} className="card px-[18px] py-[14px]">
+          <Reveal key={k.label} variant="scale-in" delay={i * 100} className="card flex min-h-[92px] flex-col px-[18px] py-[14px]">
             <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">{k.label}</div>
             <div className="mt-1.5 text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">
               <CountUp value={k.value} format={n => (k.money ? fmtMoney(n) : Math.round(n).toString())} />
