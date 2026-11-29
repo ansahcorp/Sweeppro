@@ -54,7 +54,6 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/app/reconciliation', label: 'Reconciliation', icon: 'audit' },
           { to: '/app/beneficiaries', label: 'Beneficiaries', icon: 'users' },
           { to: '/app/approvals', label: 'Approvals', icon: 'audit' },
-          { to: '/app/onboarding', label: 'Compliance KYC/KYB', icon: 'audit' },
         ],
       },
       {
@@ -64,7 +63,6 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/app/integrations', label: 'Integrations', icon: 'integrations' },
           { to: '/app/messages', label: 'Messages', icon: 'messages' },
           { to: '/app/team', label: 'Team', icon: 'users' },
-          { to: '/app/developer', label: 'Developer Portal', icon: 'integrations' },
           { to: '/app/billing', label: 'Billing', icon: 'billing' },
           { to: '/app/settings', label: 'Account Settings', icon: 'config' },
         ],

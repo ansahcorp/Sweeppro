@@ -206,8 +206,8 @@ const PORTALS = {
       { title:'Overview', tabs:[['/app','Dashboard'],['/app/settlements','Settlements'],['/app/monitor','Real-Time Monitor']] },
       { title:'Sweeps', tabs:[['/app/rules','Sweep Rules'],['/app/sweeps','Sweep Status'],['/app/banks','Bank Balances'],['/app/cash-position','Cash Position'],['/app/alerts','Alert Rules']] },
       { title:'Cash & Investments', tabs:[['/app/wallets','Wallets'],['/app/investments','Investments'],['/app/portfolios','Portfolios'],['/app/repo','Repo Trading']] },
-      { title:'Reports & Compliance', tabs:[['/app/reports','Executive Reports'],['/app/audit','Audit Trail'],['/app/reconciliation','Reconciliation'],['/app/beneficiaries','Beneficiaries'],['/app/approvals','Approvals'],['/app/onboarding','Compliance KYC/KYB']] },
-      { title:'Workspace', tabs:[['/app/integrations','Integrations'],['/app/messages','Messages'],['/app/team','Team'],['/app/developer','Developer Portal'],['/app/billing','Billing'],['/app/settings','Account Settings']] },
+      { title:'Reports & Compliance', tabs:[['/app/reports','Executive Reports'],['/app/audit','Audit Trail'],['/app/reconciliation','Reconciliation'],['/app/beneficiaries','Beneficiaries'],['/app/approvals','Approvals']] },
+      { title:'Workspace', tabs:[['/app/integrations','Integrations'],['/app/messages','Messages'],['/app/team','Team'],['/app/billing','Billing'],['/app/settings','Account Settings']] },
     ],
   },
   m: {
@@ -317,6 +317,239 @@ const PAGES = {
         ['Sweep retry — sw_8f1b9','Rejected','Daniel R. · Nov 26','—'],
       ]},
       {type:'card',title:'Dual authorization settings',body:`<div class="kv"><dt>Threshold</dt><dd>$10,000 — above requires approval</dd><dt>Maker/checker</dt><dd>Enabled · 2 approvers for money movement</dd><dt>Expiry</dt><dd>72h · auto-expire unchanged</dd></div>`},
+    ],
+  },
+  '/app/wallets': {
+    blocks:[
+      {type:'actions',items:[['Send','Wallet transfer','pri'],['Receive','Deposit address',''],['Convert','FX swap','']]},
+      {type:'card',title:'Balances by wallet',body:`<div class="kv"><dt>USD — Operating</dt><dd>$184,220.55 available · $12,400 escrowed</dd><dt>USD — Payroll</dt><dd>$96,004.10 available</dd><dt>EUR — Vendor</dt><dd>€42,180.00 available</dd><dt>GHS — Collections</dt><dd>GH₵ 88,412.30 available</dd></div>`},
+      {type:'cols',left:{chart:{type:'line',title:'Transaction flow',sub:'In vs out — last 14 days'}},right:{title:'Recent transactions',items:[
+        ['Send — vendor payout','$4,200.00 · Acme GmbH','2h ago'],
+        ['Receive — client wire','$18,500.00 · Northwind','5h ago'],
+        ['Convert USD→EUR','€4,120.00 · Wise','Yesterday'],
+        ['Escrow release','$7,800.00 · milestone 3','Nov 27'],
+      ]}},
+      {type:'table',title:'Wallet ledger',head:['Type','Counterparty','Amount','When','Audit hash'],rows:[
+        ['send','Acme GmbH','$4,200.00','Dec 1, 14:22','0x9f2a…c41d'],
+        ['receive','Northwind Ltd','$18,500.00','Dec 1, 11:08','0x77be…02aa'],
+        ['convert','USD → EUR','€4,120.00','Nov 30, 16:44','0x1d08…9e7b'],
+        ['escrow','Milestone 3','$7,800.00','Nov 29, 09:15','0x55c3…f0d2'],
+        ['send','Payroll batch','$61,204.10','Nov 28, 08:00','0xa9e1…77cc'],
+      ]},
+    ],
+  },
+  '/app/investments': {
+    blocks:[
+      {type:'card',title:'Portfolio performance',body:`<div class="kv"><dt>Liquid Alpha MMF</dt><dd>4.82% APY · +0.31% today</dd><dt>Overnight Repo</dt><dd>5.10% APY · +0.04% today</dd><dt>T-Bill Ladder</dt><dd>4.95% APY · +0.12% today</dd><dt>Government MMF</dt><dd>4.61% APY · −0.02% today</dd></div>`},
+      {type:'cols',left:{chart:{type:'bar',title:'Performance',sub:'Daily return % — 30 days'}},right:{title:'History',items:[
+        ['Nov 28','+0.31% · $1,284 credited','ok'],
+        ['Nov 21','+0.29% · $1,197 credited','ok'],
+        ['Nov 14','+0.30% · $1,240 credited','ok'],
+        ['Nov 7','+0.28% · $1,156 credited','ok'],
+      ]}},
+      {type:'table',title:'Positions',head:['Symbol','Exchange','Quantity','Avg price','Value','P/L'],rows:[
+        ['BILL','NYSE Arca','12,400','$99.82','$1,237,768','+$4,102'],
+        ['SGOV','NYSE Arca','8,900','$100.14','$891,246','+$1,876'],
+        ['VMFXX','Fidelity','—','$1.00','$412,880','+$318'],
+        ['Repo 1W','BNY Mellon','—','5.10%','$2,140,000','+$3,010'],
+      ]},
+    ],
+  },
+  '/app/portfolios': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'scatter',title:'Risk vs return',sub:'Target APY vs risk score · bubble = capacity'}},right:{title:'Portfolios',items:[
+        ['Liquid Alpha MMF','4.82% APY · risk 1.2','62% capacity'],
+        ['Overnight Repo','5.10% APY · risk 1.0','41% capacity'],
+        ['T-Bill Ladder','4.95% APY · risk 0.8','78% capacity'],
+        ['Government MMF','4.61% APY · risk 1.1','55% capacity'],
+        ['Credit Ladder','5.42% APY · risk 2.4','23% capacity'],
+      ]}},
+      {type:'table',title:'Allocation',head:['Portfolio','Weight','AUM','Yield','Status'],rows:[
+        ['T-Bill Ladder','34%','$4.2M','4.95%',['ok','Active']],
+        ['Overnight Repo','27%','$3.3M','5.10%',['ok','Active']],
+        ['Liquid Alpha MMF','22%','$2.7M','4.82%',['ok','Active']],
+        ['Government MMF','12%','$1.5M','4.61%',['ok','Active']],
+        ['Credit Ladder','5%','$0.6M','5.42%',['info','Watch']],
+      ]},
+    ],
+  },
+  '/app/repo': {
+    blocks:[
+      {type:'table',title:'Repo portfolios',head:['Portfolio','Venue','Term','Quote rate','Min / Max','Collateral baskets','Mode'],rows:[
+        ['Overnight book','BNY Mellon','O/N','5.10%','$100k / $5M','UST · Agency',['ok','Auto']],
+        ['Weekly book','DTCC','7D','5.24%','$250k / $3M','UST only',['info','Manual']],
+        ['Term book','FICC','30D','5.41%','$500k / $10M','UST · Corp',['warn','Paused']],
+      ]},
+      {type:'table',title:'Orders',head:['Order','Side','Amount','Rate','Status','Time'],rows:[
+        ['repo_91c2','Buy','$500,000.00','5.10%',['ok','Filled'],'Dec 1, 06:00'],
+        ['repo_91b7','Sell','$250,000.00','5.08%',['ok','Filled'],'Nov 30, 06:00'],
+        ['repo_91a1','Buy','$1,000,000.00','5.12%',['warn','Working'],'Nov 29, 14:22'],
+      ]},
+    ],
+  },
+  '/app/settlements': {
+    blocks:[
+      {type:'table',title:'Settlements',head:['When (UTC)','Detail','Source','Direction','Amount','Status'],rows:[
+        ['Dec 1, 06:00:12','Sweep settle — Nightly excess','First Republic → Liquid Alpha','out','$120,000.00',['ok','Settled']],
+        ['Dec 1, 06:00:08','Sweep settle — Payroll buffer','GTBank → Overnight Repo','out','$33,400.00',['ok','Settled']],
+        ['Nov 30, 18:00:44','Interest credit — MMF','BNY Mellon → Operating','in','$8,412.30',['ok','Settled']],
+        ['Nov 30, 06:00:31','Sweep settle — Collections','Citi → Credit Ladder','out','$45,200.00',['ok','Settled']],
+        ['Nov 29, 06:00:19','Sweep settle — Reserve','Chase → T-Bill Ladder','out','$84,500.00',['ok','Settled']],
+      ]},
+    ],
+  },
+  '/app/monitor': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Overnight repo rates',sub:'Effective rate by venue — live'}},right:{chart:{type:'bar',title:'Fund flow — 7 days',sub:'Accounts → portfolios'}}},
+      {type:'table',title:'Live executions',head:['ID','Amount','Portfolio','Status','Swept out','Progress'],rows:[
+        ['sw_8f21a','$120,000.00','Liquid Alpha MMF',['ok','Settled'],'18:02','100%'],
+        ['sw_8f20c','$33,400.00','Overnight Repo',['ok','Settled'],'18:02','100%'],
+        ['sw_8f1ff','$84,500.00','T-Bill Ladder',['warn','Settling'],'18:01','62%'],
+        ['sw_8f1e8','$12,000.00','Money Market',['warn','Settling'],'18:01','18%'],
+      ]},
+    ],
+  },
+  '/app/cash-position': {
+    blocks:[
+      {type:'table',title:'Cash position by currency',head:['Currency','Available','Invested','Total'],rows:[
+        ['USD','$517,142.57','$6.9M','$7.4M'],
+        ['EUR','€42,180.00','€310,400.00','€352,580.00'],
+        ['GHS','GH₵ 88,412.30','GH₵ 1.2M','GH₵ 1.29M'],
+      ]},
+      {type:'cols',left:{chart:{type:'line',title:'Liquidity forecast',sub:'Projected balance · 13 weeks'}},right:{title:'Coverage',items:[
+        ['Liquid today','$517k available · USD'],
+        ['13-week low','$402k projected · wk 9'],
+        ['Repo capacity','$8.4M unutilized'],
+      ]}},
+      {type:'table',title:'Institution balances',head:['Institution','Account','Balance','Currency'],rows:[
+        ['First Republic','Operating ••4471','$420,938.12','USD'],
+        ['GTBank','Payroll ••9012','$33,412.90','GHS'],
+        ['Chase','Reserve ••2210','$88,104.55','USD'],
+        ['Wells Fargo','Collections ••7712','attention','USD'],
+        ['Citi','Operating ••3388','$96,220.40','USD'],
+      ]},
+    ],
+  },
+  '/app/alerts': {
+    blocks:[
+      {type:'table',title:'Alert rules',head:['Rule','Type','Threshold','Channels','Status','Last fired'],rows:[
+        ['Low balance — Operating','Balance','<$100,000','Email · SMS',['ok','Active'],'Nov 30'],
+        ['Large transaction','Transaction','>$50,000','Email · Slack',['ok','Active'],'Dec 1, 14:22'],
+        ['Sweep failed','Sweep','Any failure','Email · PagerDuty',['ok','Active'],'Nov 26'],
+        ['Rate drop — repo','Rate','<4.75% APY','Email',['warn','Paused'],'—'],
+      ]},
+      {type:'card',title:'New alert rule',body:`<div class="row">${['Balance','Transaction','Sweep','Rate','Settlement'].map((t,i)=>`<span class="pill" style="background:var(--raised);color:var(--muted)">${t}</span>`).join('')}</div><div class="row" style="margin-top:12px"><button class="btn pri">Create rule</button></div>`},
+    ],
+  },
+  '/app/audit': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Event activity',sub:'Events per day — 14 days'}},right:{title:'Latest events',items:[
+        ['login.success','user · 10.0.4.21','Dec 1, 09:14'],
+        ['sweep.executed','system · internal','Dec 1, 06:00'],
+        ['rule.updated','amara@ · 10.0.4.8','Nov 30, 17:52'],
+        ['key.created','devportal · 10.0.4.33','Nov 30, 11:20'],
+      ]}},
+      {type:'table',title:'Audit log',head:['Timestamp','Event','Category','IP','Status','Hash'],rows:[
+        ['Dec 1, 09:14:02','login.success','Auth','10.0.4.21',['ok','ok'],'9f2a…c41d'],
+        ['Dec 1, 06:00:44','sweep.settled','Treasury','internal',['ok','ok'],'77be…02aa'],
+        ['Nov 30, 17:52:11','rule.updated','Config','10.0.4.8',['ok','ok'],'1d08…9e7b'],
+        ['Nov 30, 11:20:37','key.created','Developer','10.0.4.33',['ok','ok'],'55c3…f0d2'],
+        ['Nov 30, 08:00:03','report.generated','Reports','internal',['ok','ok'],'a9e1…77cc'],
+      ]},
+    ],
+  },
+  '/app/reconciliation': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Exceptions by day',sub:'Unmatched items — 14 days'}},right:{title:'Queue summary',items:[
+        ['3 open exceptions','oldest 2d 4h','Needs review'],
+        ['Auto-matched today','41 items','$1.24M volume'],
+        ['Match rate (30d)','99.2%','+0.4% vs prior'],
+      ]}},
+      {type:'table',title:'Exception queue',head:['Detected','Exception','Entity','Status','Actions'],rows:[
+        ['Dec 1, 06:12','Amount mismatch ±$0.02','sw_8f1b9',['warn','Open'],'Investigate'],
+        ['Nov 30, 18:40','Missing counterparty ref','txn_77c1',['warn','Open'],'Investigate'],
+        ['Nov 30, 06:05','Duplicate sweep id','sw_8f0aa',['bad','Escalated'],'Escalate'],
+        ['Nov 29, 12:33','FX rate variance','conv_2210',['ok','Resolved'],'—'],
+      ]},
+    ],
+  },
+  '/app/beneficiaries': {
+    blocks:[
+      {type:'actions',items:[['Add beneficiary','New payee','pri'],['Download CSV export','','']]},
+      {type:'table',title:'Beneficiaries',head:['Name','Account / IBAN','Institution','Currency','Status','Added'],rows:[
+        ['Acme GmbH','DE89 3704 0044 0532 0130 00','Deutsche Bank','EUR',['ok','Verified'],'Oct 12'],
+        ['Northwind Ltd','GB29 NWBK 6016 1331 9268 19','Barclays','GBP',['ok','Verified'],'Sep 28'],
+        ['Vendor Co.','• • • • 4471','First Republic','USD',['warn','Pending'],'Nov 20'],
+        ['Payroll batch','ACH routing 0210','GTBank','GHS',['ok','Verified'],'Aug 15'],
+      ]},
+    ],
+  },
+  '/app/integrations': {
+    blocks:[
+      {type:'cols',left:{title:'Connected services',items:[
+        ['QuickBooks Online','Syncs journals · live','ok'],
+        ['Xero','Syncs invoices · live','ok'],
+        ['Plaid','3 institutions · live','ok'],
+        ['Slack','Alert forwarding · live','ok'],
+        ['Zapier','Webhook bridge · idle','info'],
+      ]},right:{title:'Sandbox keys',items:[
+        ['pk_test_9f2a…c41d','Created Nov 28','active'],
+        ['pk_test_77be…02aa','Created Nov 15','active'],
+      ]}},
+      {type:'table',title:'API keys',head:['Name','Key','Created','Last used','Actions'],rows:[
+        ['Production backend','sk_live_…4d2a','Jan 2026','2 min ago','Rotate · Revoke'],
+        ['Reporting job','sk_live_…91f0','Mar 2026','1h ago','Rotate · Revoke'],
+        ['Sandbox — mobile','pk_test_…c41d','Nov 28','Yesterday','Rotate · Revoke'],
+      ]},
+      {type:'card',title:'Webhooks',body:`<div class="kv"><dt>sweep.settled</dt><dd>https://api.northwind.com/hooks/sweeps · 98.9% delivered</dd><dt>approval.requested</dt><dd>https://api.northwind.com/hooks/approvals · 100%</dd></div><div class="row" style="margin-top:12px"><button class="btn sec">Add webhook</button></div>`},
+    ],
+  },
+  '/app/messages': {
+    blocks:[
+      {type:'cols',left:{title:'Conversations',items:[
+        ['Treasury ops','Amara · 2h ago','ok'],
+        ['Support — sweep delays','Agent Dana · yesterday','warn'],
+        ['Finance review','Daniel · Nov 28',''],
+      ]},right:{title:'Thread — Treasury ops',items:[
+        ['Amara: can we push Friday\'s payroll sweep earlier?','10:42'],
+        ['You: rules allow it — threshold unchanged','10:44'],
+        ['Amara: approved, thanks','10:45'],
+      ]}},
+    ],
+  },
+  '/app/team': {
+    blocks:[
+      {type:'actions',items:[['Invite team member','','pri']]},
+      {type:'table',title:'Team members',head:['Member','Email','Role','Invited','Status','Actions'],rows:[
+        ['Amara Osei','amara@northwind.com','Admin','Jan 2026',['ok','Active'],'Edit · Remove'],
+        ['Daniel Reyes','daniel@northwind.com','Approver','Feb 2026',['ok','Active'],'Edit · Remove'],
+        ['Priya Nair','priya@northwind.com','Viewer','Oct 2026',['warn','Invited'],'Resend'],
+        ['Tom Becker','tom@northwind.com','Operator','Nov 2026',['ok','Active'],'Edit · Remove'],
+      ]},
+    ],
+  },
+  '/app/billing': {
+    blocks:[
+      {type:'card',title:'Swept volume & fees',body:`<div class="kv"><dt>This month</dt><dd>$4.18M swept · $8,940 fees</dd><dt>Effective rate</dt><dd>0.214% blended</dd><dt>Next invoice</dt><dd>Jan 1 · $8,940.00</dd></div>`},
+      {type:'cols',left:{chart:{type:'bar',title:'Monthly fees',sub:'Trailing 6 months'}},right:{title:'Fee plan',items:[
+        ['Growth — current','0.20% + $0.005/txn','ok'],
+        ['Scale','0.15% + $0.003/txn','info'],
+        ['Enterprise','Custom',''] ,
+      ]}},
+      {type:'table',title:'Fee ledger',head:['Date','Sweep','Volume','Rate','Fee'],rows:[
+        ['Dec 1','sw_8f21a','$120,000.00','0.214%','$256.80'],
+        ['Dec 1','sw_8f20c','$33,400.00','0.214%','$71.48'],
+        ['Nov 30','sw_8f1d2','$45,200.00','0.214%','$96.73'],
+        ['Nov 30','interest credit','$8,412.30','—','—'],
+        ['Nov 29','sw_8f1b9','$67,800.00','0.214%','$145.09'],
+      ]},
+    ],
+  },
+  '/app/settings': {
+    blocks:[
+      {type:'card',title:'Profile',body:`<div class="kv"><dt>Organization</dt><dd>Northwind Trading Ltd</dd><dt>Contact email</dt><dd>finance@northwind.com</dd><dt>Timezone</dt><dd>UTC</dd><dt>Base currency</dt><dd>USD</dd></div>`},
+      {type:'card',title:'Security',body:`<div class="kv"><dt>Two-factor auth</dt><dd>Enabled · TOTP</dd><dt>Session timeout</dt><dd>30 minutes</dd><dt>IP allowlist</dt><dd>2 ranges configured</dd></div><div class="row" style="margin-top:12px"><button class="btn sec">Manage sessions</button><button class="btn sec">API tokens</button></div>`},
+      {type:'card',title:'Notifications',body:`<div class="kv"><dt>Daily digest</dt><dd>Enabled · 08:00 UTC</dd><dt>Settlement alerts</dt><dd>Enabled</dd><dt>Weekly report</dt><dd>Monday · 3 recipients</dd></div>`},
     ],
   },
   '/app/verification': {
@@ -579,12 +812,18 @@ function chartSVG(spec){
 
 function tableHTML(t){
   const rows=(t?.rows||[]).map(r=>`<tr>${r.map((c,i)=>`<td class="${i>1&&typeof c==='string'&&c.startsWith('$')?'num':''}">${Array.isArray(c)?`<span class="pill ${c[0]}">${c[1]}</span>`:c}</td>`).join('')}</tr>`).join('');
-  return t?`<div class="card" style="padding:0"><table><thead><tr>${t.head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`:'';
+  return t?`<div class="card" style="padding:0">${t.title?`<h3 style="padding:14px 18px 0">${t.title}</h3>`:''}<table><thead><tr>${t.head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`:'';
 }
 function blockHTML(b){
   if(b.type==='kpis') return `<div class="grid kpis">${b.items.map(k=>`<div class="kpi"><div class="lbl">${k[0]}</div><div class="val">${k[1]}</div><div class="delta ${k[3]||''}">${k[2]}</div></div>`).join('')}</div>`;
   if(b.type==='actions') return `<div class="card" style="padding:14px 18px"><div class="row">${b.items.map(a=>`<button class="btn ${a[2]==='pri'?'pri':'sec'}">${a[0]}</button>`).join('')}<span style="font-size:11.5px;color:var(--muted);align-self:center">${b.items.map(a=>a[1]).join(' · ')}</span></div></div>`;
-  if(b.type==='cols') return `<div class="cols">${b.left?.chart?`<div class="card"><h3>${b.left.chart.title}</h3><div class="sub">${b.left.chart.sub||''}</div>${chartSVG(b.left.chart)}</div>`:''}${b.right?`<div class="card"><h3>${b.right.title}</h3>${(b.right.items||[]).map(it=>`<div class="feed item" style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px"><div style="flex:1"><b>${it[0]}</b> — ${it[1]}</div><div style="color:var(--faint);font-size:11px;white-space:nowrap">${it[2]}</div></div>`).join('')}</div>`:''}</div>`;
+  if(b.type==='cols'){
+    const chartCard=c=>`<div class="card"><h3>${c.title}</h3><div class="sub">${c.sub||''}</div>${chartSVG(c)}</div>`;
+    const feedCard=f=>`<div class="card"><h3>${f.title}</h3>${(f.items||[]).map(it=>`<div class="feed item" style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px"><div style="flex:1"><b>${it[0]}</b> — ${it[1]}</div><div style="color:var(--faint);font-size:11px;white-space:nowrap">${it[2]}</div></div>`).join('')}</div>`;
+    const left=b.left?.chart?chartCard(b.left.chart):(b.left?feedCard(b.left):'');
+    const right=b.right?.chart?chartCard(b.right.chart):(b.right?feedCard(b.right):'');
+    return `<div class="cols">${left}${right}</div>`;
+  }
   if(b.type==='card') return `<div class="card"><h3>${b.title}</h3>${b.body||''}</div>`;
   if(b.type==='table') return tableHTML(b);
   return '';
