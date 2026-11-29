@@ -449,19 +449,28 @@ export default function DevPortal() {
             />
           </div>
           <div>
-            <label className="mb-2 block text-sm font-medium">Events to subscribe</label>
-            <div className="space-y-1.5">
+            <div className="mb-2 flex items-center justify-between">
+              <label className="text-sm font-medium">Events to subscribe</label>
+              <div className="flex gap-2 text-xs">
+                <button type="button" className="font-semibold text-accent hover:underline"
+                  onClick={() => setHookEvents([...WEBHOOK_EVENTS])}>All</button>
+                <button type="button" className="font-semibold text-muted hover:text-text"
+                  onClick={() => setHookEvents([])}>None</button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
               {WEBHOOK_EVENTS.map(ev => (
-                <label key={ev} className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-border px-3 py-2 transition-colors hover:bg-raised">
+                <label key={ev} title={ev}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-1.5 text-[11px] transition-colors hover:bg-raised has-[:checked]:border-accent/50 has-[:checked]:bg-accent/5">
                   <input
                     type="checkbox"
-                    className="accent-accent"
+                    className="shrink-0 accent-accent"
                     checked={hookEvents.includes(ev)}
                     onChange={e => setHookEvents(prev =>
                       e.target.checked ? [...prev, ev] : prev.filter(x => x !== ev)
                     )}
                   />
-                  <code className="text-xs tabular-nums">{ev}</code>
+                  <code className="truncate tabular-nums">{ev}</code>
                 </label>
               ))}
             </div>

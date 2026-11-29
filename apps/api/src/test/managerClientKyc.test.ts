@@ -3,11 +3,14 @@ import request from 'supertest';
 import { app } from '../index.js';
 import { managerClients } from '../store.js';
 
-// ── Manager client KYC/AML — /api/manager/clients/:id/kyc|aml ────────────────
-// Liquidity managers verify client identity and screen AML on behalf of
-// clients; onboarding approval is gated on verified KYC + clear AML.
+// ── Client KYC/AML — /api/manager/clients/:id/kyc|aml ────────────────────────
+// Compliance outcomes are admin-only (segregation of duties): liquidity
+// managers see kycStatus/amlStatus on the client record but cannot mark
+// clients verified/failed. Onboarding approval stays gated on verified KYC
+// + clear AML.
 
 let managerToken: string;
+let adminToken: string;
 let userToken: string;
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
@@ -19,22 +22,34 @@ beforeAll(async () => {
   const m = await request(app).post('/api/auth/login').send({ email: 'manager@sweep.pro', password: 'demo1234' });
   expect(m.status).toBe(200);
   managerToken = m.body.token;
+  const a = await request(app).post('/api/auth/login').send({ email: 'admin@sweep.pro', password: 'demo1234' });
+  expect(a.status).toBe(200);
+  adminToken = a.body.token;
   const u = await request(app).post('/api/auth/login').send({ email: 'user@sweep.pro', password: 'demo1234' });
   userToken = u.body.token;
 });
 
 describe('role gating', () => {
-  it('rejects unauthenticated and non-manager roles', async () => {
+  it('rejects unauthenticated callers and non-admin roles on writes', async () => {
     expect((await request(app).post(`/api/manager/clients/${CLIENT}/kyc/initiate`)).status).toBe(401);
+    // Managers can READ the status but cannot record outcomes.
+    expect((await request(app).post(`/api/manager/clients/${CLIENT}/kyc/initiate`).set(auth(managerToken))).status).toBe(403);
+    expect((await request(app).post(`/api/manager/clients/${CLIENT}/kyc/complete`).set(auth(managerToken))
+      .send({ result: 'verified', provider: 'Didit' })).status).toBe(403);
+    expect((await request(app).post(`/api/manager/clients/${CLIENT}/aml/screen`).set(auth(managerToken))
+      .send({ result: 'clear' })).status).toBe(403);
     expect((await request(app).post(`/api/manager/clients/${CLIENT}/kyc/initiate`).set(auth(userToken))).status).toBe(403);
-    expect((await request(app).post(`/api/manager/clients/${CLIENT}/aml/screen`).set(auth(userToken))).status).toBe(403);
+    // Managers still read the client list with KYC fields.
+    const list = await request(app).get('/api/manager/clients').set(auth(managerToken));
+    expect(list.status).toBe(200);
+    expect(list.body.find((c: { id: string }) => c.id === CLIENT)).toBeTruthy();
   });
 });
 
-describe('KYC lifecycle', () => {
+describe('KYC lifecycle (admin)', () => {
   it('initiates a check and records provider', async () => {
     const res = await request(app).post(`/api/manager/clients/${CLIENT}/kyc/initiate`)
-      .set(auth(managerToken)).send({ provider: 'Didit' });
+      .set(auth(adminToken)).send({ provider: 'Didit' });
     expect(res.status).toBe(200);
     expect(res.body.kycStatus).toBe('in_progress');
     expect(res.body.kycProvider).toBe('Didit');
@@ -42,7 +57,7 @@ describe('KYC lifecycle', () => {
 
   it('completes with verified result + reference', async () => {
     const res = await request(app).post(`/api/manager/clients/${CLIENT}/kyc/complete`)
-      .set(auth(managerToken))
+      .set(auth(adminToken))
       .send({ result: 'verified', provider: 'Didit', reference: 'didit_TB-9917', notes: 'Docs + liveness passed' });
     expect(res.status).toBe(200);
     expect(res.body.kycStatus).toBe('verified');
@@ -53,15 +68,15 @@ describe('KYC lifecycle', () => {
 
   it('rejects invalid result values', async () => {
     const res = await request(app).post(`/api/manager/clients/${CLIENT}/kyc/complete`)
-      .set(auth(managerToken)).send({ result: 'maybe', provider: 'Didit' });
+      .set(auth(adminToken)).send({ result: 'maybe', provider: 'Didit' });
     expect(res.status).toBe(400);
   });
 });
 
-describe('AML screening', () => {
+describe('AML screening (admin)', () => {
   it('records a clear screen', async () => {
     const res = await request(app).post(`/api/manager/clients/${CLIENT}/aml/screen`)
-      .set(auth(managerToken)).send({ result: 'clear', notes: 'No sanctions/PEP hits' });
+      .set(auth(adminToken)).send({ result: 'clear', notes: 'No sanctions/PEP hits' });
     expect(res.status).toBe(200);
     expect(res.body.amlStatus).toBe('clear');
     expect(res.body.amlScreenedAt).toBeTruthy();
@@ -84,11 +99,11 @@ describe('onboarding approval gate', () => {
       expect(blocked.body.error).toMatch(/KYC verification and a clear AML screen/);
       expect(client().status).toBe('onboarding'); // unchanged
 
-      // Complete the checks, then approval succeeds.
+      // Compliance clears the checks, then the manager approves.
       await request(app).post(`/api/manager/clients/${CLIENT}/kyc/complete`)
-        .set(auth(managerToken)).send({ result: 'verified', provider: 'Didit', reference: 'didit_TB-9917' });
+        .set(auth(adminToken)).send({ result: 'verified', provider: 'Didit', reference: 'didit_TB-9917' });
       await request(app).post(`/api/manager/clients/${CLIENT}/aml/screen`)
-        .set(auth(managerToken)).send({ result: 'clear' });
+        .set(auth(adminToken)).send({ result: 'clear' });
       const ok = await request(app).patch(`/api/manager/clients/${CLIENT}`)
         .set(auth(managerToken)).send({ status: 'active' });
       expect(ok.status).toBe(200);

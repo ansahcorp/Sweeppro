@@ -175,6 +175,12 @@ export const settings: PlatformSettings = {
   allowWeekendSweeps: false,
 };
 
+// Transfer ceilings for accounts whose KYC/onboarding was rejected. These
+// users keep limited transact ability (requireVerifiedOrRestricted) instead
+// of a hard block; the values are stamped onto their bank accounts so the
+// automated sweep engine caps itself via account.singleTransferLimit.
+export const NON_APPROVED_LIMITS = { daily: 10_000, monthly: 50_000, single: 5_000 } as const;
+
 // ---- Real-time monitor: processing stages per sweep status ----
 const STAGE_NAMES = ['Rule triggered', 'Bank authorization', 'Funds debited', 'Funds in transit', 'Portfolio allocation', 'Confirmation'];
 

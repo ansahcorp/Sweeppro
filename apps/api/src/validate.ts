@@ -549,7 +549,9 @@ export const PoolCapacitySchema = z.object({
 export const VestingCustomSchema = z.object({
   clientId: zId,
   lockUpDays: z.number().int().nonnegative().max(3650),
-  penaltyPct: z.number().min(0).max(1),
+  // Percent units — matches VestingConfig.earlyWithdrawalPenaltyPct and the
+  // "Penalty (%)" input (0–100), not a 0–1 fraction.
+  penaltyPct: z.number().min(0).max(100),
 });
 
 // ── Chat / reaction schemas ───────────────────────────────────────────────────

@@ -38,27 +38,6 @@ export default function Clients() {
   const [commNote, setCommNote] = useState('');
   const [commChannel, setCommChannel] = useState('call');
 
-  // KYC/AML workflow state (scoped to the open client detail modal)
-  const [kycProvider, setKycProvider] = useState('');
-  const [kycReference, setKycReference] = useState('');
-  const [kycNotes, setKycNotes] = useState('');
-  const [amlNotes, setAmlNotes] = useState('');
-
-  const kycInitiate = useMutation({
-    mutationFn: (id: string) => api.post<ManagerClient>(`/manager/clients/${id}/kyc/initiate`, { provider: kycProvider || undefined }),
-    onSuccess: (c) => { setDetail(c); qc.invalidateQueries({ queryKey: ['manager-clients'] }); },
-  });
-  const kycComplete = useMutation({
-    mutationFn: ({ id, result }: { id: string; result: 'verified' | 'failed' }) =>
-      api.post<ManagerClient>(`/manager/clients/${id}/kyc/complete`, { result, provider: kycProvider, reference: kycReference || undefined, notes: kycNotes || undefined }),
-    onSuccess: (c) => { setDetail(c); setKycNotes(''); setKycReference(''); qc.invalidateQueries({ queryKey: ['manager-clients'] }); },
-  });
-  const amlScreen = useMutation({
-    mutationFn: ({ id, result }: { id: string; result: 'clear' | 'flagged' }) =>
-      api.post<ManagerClient>(`/manager/clients/${id}/aml/screen`, { result, notes: amlNotes || undefined }),
-    onSuccess: (c) => { setDetail(c); setAmlNotes(''); qc.invalidateQueries({ queryKey: ['manager-clients'] }); },
-  });
-
   const onboardingRows = (clients ?? []).filter(c => c.status === 'onboarding');
   const onboarding = usePagedRows(onboardingRows, [onboardingRows.length]);
   const clientTable = usePagedRows(clients ?? [], [clients?.length]);
@@ -176,7 +155,7 @@ export default function Clients() {
                 </div>
               </div>
             )}
-            {/* KYC / AML compliance */}
+            {/* KYC / AML compliance — read-only; outcomes are recorded by compliance (admin) */}
             <div>
               <div className="mb-2 font-bold">KYC / AML</div>
               <div className="rounded-[10px] border border-border p-3">
@@ -189,49 +168,8 @@ export default function Clients() {
                   <Badge tone={AML_TONE[detail.amlStatus ?? 'pending']}>{detail.amlStatus ?? 'pending'}</Badge>
                   {detail.amlScreenedAt && <span className="text-muted">· screened {fmtDate(detail.amlScreenedAt)}</span>}
                 </div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                  <input className="input !py-1.5 text-xs" placeholder="Provider (Persona, Didit…)" value={kycProvider}
-                    onChange={e => setKycProvider(e.target.value)} />
-                  <input className="input !py-1.5 text-xs" placeholder="Reference / inquiry ID" value={kycReference}
-                    onChange={e => setKycReference(e.target.value)} />
-                  <input className="input !py-1.5 text-xs" placeholder="Notes (optional)" value={kycNotes}
-                    onChange={e => setKycNotes(e.target.value)} />
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {(detail.kycStatus ?? 'not_started') !== 'in_progress' && detail.kycStatus !== 'verified' && (
-                    <button className="btn-ghost !px-3 !py-1.5 text-xs" disabled={kycInitiate.isPending}
-                      onClick={() => kycInitiate.mutate(detail.id)}>
-                      Start KYC check
-                    </button>
-                  )}
-                  {detail.kycStatus !== 'verified' && (
-                    <>
-                      <button className="btn-primary !px-3 !py-1.5 text-xs" disabled={!kycProvider || kycComplete.isPending}
-                        title={kycProvider ? '' : 'Enter a provider first'}
-                        onClick={() => kycComplete.mutate({ id: detail.id, result: 'verified' })}>
-                        Mark verified
-                      </button>
-                      <button className="btn-ghost !px-3 !py-1.5 text-xs !text-bad" disabled={!kycProvider || kycComplete.isPending}
-                        onClick={() => { if (confirm('Mark this client\'s KYC as failed?')) kycComplete.mutate({ id: detail.id, result: 'failed' }); }}>
-                        Mark failed
-                      </button>
-                    </>
-                  )}
-                </div>
-                <div className="mt-3 flex gap-2">
-                  <input className="input flex-1 !py-1.5 text-xs" placeholder="AML screening notes (optional)" value={amlNotes}
-                    onChange={e => setAmlNotes(e.target.value)} />
-                  <button className="btn-ghost !px-3 !py-1.5 text-xs" disabled={amlScreen.isPending}
-                    onClick={() => amlScreen.mutate({ id: detail.id, result: 'clear' })}>
-                    Screen — clear
-                  </button>
-                  <button className="btn-ghost !px-3 !py-1.5 text-xs !text-bad" disabled={amlScreen.isPending}
-                    onClick={() => { if (confirm('Flag this client in AML screening?')) amlScreen.mutate({ id: detail.id, result: 'flagged' }); }}>
-                    Screen — flagged
-                  </button>
-                </div>
                 {detail.status === 'onboarding' && !kycReady(detail) && (
-                  <div className="mt-2 text-xs text-warn">Onboarding approval is blocked until KYC is verified and AML is clear.</div>
+                  <div className="mt-2 text-xs text-warn">Onboarding approval is blocked until compliance records verified KYC and a clear AML screen.</div>
                 )}
               </div>
             </div>

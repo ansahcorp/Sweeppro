@@ -15,7 +15,7 @@ import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
   type ScreenSubject,
 } from './amlScreening.js';
-import { db, passwords, sha, brandName, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags } from './store.js';
+import { db, passwords, sha, brandName, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS } from './store.js';
 import { bankAccountUpdate } from './bankAccounts.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { canEditPortfolio } from './portfolioAccess.js';
@@ -68,7 +68,7 @@ import { sendPushToUser } from './push.js';
 import {
   hydrateFromDb, absorbUser, absorbAccount, absorbPortfolio, absorbRule, absorbSweep,
   evictRule, patchMemoryUser, mirrorSweepUpdate, mirrorUserUpsert, mirrorUserPatch,
-  mirrorWalletBalance, mirrorWalletTxInsert, toPlainJson,
+  mirrorWalletBalance, mirrorWalletTxInsert, toPlainJson, mirrorAccountPatch,
 } from './dataLayer.js';
 import { recordUsage, aggregateUsage, loadUsage, flushUsage, wireUsagePersistence } from './usage.js';
 import { kvGet, kvSet, kvPatch } from './kv.js';
@@ -1056,15 +1056,82 @@ async function approveOnboarding(application: OnboardingApplication, reviewer: U
   void assertMyStocksKycForUser(user.id, 'VERIFIED').catch(() => {});
 }
 
-function requireVerified(req: Request, res: Response, next: () => void) {
-  // Fast path: active users with no onboarding record in in-memory store (legacy/seeded)
-  const inMemUser = db.users.find(u => u.id === req.userId);
-  if (inMemUser?.status === 'active') return next();
-  // Async path: check Prisma for newly registered users
-  prisma.user.findUnique({ where: { id: req.userId! } }).then(dbUser => {
-    if (dbUser?.status === 'active') return next();
-    res.status(403).json({ error: 'Complete KYC/KYB onboarding before moving or investing funds' });
-  }).catch(() => res.status(500).json({ error: 'Internal server error' }));
+function verifiedGate(allowKycRejected: boolean) {
+  return (req: Request, res: Response, next: () => void) => {
+    // Fast path: active users with no onboarding record in in-memory store (legacy/seeded)
+    const inMemUser = db.users.find(u => u.id === req.userId);
+    if (inMemUser?.status === 'active') return next();
+    if (inMemUser?.status === 'rejected') {
+      if (!allowKycRejected) return res.status(403).json({ error: 'Complete KYC/KYB onboarding before moving or investing funds' });
+      (req as Request & { kycRestricted?: boolean }).kycRestricted = true;
+      return next();
+    }
+    // Async path: check Prisma for newly registered users
+    prisma.user.findUnique({ where: { id: req.userId! } }).then(dbUser => {
+      if (dbUser?.status === 'active') return next();
+      if (dbUser?.status === 'rejected' && allowKycRejected) {
+        (req as Request & { kycRestricted?: boolean }).kycRestricted = true;
+        return next();
+      }
+      res.status(403).json({ error: 'Complete KYC/KYB onboarding before moving or investing funds' });
+    }).catch(() => res.status(500).json({ error: 'Internal server error' }));
+  };
+}
+const requireVerified = verifiedGate(false);
+// Money-moving endpoints use this variant: KYC-rejected users may transact,
+// but kycRestrictedBlock() caps them at NON_APPROVED_LIMITS.
+const requireVerifiedOrRestricted = verifiedGate(true);
+
+// Returns true (and responds 403) when a KYC-restricted user exceeds the
+// non-approved ceilings. Unrestricted callers always pass.
+function kycRestrictedBlock(req: Request, res: Response, amount: number): boolean {
+  if (!(req as Request & { kycRestricted?: boolean }).kycRestricted) return false;
+  const L = NON_APPROVED_LIMITS;
+  if (amount > L.single) {
+    res.status(403).json({ error: `KYC-restricted account: single-transaction limit is ${L.single.toLocaleString()}` });
+    return true;
+  }
+  const now = Date.now();
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const monthStart = new Date(now); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const outflowSince = (sinceMs: number) => {
+    let sum = 0;
+    for (const t of db.sweepTransactions) {
+      if (t.userId === req.userId && t.status !== 'failed' && t.status !== 'cancelled' && new Date(t.sweptOutAt).getTime() >= sinceMs) sum += t.amount;
+    }
+    for (const w of db.walletTransactions) {
+      if (w.userId === req.userId && (w.type === 'send' || w.type === 'convert' || w.type === 'escrow_lock') && new Date(w.createdAt).getTime() >= sinceMs) sum += w.amount;
+    }
+    for (const o of repoOrders) {
+      if (o.userId === req.userId && !['failed', 'cancelled', 'rejected'].includes(o.status) && new Date(o.createdAt).getTime() >= sinceMs) sum += o.amount;
+    }
+    return sum;
+  };
+  if (outflowSince(dayStart.getTime()) + amount > L.daily) {
+    res.status(403).json({ error: `KYC-restricted account: daily limit of ${L.daily.toLocaleString()} reached` });
+    return true;
+  }
+  if (outflowSince(monthStart.getTime()) + amount > L.monthly) {
+    res.status(403).json({ error: `KYC-restricted account: monthly limit of ${L.monthly.toLocaleString()} reached` });
+    return true;
+  }
+  return false;
+}
+
+// Stamp NON_APPROVED_LIMITS onto a rejected user's bank accounts so the
+// automated sweep engine (jobs.ts caps at account.singleTransferLimit)
+// self-limits without a separate code path.
+function applyNonApprovedLimits(userId: string): void {
+  for (const a of db.bankAccounts.filter(x => x.userId === userId)) {
+    a.dailyTransferLimit = NON_APPROVED_LIMITS.daily;
+    a.monthlyTransferLimit = NON_APPROVED_LIMITS.monthly;
+    a.singleTransferLimit = NON_APPROVED_LIMITS.single;
+    mirrorAccountPatch(a.id, {
+      dailyTransferLimit: NON_APPROVED_LIMITS.daily,
+      monthlyTransferLimit: NON_APPROVED_LIMITS.monthly,
+      singleTransferLimit: NON_APPROVED_LIMITS.single,
+    });
+  }
 }
 
 app.get('/api/onboarding', auth, requireRole('user'), async (req: Request, res) => {
@@ -1113,6 +1180,7 @@ app.post('/api/onboarding/prescreen', auth, requireRole('user'), async (req: Req
     application.status = 'rejected';
     application.reviewNotes = 'Application stopped during pre-screening due to jurisdiction restrictions.';
     user.status = 'rejected';
+    applyNonApprovedLimits(user.id);
     appendAudit(req.userId!, 'onboarding.rejected.prescreen', 'onboarding_application', application.id);
     return res.status(403).json({ error: `${brandName()} cannot onboard applicants from this jurisdiction`, application });
   }
@@ -1323,6 +1391,7 @@ app.post('/api/admin/onboarding/:id/reject', auth, requireRole('admin'), (req: R
   application.reviewNotes = reason;
   application.updatedAt = application.reviewedAt;
   user.status = 'rejected';
+  applyNonApprovedLimits(user.id);
   appendAudit(req.userId!, 'onboarding.rejected', 'onboarding_application', application.id);
   notify(user.id, 'compliance', 'Onboarding decision', 'Compliance could not approve this application. Contact support for next steps.');
   dispatchWebhook(allHooksFor(user.id), 'onboarding.rejected', {
@@ -1625,9 +1694,10 @@ app.get('/api/alerts', auth, async (req: Request, res) => {
 });
 
 // Initiate a manual sweep
-app.post('/api/sweeps/manual', auth, requireVerified, withIdempotency, async (req: Request, res) => {
+app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotency, async (req: Request, res) => {
   const sw = validate(req, res, ManualSweepSchema); if (!sw) return;
   const { accountId, portfolioId, amount } = sw;
+  if (kycRestrictedBlock(req, res, amount)) return;
   const [account, portfolio] = await Promise.all([
     prisma.bankAccount.findFirst({ where: { id: accountId, userId: req.userId! } }),
     prisma.portfolio.findFirst({ where: { id: portfolioId, status: 'open' } }),
@@ -1812,8 +1882,9 @@ app.get('/api/mystocks/wallet', auth, async (req: Request, res) => {
 });
 
 /** Fund the wallet from the partner master wallet (managed FX). */
-app.post('/api/mystocks/deposit', auth, requireVerified, async (req: Request, res) => {
+app.post('/api/mystocks/deposit', auth, requireVerifiedOrRestricted, async (req: Request, res) => {
   const amount = mystocksAmount(req, res); if (amount === undefined) return;
+  if (kycRestrictedBlock(req, res, amount)) return;
   try {
     const result = await myStocksDeposit(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
     if ('error' in result) return myStocksError(res, result.error);
@@ -1823,8 +1894,9 @@ app.post('/api/mystocks/deposit', auth, requireVerified, async (req: Request, re
 
 /** Move wallet funds back to the partner master wallet (400 UNSETTLED_FUNDS
  *  surfaces verbatim when settlement holds block the amount). */
-app.post('/api/mystocks/withdraw', auth, requireVerified, async (req: Request, res) => {
+app.post('/api/mystocks/withdraw', auth, requireVerifiedOrRestricted, async (req: Request, res) => {
   const amount = mystocksAmount(req, res); if (amount === undefined) return;
+  if (kycRestrictedBlock(req, res, amount)) return;
   try {
     const result = await myStocksWithdraw(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
     if ('error' in result) return myStocksError(res, result.error);
@@ -1834,8 +1906,9 @@ app.post('/api/mystocks/withdraw', auth, requireVerified, async (req: Request, r
 
 /** Invest wallet cash into the MyStocks USD Basket: quote → trade when the
  *  FUND is OMS-tradable, else the documented NAV subscription endpoint. */
-app.post('/api/mystocks/fund/subscribe', auth, requireVerified, async (req: Request, res) => {
+app.post('/api/mystocks/fund/subscribe', auth, requireVerifiedOrRestricted, async (req: Request, res) => {
   const amount = mystocksAmount(req, res); if (amount === undefined) return;
+  if (kycRestrictedBlock(req, res, amount)) return;
   try {
     const result = await investUsdBasket(req.userId!, amount, req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined);
     if ('error' in result) return myStocksError(res, result.error);
@@ -2040,8 +2113,9 @@ app.post('/api/bny/account-validation', auth, async (req: Request, res) => {
   }
 });
 
-app.post('/api/bny/transfers', auth, requireVerified, withIdempotency, async (req: Request, res) => {
+app.post('/api/bny/transfers', auth, requireVerifiedOrRestricted, withIdempotency, async (req: Request, res) => {
   const body = validate(req, res, BnyFundsTransferSchema); if (!body) return;
+  if (kycRestrictedBlock(req, res, body.amount)) return;
   try {
     const wire = await initiateBnyTransfer({
       amount: body.amount,
@@ -2304,11 +2378,12 @@ app.get('/api/wallet-transactions', auth, (req: Request, res) => {
   res.json(db.walletTransactions.filter(t => t.userId === req.userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 });
 
-app.post('/api/wallets/:id/operations', auth, requireVerified, requireFeature('wallet_operations'), withIdempotency, async (req: Request, res) => {
+app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requireFeature('wallet_operations'), withIdempotency, async (req: Request, res) => {
   const wallet = db.wallets.find(w => w.id === req.params.id && w.userId === req.userId);
   if (!wallet) return res.status(404).json({ error: 'Wallet not found' });
   const wo = validate(req, res, WalletOpSchema); if (!wo) return;
   const { type, amount, counterparty, memo } = wo;
+  if (kycRestrictedBlock(req, res, amount)) return;
 
   // ── Dual authorization (maker/checker): when the org owner has enabled it and
   // the amount crosses the threshold, queue the request INSTEAD of executing it
@@ -2929,8 +3004,9 @@ app.get('/api/repo/portfolios', auth, requireApiScope('read:repo'), async (req: 
 });
 
 // Place a repo order (sweep-in / sweep-out / term open / term close)
-app.post('/api/repo/orders', auth, requireVerified, requireFeature('repo_trading'), withIdempotency, requireApiScope('execute:repo.orders'), async (req: Request, res: Response) => {
+app.post('/api/repo/orders', auth, requireVerifiedOrRestricted, requireFeature('repo_trading'), withIdempotency, requireApiScope('execute:repo.orders'), async (req: Request, res: Response) => {
   const body = validate(req, res, RepoOrderSchema); if (!body) return;
+  if (kycRestrictedBlock(req, res, body.amount)) return;
   const result = await placeRepoOrder({ userId: req.userId!, ...body });
   if (result.error) return res.status(400).json({ error: result.error });
   const order = result.order;
@@ -4106,6 +4182,9 @@ async function applyProviderIdentityVerdict(
   }
   const status = verdict === 'approved' ? 'active' : 'rejected';
   await prisma.user.update({ where: { id: userId }, data: { status } }).catch(() => {});
+  const memU = db.users.find(u => u.id === userId);
+  if (memU) memU.status = status;
+  if (status === 'rejected') applyNonApprovedLimits(userId);
   notify(userId, 'compliance',
     verdict === 'approved' ? 'Identity verified' : 'Identity check failed',
     verdict === 'approved'
@@ -4458,6 +4537,9 @@ app.get('/api/manager/maturity', ...managerOnly, (_req, res) => {
       while (maturesAt.getTime() < Date.now()) {
         maturesAt = new Date(maturesAt.getTime() + vc.vestingPeriodDays * 86400_000);
       }
+      // A bespoke Custom Term for this client overrides the portfolio default
+      // penalty (customVestingTerms is declared below — resolved at request time).
+      const customTerm = customVestingTerms.find(t => t.clientId === c.id);
       out.push({
         id: `mat-${c.id}-${a.portfolioId}`,
         clientName: c.name,
@@ -4465,19 +4547,21 @@ app.get('/api/manager/maturity', ...managerOnly, (_req, res) => {
         amount: a.amount,
         investedAt: investedAt.toISOString(),
         maturesAt: maturesAt.toISOString(),
-        earlyPenaltyPct: vc.earlyWithdrawalPenaltyPct,
+        earlyPenaltyPct: customTerm ? customTerm.penaltyPct : vc.earlyWithdrawalPenaltyPct,
       });
     }
   }
   res.json(out.filter(m => new Date(m.maturesAt).getTime() >= Date.now()).sort((a, b) => a.maturesAt.localeCompare(b.maturesAt)));
 });
 
-// ---- Manager client KYC/AML (on behalf of clients) ----
-// Liquidity managers verify client identity (KYC) and screen against sanctions
-// (AML) before approving onboarding. Statuses are recorded attestations — the
+// ---- Client KYC/AML (on behalf of clients) ----
+// Compliance outcomes are recorded by ADMINS only — liquidity managers see
+// the resulting status on /api/manager/clients but cannot mark clients
+// verified/failed (segregation of duties). Onboarding approval stays gated
+// on verified KYC + clear AML. Statuses are recorded attestations — the
 // provider reference ties each decision to an external verification record.
 
-app.post('/api/manager/clients/:id/kyc/initiate', ...managerOnly, (req: Request, res) => {
+app.post('/api/manager/clients/:id/kyc/initiate', auth, requireRole('admin'), (req: Request, res) => {
   const c = managerClients.find(x => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Not found' });
   const body = validate(req, res, ClientKycInitiateSchema); if (!body) return;
@@ -4487,7 +4571,7 @@ app.post('/api/manager/clients/:id/kyc/initiate', ...managerOnly, (req: Request,
   res.json(c);
 });
 
-app.post('/api/manager/clients/:id/kyc/complete', ...managerOnly, (req: Request, res) => {
+app.post('/api/manager/clients/:id/kyc/complete', auth, requireRole('admin'), (req: Request, res) => {
   const c = managerClients.find(x => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Not found' });
   const body = validate(req, res, ClientKycCompleteSchema); if (!body) return;
@@ -4503,7 +4587,7 @@ app.post('/api/manager/clients/:id/kyc/complete', ...managerOnly, (req: Request,
   res.json(c);
 });
 
-app.post('/api/manager/clients/:id/aml/screen', ...managerOnly, (req: Request, res) => {
+app.post('/api/manager/clients/:id/aml/screen', auth, requireRole('admin'), (req: Request, res) => {
   const c = managerClients.find(x => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Not found' });
   const body = validate(req, res, ClientAmlScreenSchema); if (!body) return;
@@ -4533,7 +4617,7 @@ app.get('/api/manager/vesting', ...managerOnly, (_req, res) => { res.json(vestin
 app.patch('/api/manager/vesting/:portfolioId', ...managerOnly, (req: Request, res) => {
   const vc = vestingConfigs.find(v => v.portfolioId === req.params.portfolioId);
   if (!vc) return res.status(404).json({ error: 'Vesting config not found' });
-  const ALLOWED = ['lockUpDays', 'vestingPeriodDays', 'cliffDays', 'earlyExitPenaltyPct'] as const;
+  const ALLOWED = ['lockUpDays', 'vestingPeriodDays', 'cliffDays', 'earlyWithdrawalPenaltyPct', 'penaltyWaiverAfterDays'] as const;
   for (const k of ALLOWED) {
     if (k in req.body) (vc as unknown as Record<string, unknown>)[k] = req.body[k];
   }
