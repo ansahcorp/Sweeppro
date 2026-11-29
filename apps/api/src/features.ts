@@ -1306,6 +1306,12 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-11.5', date: '2026-12-01', title: 'BNY Mellon bank connections (Global Payments & Trade)',
+    changes: [
+      { type: 'added', text: 'BNY Mellon is now a Bank Links provider: GET /api/linkable-accounts/bny returns the caller\'s linkable custody accounts — live balances from the Global Payments & Trade current-balances API when the OAuth2 client is configured (Admin → Integrations → BNY Mellon, or BNY_CLIENT_ID/BNY_CLIENT_SECRET), deterministic simulated fixtures otherwise. Linking rides the standard /api/accounts/link dedupe + server-side credential store; live-mode rows pull authoritative balances through the sync engine (GET includes the new `bny` flag on /api/bank-providers/status).' },
+    ],
+  },
+  {
     version: '2026-11.4', date: '2026-12-01', title: 'Repo venues as sweep-rule allocation targets',
     changes: [
       { type: 'added', text: 'Sweep-rule allocations can now target repo portfolios: the "Portfolio allocation" picker in Create/Edit sweep rule lists every open fund portfolio AND the user\'s repo venues (live quote rate, provider, currency, term). A repo allocation deploys nightly as a repo `sweep_in` order through the same venue pipeline as manual repo orders — order minimums, venue maxAmount headroom (net of open trades and pending orders), currency match, and the plan\'s `repo_trading` feature gate all apply. Placement is async; rejected/failed orders simply don\'t count as placed and the self-healing pass reroutes the remainder to other allocations. Repo deployments book `repo_out` money events on settlement — no double-counted `sweep_out`.' },

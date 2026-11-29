@@ -3,6 +3,7 @@ import { CONFIG } from './config.js';
 import { kvGet } from './kv.js';
 import { prisma } from './prisma.js';
 import { refreshPlaidBalance, refreshMonoBalance, fetchSaltEdgeAccountBalance } from './integrations.js';
+import { listBnyAccounts, bnyMode } from './bnyMellon.js';
 
 // ── Bank-connection sync engine ───────────────────────────────────────────────
 // Simulated sections of the platform (accounts listed as mode:'simulated' —
@@ -86,7 +87,7 @@ interface BankProviderCreds {
   connectionId?: string;
 }
 
-const PROVIDER_SYNC = new Set(['plaid', 'salt_edge', 'mono']);
+const PROVIDER_SYNC = new Set(['plaid', 'salt_edge', 'mono', 'bny']);
 
 /** True when this account is expected to pull a real provider feed. */
 function isLiveProviderAccount(acct: { mode: string; provider: string }): boolean {
@@ -116,6 +117,15 @@ async function pullLiveBalance(acct: { id: string; provider: string; mode: strin
       case 'salt_edge': {
         if (!creds?.customerId || !creds.externalAccountId) return null;
         return await fetchSaltEdgeAccountBalance(creds.customerId, creds.externalAccountId);
+      }
+      case 'bny': {
+        // Custody rail: no per-account endpoint — the balances list is the
+        // feed; pick the linked account out of it by its custody account id.
+        // Only a configured provider may answer: unconfigured, listBnyAccounts
+        // returns SIMULATED fixtures that must never overwrite a 'live' mirror.
+        if (!creds?.externalAccountId || bnyMode() !== 'live') return null;
+        const { accounts } = await listBnyAccounts();
+        return accounts.find(a => a.accountId === creds.externalAccountId)?.balance ?? null;
       }
       default:
         return null;

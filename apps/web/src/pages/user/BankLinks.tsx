@@ -18,7 +18,7 @@ interface LinkableAccount {
 }
 
 interface BankProviderStatus {
-  plaid: boolean; salt_edge: boolean; mono: boolean;
+  plaid: boolean; salt_edge: boolean; mono: boolean; bny: boolean;
   monoPublicKey: string | null;
 }
 
@@ -56,10 +56,17 @@ function loadScript(src: string): Promise<void> {
 
 const PROVIDERS: { id: Provider; name: string; region: string }[] = [
   { id: 'mystocks', name: 'MyStocks (Africa)', region: 'Africa · sub-account wallet via the MyStocks partner gateway' },
+  { id: 'bny', name: 'BNY Mellon', region: 'US · custody accounts via Global Payments & Trade API' },
   { id: 'plaid', name: 'Plaid', region: 'US & Canada · 10,000+ institutions' },
   { id: 'salt_edge', name: 'Salt Edge', region: 'Europe & UK · 5,000+ institutions' },
   { id: 'mono', name: 'Mono', region: 'Africa · mobile money integration' },
 ];
+
+// Display labels for provider ids that don't read well capitalized.
+const PROVIDER_LABELS: Record<string, string> = {
+  bny: 'BNY Mellon', mystocks: 'MyStocks', plaid: 'Plaid', salt_edge: 'Salt Edge', mono: 'Mono',
+};
+const providerLabel = (id: string) => PROVIDER_LABELS[id] ?? id.replace('_', ' ');
 
 export default function BankLinks() {
   const brand = useBranding();
@@ -326,7 +333,7 @@ export default function BankLinks() {
                     : <button className="rounded-full bg-infobg px-2.5 py-0.5 text-xs font-semibold text-info hover:bg-infobg" onClick={() => verify.mutate(a.id)}>Verify account</button>}
                 </div>
                 <div className="mt-1 text-sm text-muted">
-                  {a.accountName} ••{a.mask} · via <span className="capitalize">{a.provider.replace('_', ' ')}</span> ({a.mode})
+                  {a.accountName} ••{a.mask} · via {providerLabel(a.provider)} ({a.mode})
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {a.purpose.map(p => (
@@ -471,6 +478,12 @@ export default function BankLinks() {
         </Modal>
       ) : (
       <Modal open={!!provider && statusReady} onClose={closeProviderModal} title="Select account to link">
+        {provider === 'bny' && (
+          <p className="mb-3 text-xs text-muted">
+            BNY Mellon custody accounts via the Global Payments &amp; Trade API — live balances
+            when the OAuth2 client is configured (Admin → Integrations), simulated fixtures otherwise.
+          </p>
+        )}
         {accountPickList(linkable, fetchingLinkable)}
         {error && <div className="mt-3 rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
       </Modal>

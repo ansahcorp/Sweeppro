@@ -735,7 +735,7 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
       get: {
         tags: ['Accounts'], operationId: 'bankProviderStatus',
         summary: 'Which bank aggregation providers have credentials configured',
-        description: 'Returns configured/not flags for Plaid, Salt Edge and Mono plus the browser-safe Mono Connect public key. Drives the live connect flows in Bank Links; simulated mode applies to unconfigured providers.',
+        description: 'Returns configured/not flags for Plaid, Salt Edge, Mono and BNY Mellon plus the browser-safe Mono Connect public key. Drives the live connect flows in Bank Links; simulated mode applies to unconfigured providers. BNY Mellon links custody accounts directly (no widget) via the Global Payments & Trade API.',
         responses: {
           200: { description: 'Provider configuration flags', content: { 'application/json': { schema: {
             type: 'object',
@@ -743,6 +743,7 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
               plaid: { type: 'boolean' },
               salt_edge: { type: 'boolean' },
               mono: { type: 'boolean' },
+              bny: { type: 'boolean', description: 'BNY Mellon OAuth2 client configured — custody accounts return live balances' },
               monoPublicKey: { type: ['string', 'null'], description: 'Mono Connect widget public key (pk_…) — browser-safe by design' },
             },
           }}}},

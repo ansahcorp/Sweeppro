@@ -109,13 +109,13 @@ export const PROVIDER_CATALOG: ProviderDef[] = [
     // one configuration flips BOTH planes live. Until then everything runs in
     // simulated mode with deterministic mock accounts — same contract shapes.
     id: 'bny', name: 'BNY Mellon', category: 'bank',
-    description: 'Custodian rails (US) — account validation, balances, funds transfer, FX. Simulated until the OAuth2 client is configured.',
+    description: 'Custodian rails (US) — Bank Links custody accounts, account validation, balances, funds transfer, FX via Global Payments & Trade. Simulated until the OAuth2 client is configured.',
     fields: [
       { key: 'client_id', label: 'Client ID (OAuth2)', required: true },
       { key: 'client_secret', label: 'Client secret', secret: true, required: true },
       { key: 'env', label: 'Environment', placeholder: 'sandbox | production (default: sandbox)' },
     ],
-    docsUrl: 'https://developer.bny.com/app/open/apis/home',
+    docsUrl: 'https://developer.bny.com/app/open/docs/global-payments-trade/overview',
   },
   {
     id: 'quickbooks', name: 'QuickBooks', category: 'accounting',

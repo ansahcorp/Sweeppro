@@ -35,7 +35,7 @@ import {
   getMarketRates,
 } from './integrations.js';
 import {
-  bnyMode, listBnyAccounts, validateBnyAccount, initiateBnyTransfer,
+  bnyMode, listBnyAccounts, listBnyLinkableAccounts, validateBnyAccount, initiateBnyTransfer,
   getBnyTransferForUser, cancelBnyTransferForUser, quoteBnyFx, BnyApiError,
 } from './bnyMellon.js';
 import {
@@ -1828,11 +1828,23 @@ app.get('/api/accounts', auth, async (req: Request, res) => {
 });
 
 app.get('/api/linkable-accounts/:provider', auth, async (req, res) => {
-  const provider = req.params.provider as 'plaid' | 'salt_edge' | 'mono' | 'mystocks';
+  const provider = req.params.provider as 'plaid' | 'salt_edge' | 'mono' | 'mystocks' | 'bny';
   if (provider === 'mystocks') {
     // "Converge on MyStocks" bank-connections rail: offered only when the
     // partner key is configured, otherwise absent (not a fake provider list).
     return res.json(myStocksLinkableInstitutions());
+  }
+  if (provider === 'bny') {
+    // BNY Mellon custody rail (Global Payments & Trade): no widget handshake —
+    // the custody account list IS the connect surface. Live balances when the
+    // OAuth2 client is configured, deterministic fixtures otherwise.
+    try {
+      const { accounts } = await listBnyLinkableAccounts();
+      return res.json(accounts);
+    } catch (e) {
+      return res.status(e instanceof BnyApiError && e.status >= 400 && e.status < 500 ? e.status : 502)
+        .json({ error: e instanceof Error ? e.message : 'BNY error' });
+    }
   }
   if (!['plaid', 'salt_edge', 'mono'].includes(provider)) return res.status(400).json({ error: 'Unknown provider' });
   res.json(await listLinkableAccounts(provider));
@@ -1848,6 +1860,7 @@ app.get('/api/bank-providers/status', auth, (_req, res) => {
     plaid: providerConfigured('plaid'),
     salt_edge: providerConfigured('salt_edge'),
     mono: providerConfigured('mono'),
+    bny: providerConfigured('bny'),
     monoPublicKey: getCredential('mono', 'public_key') ?? null,
   });
 });

@@ -87,7 +87,7 @@ export interface AccountAuditGroup {
   entries: AuditEntry[];
 }
 
-export type Provider = 'plaid' | 'salt_edge' | 'mono' | 'mystocks' | 'internal';
+export type Provider = 'plaid' | 'salt_edge' | 'mono' | 'mystocks' | 'bny' | 'internal';
 
 export interface BankAccount {
   id: string;

@@ -179,6 +179,43 @@ function simMid(counter: string): number {
 
 // ── Providers ────────────────────────────────────────────────────────────────
 
+/** Draft shape consumed by POST /api/accounts/link (Bank Links picker). */
+export interface BnyLinkableAccount {
+  provider: 'bny';
+  institutionName: string;
+  accountName: string;
+  mask: string;
+  currency: string;
+  balance: number;
+  mode: BnyMode;
+  /** Custody account id — persisted as the provider account ref for live syncs. */
+  externalAccountId: string;
+}
+
+/**
+ * Bank Links catalogue: the caller's linkable BNY custody accounts. Live mode
+ * returns the real Global Payments & Trade balance list; simulated mode returns
+ * the deterministic fixtures — same contract either way, so the picker works
+ * keyless. Unlike widget aggregators there is no connect handshake: the
+ * custody account list IS the connection surface.
+ */
+export async function listBnyLinkableAccounts(): Promise<{ mode: BnyMode; accounts: BnyLinkableAccount[] }> {
+  const { mode, accounts } = await listBnyAccounts();
+  return {
+    mode,
+    accounts: accounts.map(a => ({
+      provider: 'bny' as const,
+      institutionName: 'BNY Mellon',
+      accountName: a.name,
+      mask: (a.maskedAccountNumber.match(/\d/g) ?? []).slice(-4).join('') || '••••',
+      currency: a.currency,
+      balance: a.balance,
+      mode,
+      externalAccountId: a.accountId,
+    })),
+  };
+}
+
 /** Balances — custody column (sim: three USD custody accounts; live: current-balance API). */
 export async function listBnyAccounts(): Promise<{ mode: BnyMode; accounts: BnyAccount[] }> {
   if (bnyMode() === 'simulated') return { mode: 'simulated', accounts: SIM_ACCOUNTS };
