@@ -186,7 +186,8 @@
   <div class="portal-switch" id="portalSwitch"></div>
   <div class="spacer"></div>
   <span class="env"><i></i>All systems operational</span>
-  <span class="mocktag">Design mock</span>
+  <span class="env" id="liveTag"><i></i>Sample data</span>
+  <button class="btn sec" id="liveBtn" style="padding:5px 11px;font-size:11.5px">● Live</button>
   <button class="btn sec" id="themeBtn" style="padding:5px 11px;font-size:11.5px">◐ Theme</button>
 </header>
 
@@ -963,8 +964,16 @@ function chartSVG(spec){
     return `<div class="donut-wrap"><svg width="110" height="110" viewBox="0 0 100 100">${circles}<text x="50" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">$4.17M</text><text x="50" y="60" text-anchor="middle" font-size="8" fill="var(--muted)">deployed</text></svg>
       <div class="legend">${segs.map(s=>`<span><span class="dot" style="background:${s[2]}"></span>${s[0]} <b>${s[1]}%</b></span>`).join('')}</div></div>`;
   }
-  const n=spec.type==='line'?24:14;const bars=[];let seed=hashStr(spec.title);
-  for(let i=0;i<n;i++){seed=(seed*1103515245+12345)>>>0;const v=30+((seed>>>8)%70);bars.push(v);}
+  let bars=[];
+  if(Array.isArray(spec.values)&&spec.values.length){
+    const vs=spec.values.map(Number).filter(v=>isFinite(v));
+    const lo=Math.min(...vs),hi=Math.max(...vs),span=(hi-lo)||1;
+    bars=vs.map(v=>30+((v-lo)/span)*70);
+  }else{
+    const n=spec.type==='line'?24:14;let seed=hashStr(spec.title);
+    for(let i=0;i<n;i++){seed=(seed*1103515245+12345)>>>0;const v=30+((seed>>>8)%70);bars.push(v);}
+  }
+  const n=bars.length;
   const max=Math.max(...bars);
   if(spec.type==='line'){
     const pts=bars.map((v,i)=>`${(i/(n-1)*100).toFixed(1)},${(100-v/max*78+8).toFixed(1)}`).join(' ');
@@ -992,12 +1001,14 @@ function blockHTML(b){
   return '';
 }
 
+function specHTML(spec){
+  const hs=spec.heroStats||[['Swept today','$1.24M'],['Success rate','99.97%'],['Active rules','80'],['Next sweep','18:00 UTC']];
+  const hero=spec.hero?`<div class="hero"><h2>${spec.hero[0]}</h2><p>${spec.hero[1]}</p><div class="stats">${hs.map(s=>`<div class="stat"><div class="v">${s[1]}</div><div class="l">${s[0]}</div></div>`).join('')}</div></div>`:'';
+  return hero+(spec.blocks||[]).map(blockHTML).join('');
+}
 function pageHTML(to,label){
   const spec=PAGES[to]||genericPage(to,label);
-  if(spec.blocks){
-    const hero=spec.hero?`<div class="hero"><h2>${spec.hero[0]}</h2><p>${spec.hero[1]}</p><div class="stats">${[['Swept today','$1.24M'],['Success rate','99.97%'],['Active rules','80'],['Next sweep','18:00 UTC']].map(s=>`<div class="stat"><div class="v">${s[1]}</div><div class="l">${s[0]}</div></div>`).join('')}</div></div>`:'';
-    return hero+spec.blocks.map(blockHTML).join('');
-  }
+  if(spec.blocks) return specHTML(spec);
   const kpis=(spec.kpis||[]).map(k=>`<div class="kpi"><div class="lbl">${k[0]}</div><div class="val">${k[1]}</div><div class="delta ${k[3]||''}">${k[2]}</div></div>`).join('');
   const chart=spec.chart?`<div class="card"><h3>${spec.chart.title}</h3><div class="sub">${spec.chart.sub}</div>${chartSVG(spec.chart)}</div>`:'';
   const rows=(spec.table?.rows||[]).map(r=>`<tr>${r.map((c,i)=>`<td class="${i===r.length-1&&Array.isArray(c)?'':i>1&&typeof c==='string'&&c.startsWith('$')?'num':''}">${Array.isArray(c)?`<span class="pill ${c[0]}">${c[1]}</span>`:c}</td>`).join('')}</tr>`).join('');
@@ -1009,6 +1020,95 @@ function pageHTML(to,label){
   return `${hero}<div class="grid kpis">${kpis}</div>
     <div class="cols">${chart}${feed}</div>
     <div class="grid" style="margin-top:14px">${table}</div>${actions}${note}`;
+}
+
+/* ── Live data layer — same-origin /api with the app's stored JWT ────────── */
+const LIVE={on:false};
+async function apiGet(p){
+  const t=localStorage.getItem('sweeppro_token');
+  const r=await fetch('/api'+p,{headers:t?{Authorization:'Bearer '+t}:{}});
+  if(r.status===401||r.status===403)throw new Error('sign in on the app first ('+location.origin+')');
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  return r.json();
+}
+const money=n=>'$'+Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
+const dt=s=>{if(!s)return '—';const d=new Date(s);return d.toLocaleDateString('en',{month:'short',day:'numeric'})+', '+d.toLocaleTimeString('en',{hour:'2-digit',minute:'2-digit',hour12:false});};
+const daypart=()=>{const h=new Date().getHours();return h<12?'morning':h<18?'afternoon':'evening';};
+const TONE={settled:'ok',active:'ok',healthy:'ok',completed:'ok',approved:'ok',delivered:'ok',verified:'ok',open:'ok',live:'ok',filled:'ok',resolved:'ok',operational:'ok',enabled:'ok',valid:'ok',paid:'ok',
+  pending:'warn',working:'warn',attention:'warn',degraded:'warn',scheduled:'warn',invited:'warn',paused:'warn',review:'warn',in_review:'warn',processing:'warn',watch:'warn',simulated:'info',test:'info',draft:'info',expired:'info',disabled:'info',
+  failed:'bad',rejected:'bad',escalated:'bad',down:'bad',suspended:'bad',declined:'bad'};
+const pill=s=>{const raw=String(s||'—');const key=raw.toLowerCase().replace(/\s+/g,'_');const label=raw.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());return [TONE[key]||'info',label];};
+const kv=pairs=>`<div class="kv">${pairs.map(p=>`<dt>${p[0]}</dt><dd>${p[1]}</dd>`).join('')}</div>`;
+
+async function liveUserDash(){
+  const [d,me]=await Promise.all([apiGet('/dashboard'),apiGet('/auth/me').catch(()=>null)]);
+  const accts=d.accounts||[],ports=d.portfolios||[],sweeps=d.recentSweeps||[],alerts=d.alerts||[];
+  const acct=id=>{const a=accts.find(x=>x.id===id);return a?a.institutionName+' ••'+a.mask:id;};
+  const port=id=>ports.find(p=>p.id===id)?.name||id;
+  return {hero:[`Good ${daypart()}${me?.name?', '+String(me.name).split(' ')[0]:''}`,`${me?.organization||'Your workspace'} · ${accts.length} bank connections · ${ports.length} active portfolios${d.nextSweepAt?' · next sweep '+dt(d.nextSweepAt):''}`],
+    heroStats:[['Total Funds Swept',money(d.totalSwept)],['Interest Earned (MTD)',money(d.interestMtd)],['Active Portfolios',String(d.activePortfolios??ports.length)],['Idle Cash',money(d.idleCashUsd)]],
+    blocks:[
+      {type:'card',title:'Quick Actions',body:`<div class="row"><button class="btn pri">Initiate Manual Sweep</button><button class="btn sec">Modify Sweep Rules</button><button class="btn sec">Generate Report</button><button class="btn sec">View Settlements</button></div>`},
+      {type:'cols',left:{chart:{type:'line',title:'Earnings — last 30 days',sub:'Daily interest credited',values:(d.earningsSeries||[]).map(e=>e.earnings)}},right:{title:'Alerts & Notifications',items:alerts.slice(0,6).map(a=>[a.title,a.detail||'',dt(a.at)])}},
+      {type:'card',title:'Account Balances',body:kv(accts.slice(0,6).map(a=>[a.institutionName+' ••'+a.mask,money(a.balance)+(a.currency!=='USD'?' '+a.currency:'')]))},
+      {type:'table',title:'Recent sweeps',head:['ID','Amount','Account','Portfolio','Status','Swept out'],rows:sweeps.slice(0,10).map(t=>[t.id,money(t.amount),acct(t.accountId),port(t.portfolioId),pill(t.status),dt(t.sweptOutAt)])},
+    ]};
+}
+async function liveSweepStatus(){
+  const [d,accts,ports,rules]=await Promise.all([apiGet('/sweeps?limit=20'),apiGet('/accounts?limit=100').catch(()=>({data:[]})),apiGet('/portfolios').catch(()=>[]),apiGet('/rules').catch(()=>[])]);
+  const aa=accts.data||[],pp=Array.isArray(ports)?ports:[],rr=Array.isArray(rules)?rules:[];
+  const acct=id=>{const a=aa.find(x=>x.id===id);return a?a.institutionName+' ••'+a.mask:id;};
+  const port=id=>pp.find(p=>p.id===id)?.name||id;
+  const rule=id=>id?(rr.find(r=>r.id===id)?.name||id):'Manual';
+  const rows=(d.data||[]).map(t=>[t.id,money(t.amount),t.interestAmount?money(t.interestAmount):'—',acct(t.accountId),port(t.portfolioId),rule(t.ruleId),pill(t.status),dt(t.sweptOutAt),t.returnedAt?dt(t.returnedAt):'—']);
+  return {blocks:[{type:'table',title:'Sweep transactions',head:['ID','Amount','Interest','Account','Portfolio','Rule','Status','Swept out','Returned'],rows}]};
+}
+async function liveBanks(){
+  const d=await apiGet('/accounts?limit=100');
+  const rows=(d.data||d||[]).map(a=>[a.institutionName,a.accountName+' ••'+a.mask,a.provider,money(a.balance)+' '+(a.currency||''),pill(a.mode||'simulated'),pill(a.health||'healthy'),a.verified?'Verified':'Unverified']);
+  return {blocks:[{type:'table',title:'Bank connections',head:['Institution','Account','Provider','Balance','Mode','Health','Verified'],rows}]};
+}
+async function liveRules(){
+  const [rr,accts,ports]=await Promise.all([apiGet('/rules'),apiGet('/accounts?limit=100').catch(()=>({data:[]})),apiGet('/portfolios').catch(()=>[])]);
+  const aa=(accts.data||[]),pp=Array.isArray(ports)?ports:[];
+  const acct=id=>{const a=aa.find(x=>x.id===id);return a?a.institutionName+' ••'+a.mask:id;};
+  const port=id=>pp.find(p=>p.id===id)?.name||id;
+  const trig=r=>r.triggerType==='threshold'?`Threshold ${money(r.threshold)}`:r.triggerType==='target'?`Target ${money(r.targetBalance||0)}`:'Hybrid';
+  const rows=(Array.isArray(rr)?rr:[]).map(r=>[r.name,acct(r.accountId),trig(r),port(r.portfolioId),r.schedule+' '+(r.timeOfDay||''),pill(r.status||'active')]);
+  return {blocks:[{type:'table',title:'Sweep rules',head:['Rule','Account','Trigger','Portfolio','Schedule','Status'],rows}]};
+}
+async function liveManagerDash(){
+  const d=await apiGet('/manager/dashboard');
+  const pp=(d.topPortfolios||[]).map(p=>[p.name,money(p.aum)+' · '+p.yield+'% APY',Math.round((p.aum/(d.totalAum||1))*100)+'% of AUM']);
+  return {hero:['Liquidity desk',`${d.clientCount??0} active clients · ${d.activePortfolios??0} portfolios`],
+    heroStats:[['AUM',money(d.totalAum)],['Avg yield',d.avgYield+'%'],['Active portfolios',String(d.activePortfolios??0)],['Clients',String(d.clientCount??0)]],
+    blocks:[
+      {type:'cols',left:{chart:{type:'line',title:'AUM — 30 days',sub:'Deployed capital',values:(d.utilizationSeries||[]).map(s=>s.aum)}},right:{title:'Top portfolios',items:pp}},
+      {type:'table',title:'Pending actions',head:['Action','Detail',''],rows:(d.pendingActions||[]).map(a=>[a.title,a.detail||'','Open'])},
+      {type:'card',title:'Alerts',body:kv((d.alerts||[]).slice(0,6).map(a=>['',a]))},
+    ]};
+}
+async function liveAdminDash(){
+  const d=await apiGet('/admin/dashboard');
+  return {hero:['Platform control',`System ${d.systemStatus||'operational'}`],
+    heroStats:[['Active users',String(d.activeUsers??0)],['Revenue MTD',money(d.revenue?.thisMonth)],['Fees all-time',money(d.revenue?.totalFees)],['System',d.systemStatus||'operational']],
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Platform sweep volume — 14 days',sub:'Daily swept volume',values:(d.txVolume||[]).map(s=>s.volume)}},right:{chart:{type:'line',title:'User growth — 30 days',sub:'Active users',values:(d.userGrowth||[]).map(s=>s.users)}}},
+      {type:'table',title:'Critical alerts',head:['Alert','Detail','Severity'],rows:(d.criticalAlerts||[]).map(a=>[a.title,a.detail||'',pill(a.severity==='red'?'failed':a.severity==='yellow'?'pending':'info')])},
+    ]};
+}
+const LIVE_BUILDERS={'/app':liveUserDash,'/app/sweeps':liveSweepStatus,'/app/banks':liveBanks,'/app/rules':liveRules,'/manager':liveManagerDash,'/admin':liveAdminDash};
+
+async function fillPage(to,label){
+  const el=document.getElementById('pageBody');if(!el)return;
+  const fallback=PAGES[to]||genericPage(to,label);
+  if(LIVE.on&&LIVE_BUILDERS[to]){
+    el.innerHTML='<p class="empty-note">Loading live data…</p>';
+    try{el.innerHTML=specHTML(await LIVE_BUILDERS[to]());}
+    catch(e){el.innerHTML=`<p class="empty-note" style="color:var(--bad)">Live unavailable — ${e.message}. Showing sample data.</p>`+specHTML(fallback);}
+    return;
+  }
+  el.innerHTML=specHTML(fallback)+(LIVE.on?'<p class="empty-note">Live data not wired for this page — sample shown.</p>':'');
 }
 
 function render(){
@@ -1031,7 +1131,8 @@ function render(){
     <div class="crumb">${p.title} · <b>${sec.title}</b> · ${label}</div>
     <div class="pagehead"><div><h1>${label}</h1><p>${p.title} — ${sec.title} · mock page</p></div></div>
     <div class="tabs">${sec.tabs.map((t,i)=>`<button class="${i===state.tab?'on':''}" data-i="${i}">${t[1]}</button>`).join('')}</div>
-    <div id="pageBody">${pageHTML(to,label)}</div>`;
+    <div id="pageBody"></div>`;
+  fillPage(to,label);
   [...$('#main').querySelectorAll('.tabs button')].forEach(b=>b.onclick=()=>{state.tab=+b.dataset.i;syncHash();render();});
   // sidebar section click → first tab
   [...$('#sideNav').children].forEach(el=>{if(el.dataset&&el.dataset.si!==undefined)el.onclick=e=>{e.preventDefault();state.section=+el.dataset.si;state.tab=0;syncHash();render();};});
@@ -1052,6 +1153,7 @@ function route(){
 }
 window.addEventListener('hashchange',route);
 $('#themeBtn').onclick=()=>{document.documentElement.classList.toggle('dark');};
+$('#liveBtn').onclick=()=>{LIVE.on=!LIVE.on;$('#liveBtn').textContent=LIVE.on?'● Live':'○ Live';$('#liveBtn').classList.toggle('pri',LIVE.on);$('#liveTag').innerHTML=LIVE.on?'<i></i>Live data':'<i></i>Sample data';render();};
 // default dark if system prefers
 if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark');
 route();
