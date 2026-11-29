@@ -122,7 +122,7 @@ export default function Legal() {
 
         {/* Document */}
         <article className="min-w-0 flex-1">
-          <h1 className="text-3xl font-extrabold tracking-tight">{effTitle}</h1>
+          <h1 className="text-[19px] font-bold tracking-[-0.01em]">{effTitle}</h1>
           <div className="mt-2 text-sm text-muted">Last updated {effUpdated} · questions: legal@sweep.pro</div>
           <div className="mt-8">
             {customBody !== null ? (

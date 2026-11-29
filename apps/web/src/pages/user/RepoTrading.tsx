@@ -191,7 +191,7 @@ export default function RepoTrading() {
                   <Td className="font-medium">{p.name}</Td>
                   <Td><span className="text-xs text-muted">{p.providerName}</span></Td>
                   <Td>{p.termDays === 1 ? 'Overnight' : `${p.termDays}-day`} · {p.currency}</Td>
-                  <Td className="font-mono">{p.quoteRatePct.toFixed(3)}%</Td>
+                  <Td className="tabular-nums">{p.quoteRatePct.toFixed(3)}%</Td>
                   <Td className="text-xs text-muted">{fmtMoney(p.minAmount)} — {fmtMoney(p.maxAmount)}</Td>
                   <Td><CollateralBaskets ranked={(p as RepoPortfolio & { basketsRanked?: RankedBasket[] }).basketsRanked} flat={p.collateralBaskets} /></Td>
                   <Td><Badge tone={PROVIDER_BADGE[p.mode] ?? 'gray'}>{p.mode}</Badge></Td>
@@ -212,10 +212,10 @@ export default function RepoTrading() {
             <tbody className="divide-y divide-border">
               {(orders.data ?? []).map(o => (
                 <tr key={o.id} className="hover:bg-raised/40">
-                  <Td className="font-mono text-xs">{o.id}</Td>
+                  <Td className="tabular-nums text-xs">{o.id}</Td>
                   <Td className="text-xs uppercase">{o.side.replace('_', ' ')}</Td>
                   <Td>{fmtMoney(o.amount, o.currency)}</Td>
-                  <Td className="font-mono">{o.expectedRatePct}%</Td>
+                  <Td className="tabular-nums">{o.expectedRatePct}%</Td>
                   <Td>
                     <StateBadge lifecycle="repoOrder" state={o.status} />
                     {o.rejectionReason && <div className="mt-1 max-w-[260px] text-[11px] text-bad">{o.rejectionReason}</div>}
@@ -256,10 +256,10 @@ export default function RepoTrading() {
             <tbody className="divide-y divide-border">
               {tradeRows.map(t => (
                 <tr key={t.id} className="hover:bg-raised/40">
-                  <Td className="font-mono text-xs">{t.id}</Td>
+                  <Td className="tabular-nums text-xs">{t.id}</Td>
                   <Td className="text-xs uppercase text-muted">{t.providerId}</Td>
                   <Td>{fmtMoney(t.amount, t.currency)}</Td>
-                  <Td className="font-mono">{t.ratePct}%</Td>
+                  <Td className="tabular-nums">{t.ratePct}%</Td>
                   <Td className="text-xs text-muted">{fmtDate(t.openDate)}</Td>
                   <Td className="text-xs">{fmtDate(t.maturityDate)}</Td>
                   <Td>
@@ -311,7 +311,7 @@ export default function RepoTrading() {
                   <tr key={p.providerId}>
                     <Td className="text-xs uppercase">{p.providerId}</Td>
                     <Td>{fmtMoney(p.outstanding)}</Td>
-                    <Td className="font-mono">{p.weightedRatePct}%</Td>
+                    <Td className="tabular-nums">{p.weightedRatePct}%</Td>
                     <Td>{p.weightedTermDays}d</Td>
                     <Td>{p.concentrationPct}%</Td>
                     <Td><Badge tone={p.mode === 'live' ? 'green' : 'blue'}>{p.mode}</Badge></Td>
@@ -329,7 +329,7 @@ export default function RepoTrading() {
                   {risk.data.upcomingMaturities.map((m, i) => (
                     <li key={i} className="flex justify-between">
                       <span className="text-muted">{fmtDate(m.at)} · {m.providerId.toUpperCase()}</span>
-                      <span className="font-mono">{fmtMoney(m.amount)}</span>
+                      <span className="tabular-nums">{fmtMoney(m.amount)}</span>
                     </li>
                   ))}
                 </ul>
@@ -337,7 +337,7 @@ export default function RepoTrading() {
             </div>
             <div className="card p-5">
               <h3 className="mb-2 text-sm font-bold">Rate position</h3>
-              <p className="text-sm">Blended book rate <span className="font-mono font-bold">{risk.data.effectiveRatePct}%</span> vs market anchor <span className="font-mono">{risk.data.marketRatePct}%</span></p>
+              <p className="text-sm">Blended book rate <span className="tabular-nums font-bold">{risk.data.effectiveRatePct}%</span> vs market anchor <span className="tabular-nums">{risk.data.marketRatePct}%</span></p>
               <p className={`mt-1 text-sm ${risk.data.deltaBps >= 0 ? 'text-ok' : 'text-bad'}`}>{risk.data.deltaBps >= 0 ? '+' : ''}{risk.data.deltaBps} bps {risk.data.deltaBps >= 0 ? 'ahead of' : 'behind'} the overnight market</p>
             </div>
           </div>
@@ -385,7 +385,7 @@ export default function RepoTrading() {
           </div>
           {selected && (
             <p className="text-xs text-muted">
-              {selected.termDays === 1 ? 'Overnight' : `${selected.termDays}-day`} tri-party · quote <span className="font-mono">{selected.quoteRatePct.toFixed(3)}%</span> · rate basis {selected.rateBasis} · {selected.mode} venue
+              {selected.termDays === 1 ? 'Overnight' : `${selected.termDays}-day`} tri-party · quote <span className="tabular-nums">{selected.quoteRatePct.toFixed(3)}%</span> · rate basis {selected.rateBasis} · {selected.mode} venue
             </p>
           )}
           {formError && <p className="text-sm text-bad">{formError}</p>}

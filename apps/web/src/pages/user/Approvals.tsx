@@ -168,7 +168,7 @@ export default function Approvals() {
                     <Td className="font-medium">{a.summary}</Td>
                     <Td><StateBadge lifecycle="approval" state={a.status} /></Td>
                     <Td className="text-muted">{a.decidedAt ? fmtDate(a.decidedAt) : '—'}</Td>
-                    <Td className="font-mono text-xs text-muted">{a.executedTransactionId ? `${a.executedTransactionId.slice(0, 12)}…` : '—'}</Td>
+                    <Td className="tabular-nums text-xs text-muted">{a.executedTransactionId ? `${a.executedTransactionId.slice(0, 12)}…` : '—'}</Td>
                   </tr>
                 ))}
               </tbody>

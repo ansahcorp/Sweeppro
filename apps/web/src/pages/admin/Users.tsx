@@ -243,7 +243,7 @@ export default function AdminUsers() {
             {tempPw ? (
               <div className="rounded-xl bg-accent/10 px-3 py-2">
                 <div className="text-xs text-muted">Temporary password (share securely):</div>
-                <div className="font-mono font-bold text-accent">{tempPw}</div>
+                <div className="tabular-nums font-bold text-accent">{tempPw}</div>
               </div>
             ) : null}
 
@@ -263,7 +263,7 @@ export default function AdminUsers() {
         <div className="space-y-4 text-sm">
           <p className="text-muted">One user per line: <code className="rounded bg-raised px-1.5">Name, email, role, organization</code></p>
           <textarea
-            className="input min-h-36 font-mono text-xs"
+            className="input min-h-36 tabular-nums text-xs"
             value={bulkText}
             onChange={e => setBulkText(e.target.value)}
             placeholder={'Jane Smith, jane@corp.com, user, Acme Corp\nBob Manager, bob@fund.com, liquidity_manager, Capital Desk'}

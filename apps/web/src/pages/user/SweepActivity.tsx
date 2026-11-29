@@ -92,7 +92,7 @@ export default function SweepActivity() {
             <tbody className="divide-y divide-border">
               {rows.map(t => (
                 <tr key={t.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(t)}>
-                  <Td className="font-mono text-xs">{t.id}</Td>
+                  <Td className="tabular-nums text-xs">{t.id}</Td>
                   <Td className="font-semibold">{fmtMoney(t.amount)}</Td>
                   <Td>{direction(t.status)}</Td>
                   <Td className="text-muted">{t.interestAmount ? fmtMoney(t.interestAmount) : '—'}</Td>
@@ -140,7 +140,7 @@ export default function SweepActivity() {
                 </div>
               ))}
             </div>
-            <div className="rounded-[10px] bg-raised px-3 py-2 font-mono text-xs text-muted break-all">hash {detail.hash}</div>
+            <div className="rounded-[10px] bg-raised px-3 py-2 tabular-nums text-xs text-muted break-all">hash {detail.hash}</div>
             {(detail.status === 'failed' || detail.status === 'swept_out') && (
               <div className="flex justify-end gap-2">
                 {detail.status === 'failed' && (

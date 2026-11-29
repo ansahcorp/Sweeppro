@@ -117,7 +117,7 @@ export default function LegalDocEditor() {
         </div>
         <textarea
           ref={taRef}
-          className="input min-h-[280px] font-mono text-[13px] leading-relaxed"
+          className="input min-h-[280px] tabular-nums text-[13px] leading-relaxed"
           value={body}
           maxLength={OVER}
           onChange={e => { setBody(e.target.value); setDirty(true); setStatus(null); }}
@@ -140,7 +140,7 @@ export default function LegalDocEditor() {
           {save.isPending ? 'Saving…' : 'Save & publish'}
         </button>
         {dirty && <button type="button" onClick={() => { setDocId(docId); }} className="text-xs text-muted hover:text-text">Discard edits</button>}
-        {hasCustom && <span className="text-xs text-muted">Custom text is live on <code className="font-mono">/legal/{docId}</code></span>}
+        {hasCustom && <span className="text-xs text-muted">Custom text is live on <code className="tabular-nums">/legal/{docId}</code></span>}
       </div>
 
       {body.trim() && (

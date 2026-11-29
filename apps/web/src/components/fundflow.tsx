@@ -41,7 +41,7 @@ export function FundFlowKpis({ kpis }: { kpis: TodayFundFlow['kpis'] }) {
         <div key={t.label} className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">{t.label}</div>
           <div className="mt-1 flex items-end justify-between gap-2">
-            <div className="font-heading text-2xl font-extrabold tabular-nums tracking-tight">{t.value}</div>
+            <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight">{t.value}</div>
             {t.delta != null && t.delta !== 0 && (
               <span className={`inline-flex items-center gap-0.5 text-xs font-bold ${t.delta >= 0 ? 'text-ok' : 'text-bad'}`}>
                 {t.delta >= 0 ? <TrendingUp className="h-3 w-3" aria-hidden="true" /> : <TrendingDown className="h-3 w-3" aria-hidden="true" />}

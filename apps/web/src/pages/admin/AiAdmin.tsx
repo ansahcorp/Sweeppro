@@ -92,7 +92,7 @@ export default function AiAdmin() {
             <tbody>
               {approvalRows.pageRows.map(a => (
                 <tr key={a.id} className="border-b border-border/50 align-top">
-                  <td className="px-4 py-3 font-mono text-xs">{a.tool}</td>
+                  <td className="px-4 py-3 tabular-nums text-xs">{a.tool}</td>
                   <td className="px-4 py-3 text-xs">{a.reason}</td>
                   <td className="px-4 py-3"><ArgsPreview args={a.args} /></td>
                   <td className="px-4 py-3"><Badge tone={STATUS_TONE[a.status]}>{a.status}</Badge></td>
@@ -131,7 +131,7 @@ export default function AiAdmin() {
                 <tr key={x.id} className="border-b border-border/50">
                   <td className="px-4 py-2 text-xs text-muted">{fmtDate(x.at)}</td>
                   <Td>{x.playbook}</Td>
-                  <td className="px-4 py-2 font-mono text-xs">{x.tool}</td>
+                  <td className="px-4 py-2 tabular-nums text-xs">{x.tool}</td>
                   <td className="px-4 py-2"><Badge tone={x.outcome === 'executed' ? 'green' : x.outcome === 'approval_requested' ? 'gold' : x.outcome === 'error' ? 'red' : 'gray'}>{x.outcome}</Badge></td>
                   <Td>{x.detail}</Td>
                 </tr>

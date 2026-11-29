@@ -205,7 +205,7 @@ export default function Developers() {
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">
             <Radio className="h-3.5 w-3.5" aria-hidden="true" /> API v1 · REST · JSON · OpenAPI 3.0
           </div>
-          <h1 className="max-w-2xl font-heading text-4xl font-extrabold tracking-tight md:text-5xl">
+          <h1 className="max-w-2xl h1-hero font-extrabold">
             Build on SweepPro.
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">
@@ -261,7 +261,7 @@ export default function Developers() {
           <div className="min-w-0 space-y-16">
             {/* ── Quick start ─────────────────────────────────────────────── */}
             <section id="start" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Quick start</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">Quick start</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 The fastest path to a live request takes about two minutes: create a key, authenticate, and call an
                 endpoint.
@@ -332,7 +332,7 @@ export default function Developers() {
 
             {/* ── Authentication ──────────────────────────────────────────── */}
             <section id="authentication" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Authentication</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">Authentication</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 SweepPro uses the standard <code className="font-mono text-xs">Authorization: Bearer &lt;token&gt;</code> header.
                 Two token types are accepted, with identical scoping rules:
@@ -383,7 +383,7 @@ export default function Developers() {
 
             {/* ── OAuth 2.0 ───────────────────────────────────────────────── */}
             <section id="scopes" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Key scopes (restricted keys)</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">Key scopes (restricted keys)</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 Create keys with only the scopes they need — Stripe-style restricted keys. Every scope an API key or
                 OAuth client may request comes from one canonical registry (10 scopes); requests carrying an unknown
@@ -447,7 +447,7 @@ export default function Developers() {
             </section>
 
             <section id="oauth" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">OAuth 2.0 for user-facing apps</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">OAuth 2.0 for user-facing apps</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 If your product acts on behalf of a SweepPro customer (for example, a treasury dashboard that reads
                 their sweep rules), use SweepPro as an OAuth 2.0 authorization server — <strong className="text-text">authorization code
@@ -556,7 +556,7 @@ const challenge = base64url(createHash('sha256').update(verifier).digest());
 
             {/* ── Recipes: treasury automation ─────────────────────── */}
             <section id="recipes" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Treasury automation recipes</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">Treasury automation recipes</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 Three building blocks for hands-off treasury automation:{' '}
                 <code className="font-mono text-xs">GET /api/reports/cashflow-13w</code> buckets 13 ISO weeks of
@@ -685,7 +685,7 @@ curl -X PATCH '${API_BASE}/api/repo/trades/trd_9f3…/rollover' \\
             <section id="reference" className="scroll-mt-24">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <h2 className="font-heading text-2xl font-extrabold tracking-tight">API reference</h2>
+                  <h2 className="font-heading text-2xl font-bold tracking-tight">API reference</h2>
                   <p className="mt-1 text-sm text-muted">
                     {spec ? `${endpointCount} endpoints across ${groups.length} resources — rendered live from the platform's OpenAPI document.` : 'Loading the live OpenAPI document…'}
                   </p>
@@ -714,7 +714,7 @@ curl -X PATCH '${API_BASE}/api/repo/trades/trd_9f3…/rollover' \\
                   {groups.map(group => (
                     <div key={group.tag}>
                       <div className="mb-3 flex items-baseline gap-3 border-b border-border pb-2">
-                        <h3 className="font-heading text-lg font-extrabold tracking-tight">{group.tag}</h3>
+                        <h3 className="font-heading text-lg font-bold tracking-tight">{group.tag}</h3>
                         {group.description && <span className="text-xs text-muted">{group.description}</span>}
                         <span className="ml-auto shrink-0 font-mono text-[11px] text-muted">{group.ops.length} op{group.ops.length === 1 ? '' : 's'}</span>
                       </div>
@@ -785,7 +785,7 @@ curl -X PATCH '${API_BASE}/api/repo/trades/trd_9f3…/rollover' \\
 
             {/* ── Webhooks ────────────────────────────────────────────────── */}
             <section id="webhooks" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Webhooks</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">Webhooks</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 Webhooks push events to your HTTPS endpoint the moment they happen — no polling required. Register an
                 endpoint from the Developer Portal, pick the events you care about, and receive a signing secret.
@@ -875,7 +875,7 @@ const delivery = JSON.parse(rawBody); // safe to process`}
 
             {/* ── Errors & limits ─────────────────────────────────────────── */}
             <section id="errors" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">Errors &amp; rate limits</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">Errors &amp; rate limits</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 Errors use a consistent envelope — never parse HTML error pages:
               </p>
@@ -916,7 +916,7 @@ const delivery = JSON.parse(rawBody); // safe to process`}
                   ['Backoff & retry', 'On 429 or 5xx — wait, then retry; use idempotency where possible'],
                 ].map(([v, l]) => (
                   <div key={l} className="card p-4">
-                    <div className="text-lg font-extrabold tabular-nums">{v}</div>
+                    <div className="text-lg font-bold tabular-nums">{v}</div>
                     <div className="mt-1 text-xs text-muted">{l}</div>
                   </div>
                 ))}
@@ -925,7 +925,7 @@ const delivery = JSON.parse(rawBody); // safe to process`}
 
             {/* ── API changelog ─────────────────────────────────────────── */}
             <section id="changelog" className="scroll-mt-24">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight">API changelog</h2>
+              <h2 className="font-heading text-2xl font-bold tracking-tight">API changelog</h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 {changelog && changelog.length > 0
                   ? `Current version ${changelog[0].version} — subscribe to the newsletter below to be notified of breaking changes.`
@@ -973,7 +973,7 @@ const delivery = JSON.parse(rawBody); // safe to process`}
             {/* ── Newsletter / CTA band ───────────────────────────────────── */}
             <section className="card flex flex-col items-start justify-between gap-6 p-7 md:flex-row md:items-center">
               <div className="max-w-md">
-                <h2 className="font-heading text-lg font-extrabold tracking-tight">Ship your integration</h2>
+                <h2 className="font-heading text-lg font-bold tracking-tight">Ship your integration</h2>
                 <p className="mt-1 text-sm text-muted">
                   Create a key, hit the sandbox, and join the API changelog so you never miss a breaking change.
                 </p>

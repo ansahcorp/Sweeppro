@@ -100,7 +100,7 @@ export default function ManagerPortfolios() {
                   <div className="mt-0.5 text-xs text-muted">{TYPE_LABEL[p.type]} · liquidity {p.liquidityDays}d</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xl font-extrabold text-accent">{(p.targetApy * 100).toFixed(1)}%</div>
+                  <div className="text-xl font-bold text-accent">{(p.targetApy * 100).toFixed(1)}%</div>
                   <div className="text-[11px] text-muted">target APY</div>
                 </div>
               </div>
@@ -138,7 +138,7 @@ export default function ManagerPortfolios() {
             </div>
             <div>
               <label className="label">Portfolio code</label>
-              <input className="input font-mono" value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })}
+              <input className="input tabular-nums" value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })}
                 placeholder="e.g. USDB-Q1-26" />
             </div>
           </div>

@@ -38,11 +38,11 @@ export default function AuthLayout({ title, subtitle, children, footer, wide }: 
         <Link to="/" className="flex items-center gap-3 [&]:text-white">
           {brand?.logoUrl
             ? <img src={brand.logoUrl} alt="" className="h-10 w-10 rounded-xl object-contain" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
-            : <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neon font-extrabold text-greendeep">S</div>}
-          <span className="font-heading text-lg font-extrabold tracking-tight">{platformName}</span>
+            : <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neon font-bold text-greendeep">S</div>}
+          <span className="font-heading text-lg font-bold tracking-tight">{platformName}</span>
         </Link>
         <div className="max-w-md">
-          <h1 className="h1-hero font-heading font-bold">{heroHeadline ?? <>Turn idle cash into <span className="neon-glow">earning assets</span> — automatically.</>}</h1>
+          <h1 className="h1-hero font-heading font-extrabold">{heroHeadline ?? <>Turn idle cash into <span className="neon-glow">earning assets</span> — automatically.</>}</h1>
           <p className="mt-4 text-white/60">
             Engine-powered overnight sweeps move excess funds into high-yield portfolios and return them
             with interest by morning. Full liquidity. Full control.
@@ -50,7 +50,7 @@ export default function AuthLayout({ title, subtitle, children, footer, wide }: 
           <div className="mt-8 grid grid-cols-3 gap-4">
             {[['5.1%', 'Blended APY'], ['$44M', 'Swept nightly'], ['06:00', 'Funds back']].map(([v, l]) => (
               <div key={l} className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                <div className="font-heading text-xl font-extrabold text-accent">{v}</div>
+                <div className="font-heading text-xl font-bold text-accent">{v}</div>
                 <div className="text-xs text-white/50">{l}</div>
               </div>
             ))}
@@ -66,10 +66,10 @@ export default function AuthLayout({ title, subtitle, children, footer, wide }: 
       <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
         <div className={`w-full ${wide ? 'max-w-xl' : 'max-w-sm'}`}>
           <Link to="/" className="mb-8 flex items-center gap-2 lg:hidden">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-extrabold text-white">S</div>
-            <span className="font-heading font-extrabold tracking-tight">SweepPro</span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">S</div>
+            <span className="font-heading font-bold tracking-tight">SweepPro</span>
           </Link>
-          <h2 className="font-heading text-2xl font-extrabold tracking-tight">{title}</h2>
+          <h2 className="font-heading text-[22px] font-bold tracking-[-0.01em] tracking-tight">{title}</h2>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>
           <div className="mt-8">{children}</div>
           {footer && <div className="mt-6 text-sm text-muted">{footer}</div>}

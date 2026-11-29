@@ -79,7 +79,7 @@ export default function Login() {
         <form onSubmit={verify2fa} className="space-y-4">
           <div>
             <label className="label" htmlFor="totp">Verification code</label>
-            <input id="totp" className="input text-center font-mono text-xl tracking-[0.4em]" inputMode="numeric"
+            <input id="totp" className="input text-center tabular-nums text-xl tracking-[0.4em]" inputMode="numeric"
               autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} required autoFocus />
             <div className="mt-1 text-xs text-muted">Enter the 6-digit code from your authenticator app.</div>
           </div>

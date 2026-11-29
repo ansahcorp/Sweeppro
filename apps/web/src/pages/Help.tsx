@@ -112,7 +112,7 @@ export default function Help() {
       <section className="border-b border-border">
         <div className="mx-auto max-w-6xl px-6 py-16 text-center">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">Help Center</div>
-          <h1 className="text-4xl font-extrabold tracking-tight md:text-5xl">How can we help?</h1>
+          <h1 className="h1-hero font-extrabold">How can we help?</h1>
           <input
             className="mx-auto mt-6 block w-full max-w-xl rounded-2xl border border-border bg-surface px-5 py-3.5 text-sm outline-none transition placeholder:text-muted focus:border-accent/60 focus:ring-2 focus:ring-accent/20"
             placeholder="Search the knowledge base…" value={query} onChange={e => setQuery(e.target.value)} />
@@ -122,7 +122,7 @@ export default function Help() {
       <main className="mx-auto max-w-6xl px-6 py-12">
         {/* Knowledge base */}
         <section id="kb" className="mb-14">
-          <h2 className="mb-4 text-xl font-extrabold tracking-tight">Knowledge Base</h2>
+          <h2 className="mb-4 text-xl font-bold tracking-tight">Knowledge Base</h2>
           <div className="mb-6 flex flex-wrap gap-2">
             {CATEGORIES.map(c => (
               <button key={c} onClick={() => setCategory(c)}
@@ -162,7 +162,7 @@ export default function Help() {
 
         {/* FAQ */}
         <section id="faq" className="mb-14">
-          <h2 className="mb-4 text-xl font-extrabold tracking-tight">Frequently Asked Questions</h2>
+          <h2 className="mb-4 text-xl font-bold tracking-tight">Frequently Asked Questions</h2>
           <div className="space-y-3">
             {FAQS.map((f, i) => (
               <div key={i} className="card overflow-hidden">

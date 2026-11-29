@@ -253,7 +253,7 @@ export default function Reconciliation() {
                 ))}
               </div>
             </div>
-            <div className="break-all rounded-[10px] bg-raised px-3 py-2 font-mono text-xs text-muted">
+            <div className="break-all rounded-[10px] bg-raised px-3 py-2 tabular-nums text-xs text-muted">
               hash: {detail.hash}<br />prev: {detail.prevHash}
             </div>
 

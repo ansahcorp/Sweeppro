@@ -63,7 +63,7 @@ export default function Features() {
       <section className="border-b border-border">
         <div className="mx-auto max-w-6xl px-6 py-20 text-center">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">Platform capabilities</div>
-          <h1 className="mx-auto max-w-3xl text-4xl font-extrabold tracking-tight md:text-5xl">Everything your treasury needs, <span className="text-accent">actually built</span></h1>
+          <h1 className="mx-auto max-w-3xl h1-hero font-extrabold">Everything your treasury needs, <span className="text-accent">actually built</span></h1>
           <p className="mx-auto mt-4 max-w-2xl text-muted">Every feature below is a real, working implementation — real engines, real encryption, real audit chains.</p>
         </div>
       </section>
@@ -74,7 +74,7 @@ export default function Features() {
             <div key={s.id} id={s.id} className={`grid items-start gap-8 lg:grid-cols-2 ${i % 2 ? 'lg:[direction:rtl]' : ''}`}>
               <div className="lg:[direction:ltr]">
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><s.icon className="h-6 w-6" strokeWidth={2} aria-hidden="true" /></div>
-                <h2 className="mt-4 text-2xl font-extrabold tracking-tight">{s.title}</h2>
+                <h2 className="mt-4 text-[22px] font-bold tracking-[-0.01em] tracking-tight">{s.title}</h2>
                 <p className="mt-3 leading-relaxed text-muted">{s.desc}</p>
               </div>
               <ul className="space-y-3 lg:[direction:ltr]">
@@ -91,7 +91,7 @@ export default function Features() {
 
       <section className="border-t border-border bg-surface/40">
         <div className="mx-auto max-w-6xl px-6 py-16">
-          <h2 className="text-center text-3xl font-extrabold tracking-tight">Three complete portals</h2>
+          <h2 className="text-center text-[19px] font-bold tracking-[-0.01em]">Three complete portals</h2>
           <div className="mt-10 grid gap-6 md:grid-cols-3">
             {PORTAL_SUMMARIES.map(p => (
               <div key={p.id} id={p.id} className="card p-6">

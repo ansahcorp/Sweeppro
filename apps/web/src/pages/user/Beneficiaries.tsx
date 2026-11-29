@@ -79,7 +79,7 @@ export default function Beneficiaries() {
                 {rows.pageRows.map(b => (
                   <tr key={b.id}>
                     <Td className="font-medium">{b.name}</Td>
-                    <Td className="font-mono text-xs">{b.identifier}</Td>
+                    <Td className="tabular-nums text-xs">{b.identifier}</Td>
                     <Td>{b.institution ?? '—'}</Td>
                     <Td><Badge tone="blue">{b.currency}</Badge></Td>
                     <Td>
@@ -113,7 +113,7 @@ export default function Beneficiaries() {
           </div>
           <div>
             <label className="label">Account number / IBAN / wallet address</label>
-            <input className="input font-mono" value={form.identifier} onChange={e => setForm({ ...form, identifier: e.target.value })} required minLength={4} />
+            <input className="input tabular-nums" value={form.identifier} onChange={e => setForm({ ...form, identifier: e.target.value })} required minLength={4} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>

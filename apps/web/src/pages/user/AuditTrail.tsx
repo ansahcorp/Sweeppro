@@ -131,9 +131,9 @@ export default function AuditTrail() {
                     <Td className="whitespace-nowrap text-muted">{fmtDate(e.createdAt)}</Td>
                     <Td className="font-medium">{e.action}<span className="block text-xs text-muted">{e.entity}:{e.entityId}</span></Td>
                     <Td><Badge tone="blue">{e.category}</Badge></Td>
-                    <Td className="font-mono text-xs text-muted">{e.ip}</Td>
+                    <Td className="tabular-nums text-xs text-muted">{e.ip}</Td>
                     <Td><Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge></Td>
-                    <Td className="font-mono text-xs text-muted">{e.hash.slice(0, 12)}…</Td>
+                    <Td className="tabular-nums text-xs text-muted">{e.hash.slice(0, 12)}…</Td>
                   </tr>
                 ))}
               </tbody>
@@ -167,7 +167,7 @@ export default function AuditTrail() {
                 <div className="mt-1 font-medium">{detail.detail}</div>
               </div>
             )}
-            <div className="break-all rounded-[10px] bg-raised px-3 py-2 font-mono text-xs text-muted">
+            <div className="break-all rounded-[10px] bg-raised px-3 py-2 tabular-nums text-xs text-muted">
               hash: {detail.hash}<br />prev: {detail.prevHash}
             </div>
             <div className="text-right">

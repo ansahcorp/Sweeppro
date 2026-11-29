@@ -45,7 +45,7 @@ export default function Forgot() {
             <div className="rounded-2xl border border-dashed border-border p-4 text-sm">
               <div className="font-semibold">Demo mode</div>
               <p className="mt-1 text-muted">Email delivery isn't configured, so here's your link:</p>
-              <Link to={`/reset/${demoToken}`} className="mt-2 block break-all font-mono text-xs font-semibold text-accent hover:underline">
+              <Link to={`/reset/${demoToken}`} className="mt-2 block break-all tabular-nums text-xs font-semibold text-accent hover:underline">
                 /reset/{demoToken}
               </Link>
             </div>

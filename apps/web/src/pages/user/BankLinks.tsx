@@ -324,7 +324,7 @@ export default function BankLinks() {
                 </div>
               </div>
               <div className="text-right">
-                <div className="font-heading text-xl font-extrabold tabular-nums">{fmtMoney(a.balance, a.currency)}</div>
+                <div className="font-heading text-xl font-bold tabular-nums">{fmtMoney(a.balance, a.currency)}</div>
                 <div className="text-xs text-muted">synced {fmtDate(a.lastSyncAt)}</div>
               </div>
             </div>

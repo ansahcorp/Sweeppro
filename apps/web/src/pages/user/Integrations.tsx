@@ -253,7 +253,7 @@ export default function Integrations() {
                         {books.accounts.map(a => (
                           <div key={a.id} className="flex items-center justify-between text-xs">
                             <span className="text-muted">{a.name}</span>
-                            <span className="font-mono">{fmtMoney(a.balance, a.currency)}</span>
+                            <span className="tabular-nums">{fmtMoney(a.balance, a.currency)}</span>
                           </div>
                         ))}
                       </div>
@@ -372,7 +372,7 @@ export default function Integrations() {
               {keys.map(k => (
                 <tr key={k.id}>
                   <Td className="font-medium">{k.name}</Td>
-                  <Td className="font-mono text-xs">{k.maskedKey}</Td>
+                  <Td className="tabular-nums text-xs">{k.maskedKey}</Td>
                   <Td className="text-xs text-muted">{new Date(k.createdAt).toLocaleDateString()}</Td>
                   <Td className="text-xs text-muted">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString() : 'Never'}</Td>
                   <Td className="text-right">
@@ -398,7 +398,7 @@ export default function Integrations() {
             {hookRows.pageRows.map(w => (
               <div key={w.id} className="flex items-center justify-between px-5 py-4">
                 <div>
-                  <div className="font-mono text-sm">{w.url}</div>
+                  <div className="tabular-nums text-sm">{w.url}</div>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {w.events.map(e => <Badge key={e} tone="blue">{e}</Badge>)}
                   </div>
@@ -422,7 +422,7 @@ export default function Integrations() {
               placeholder="e.g. Local integration testing" required />
           </div>
           <p className="text-sm text-muted">
-            Sandbox keys (<code className="font-mono text-xs">sk_test_…</code>) authenticate every <code className="font-mono text-xs">/api</code> endpoint
+            Sandbox keys (<code className="tabular-nums text-xs">sk_test_…</code>) authenticate every <code className="tabular-nums text-xs">/api</code> endpoint
             at the sandbox rate limit of 100 req/min — maximum of 5 keys.
           </p>
           {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
@@ -437,7 +437,7 @@ export default function Integrations() {
       <Modal open={!!createdKey} onClose={() => setCreatedKey(null)} title="API key created">
         <div className="space-y-4 text-sm">
           <p className="text-muted">Copy this key now — it will not be shown again.</p>
-          <div className="break-all rounded-[10px] bg-raised px-4 py-3 font-mono text-xs">{createdKey}</div>
+          <div className="break-all rounded-[10px] bg-raised px-4 py-3 tabular-nums text-xs">{createdKey}</div>
           <div className="flex justify-end">
             <button className="btn-primary" onClick={() => {
               navigator.clipboard?.writeText(createdKey ?? '');
@@ -466,7 +466,7 @@ export default function Integrations() {
                       ...f,
                       events: e.target.checked ? [...f.events, ev] : f.events.filter(x => x !== ev),
                     }))} />
-                  <span className="font-mono text-xs">{ev}</span>
+                  <span className="tabular-nums text-xs">{ev}</span>
                 </label>
               ))}
             </div>

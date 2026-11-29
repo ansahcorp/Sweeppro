@@ -83,9 +83,9 @@ export default function Layout() {
       {/* Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[232px] flex-col border-r border-border bg-surface md:flex">
         <div className="flex items-center gap-2.5 px-6 py-6">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-extrabold text-white">S</div>
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">S</div>
           <div>
-            <div className="text-sm font-extrabold tracking-tight">SweepPro</div>
+            <div className="text-sm font-bold tracking-tight">SweepPro</div>
             <div className="text-[11px] text-muted">{portal.title}</div>
           </div>
         </div>
@@ -133,9 +133,9 @@ export default function Layout() {
           <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-border bg-surface shadow-2xl">
             <div className="flex items-center justify-between px-6 py-5">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-extrabold text-white">S</div>
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-bold text-white">S</div>
                 <div>
-                  <div className="text-sm font-extrabold leading-tight">SweepPro</div>
+                  <div className="text-sm font-bold leading-tight">SweepPro</div>
                   <div className="text-[11px] text-muted">{portal.title}</div>
                 </div>
               </div>
@@ -194,7 +194,7 @@ export default function Layout() {
             <button onClick={() => setNavOpen(true)} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-raised hover:text-text" aria-label="Open navigation">
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-extrabold text-white">S</div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-bold text-white">S</div>
             <span className="text-sm font-bold">SweepPro</span>
           </div>
           <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-1 items-center gap-1.5 text-sm text-muted md:flex">
@@ -242,7 +242,7 @@ export default function Layout() {
       <Modal open={profileOpen} onClose={() => setProfileOpen(false)} title="Your profile">
         <div className="space-y-4 text-sm">
           <div className="flex items-center gap-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-xl font-extrabold text-accent">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-xl font-bold text-accent">
               {user?.name.split(' ').map(n => n[0]).join('')}
             </div>
             <div>

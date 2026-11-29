@@ -80,7 +80,7 @@ export default function Audit() {
                       <Td className="whitespace-nowrap text-muted">{fmtDate(e.createdAt)}</Td>
                       <Td><Badge tone={e.action.startsWith('sweep') ? 'green' : 'blue'}>{e.action}</Badge></Td>
                       <Td className="text-muted">{e.entity}:{e.entityId}</Td>
-                      <Td className="font-mono text-xs">{e.hash.slice(0, 12)}…</Td>
+                      <Td className="tabular-nums text-xs">{e.hash.slice(0, 12)}…</Td>
                     </tr>
                   ))}
                 </tbody>

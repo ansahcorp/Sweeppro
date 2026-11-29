@@ -98,7 +98,7 @@ export default function IntegrationsSection() {
             <span className="neon-dot h-1.5 w-1.5" aria-hidden="true" />
             12+ systems · 40+ banks · live data
           </div>
-          <h2 className="h2-section mt-4 font-extrabold font-heading">Plugs into the stack you already run</h2>
+          <h2 className="h2-section mt-4 font-bold font-heading">Plugs into the stack you already run</h2>
           <p className="mt-3 text-muted">
             SweepPro speaks native TMS, banking, accounting, and market-data — so sweeps fire on real
             positions and every result lands back in your systems of record.
@@ -128,7 +128,7 @@ export default function IntegrationsSection() {
                 <div className="mt-1 font-heading font-bold">{g.feature.headline}</div>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{g.feature.desc}</p>
                 <div className="mt-4">
-                  <div className="font-heading text-2xl font-extrabold text-accent">{g.feature.stat}</div>
+                  <div className="font-heading text-[22px] font-bold tracking-[-0.01em] text-accent">{g.feature.stat}</div>
                   <div className="text-xs text-muted">{g.feature.statLabel}</div>
                 </div>
               </div>

@@ -323,7 +323,7 @@ export default function Reports() {
                 ))}
               </div>
             )}
-            <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap rounded-[10px] bg-raised p-4 font-mono text-xs leading-relaxed">{preview.content}</pre>
+            <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap rounded-[10px] bg-raised p-4 tabular-nums text-xs leading-relaxed">{preview.content}</pre>
             <div className="flex flex-wrap justify-end gap-2">
               <button className="btn-ghost" onClick={() => setPreview(null)}>Close</button>
               <button className="btn-ghost inline-flex items-center gap-1.5" onClick={() => printReport(preview)}><Printer className="h-4 w-4" strokeWidth={2} aria-hidden="true" />Print</button>

@@ -88,7 +88,7 @@ export default function UserPortfolios() {
                   <div className="mt-0.5 text-xs text-muted">{TYPE_LABEL[p.type]} · returns in {p.liquidityDays}d</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xl font-extrabold text-accent">{(p.targetApy * 100).toFixed(1)}%</div>
+                  <div className="text-xl font-bold text-accent">{(p.targetApy * 100).toFixed(1)}%</div>
                   <div className="text-[11px] text-muted">target APY</div>
                 </div>
               </div>

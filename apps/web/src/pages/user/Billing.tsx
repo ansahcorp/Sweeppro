@@ -140,7 +140,7 @@ export default function Billing() {
               {statement.pageRows.map(f => (
                 <tr key={f.id}>
                   <Td className="whitespace-nowrap text-muted">{fmtDate(f.date)}</Td>
-                  <Td className="font-mono text-xs">{f.sweepId}</Td>
+                  <Td className="tabular-nums text-xs">{f.sweepId}</Td>
                   <Td className="font-semibold">{fmtMoney(f.volume)}</Td>
                   <Td className="text-muted">{f.feePct.toFixed(2)}%</Td>
                   <Td className="font-semibold text-accent2">{fmtMoney(f.fee)}</Td>
@@ -160,7 +160,7 @@ export default function Billing() {
             <div key={c.id} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3 text-sm">
               <div className="flex items-center gap-3">
                 <span className="rounded-lg bg-surface px-2.5 py-1 text-xs font-bold">{c.brand}</span>
-                <span className="font-mono">•••• {c.last4}</span>
+                <span className="tabular-nums">•••• {c.last4}</span>
                 <span className="text-muted">exp {c.exp}</span>
               </div>
               {c.primary && <Badge tone="green">Primary</Badge>}
@@ -176,7 +176,7 @@ export default function Billing() {
             <div key={p.id} className={`rounded-[10px] border p-4 ${p.id === current.id ? 'border-accent bg-accent/5' : 'border-border'}`}>
               <div className="flex items-center justify-between">
                 <div className="font-bold">{p.name}</div>
-                <div className="font-extrabold text-accent">{p.feePct.toFixed(2)}%<span className="text-xs font-normal text-muted"> / sweep</span></div>
+                <div className="font-bold text-accent">{p.feePct.toFixed(2)}%<span className="text-xs font-normal text-muted"> / sweep</span></div>
               </div>
               <ul className="mt-2 space-y-1 text-xs text-muted">
                 {p.features.map(f => <li key={f} className="flex items-start gap-1.5"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2.5} aria-hidden="true" />{f}</li>)}

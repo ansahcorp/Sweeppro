@@ -41,22 +41,22 @@ export default function CashPosition() {
       <div className="grid gap-4 md:grid-cols-4">
         <div className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Available</div>
-          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(snap.totalAvailable)}</div>
+          <div className="mt-2 font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight">{fmtMoney(snap.totalAvailable)}</div>
           <div className="mt-1 text-xs text-muted">Banks + wallets (liquid)</div>
         </div>
         <div className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Invested</div>
-          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(snap.totalInvested)}</div>
+          <div className="mt-2 font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight">{fmtMoney(snap.totalInvested)}</div>
           <div className="mt-1 text-xs text-muted">Portfolios + repo outstanding</div>
         </div>
         <div className="card p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">In escrow</div>
-          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(snap.totalEscrow)}</div>
+          <div className="mt-2 font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight">{fmtMoney(snap.totalEscrow)}</div>
           <div className="mt-1 text-xs text-muted">Wallet escrow locks</div>
         </div>
         <div className="card border-accent/30 p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Net position</div>
-          <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight text-accent">{fmtMoney(snap.netPosition)}</div>
+          <div className="mt-2 font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight text-accent">{fmtMoney(snap.netPosition)}</div>
           <div className="mt-1 text-xs text-muted">Available + invested + escrow</div>
         </div>
       </div>
@@ -88,15 +88,15 @@ export default function CashPosition() {
           <div className="grid gap-4 p-5 sm:grid-cols-3">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Outstanding</div>
-              <div className="mt-1 font-heading text-xl font-extrabold tabular-nums">{fmtMoney(snap.repo.outstanding)}</div>
+              <div className="mt-1 font-heading text-xl font-bold tabular-nums">{fmtMoney(snap.repo.outstanding)}</div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Accrued interest</div>
-              <div className="mt-1 font-heading text-xl font-extrabold tabular-nums text-accent">{fmtMoney(snap.repo.accruedInterest)}</div>
+              <div className="mt-1 font-heading text-xl font-bold tabular-nums text-accent">{fmtMoney(snap.repo.accruedInterest)}</div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Open trades</div>
-              <div className="mt-1 font-heading text-xl font-extrabold tabular-nums">{snap.repo.openTrades}</div>
+              <div className="mt-1 font-heading text-xl font-bold tabular-nums">{snap.repo.openTrades}</div>
             </div>
           </div>
         </div>
@@ -139,7 +139,7 @@ export default function CashPosition() {
                 {banks.pageRows.map(b => (
                   <tr key={b.id}>
                     <Td className="font-medium">{b.institutionName}</Td>
-                    <Td className="font-mono text-xs text-muted">{b.accountName} ••{b.mask}</Td>
+                    <Td className="tabular-nums text-xs text-muted">{b.accountName} ••{b.mask}</Td>
                     <Td className="font-semibold tabular-nums">{fmtMoney(b.balance, b.currency)}</Td>
                     <Td><Badge tone={b.health === 'healthy' ? 'green' : b.health === 'attention' ? 'gold' : 'red'}>{b.health}</Badge></Td>
                   </tr>

@@ -228,7 +228,7 @@ export default function KycQueue() {
                     <div key={d.id} className="flex justify-between items-center bg-raised/70 rounded p-2">
                       <div>
                         <div className="font-medium text-text">{d.name} <span className="text-muted">({d.category})</span></div>
-                        <div className="font-mono text-[10px] text-muted truncate max-w-xs">SHA-256: {d.sha256}</div>
+                        <div className="tabular-nums text-[10px] text-muted truncate max-w-xs">SHA-256: {d.sha256}</div>
                       </div>
                       <Badge tone={d.status === 'verified' ? 'green' : 'gold'}>{d.status}</Badge>
                     </div>
@@ -258,7 +258,7 @@ export default function KycQueue() {
               <div>
                 <label className="label">Compliance Review Notes / Decision Rationale</label>
                 <textarea
-                  className="input min-h-20 text-xs font-mono"
+                  className="input min-h-20 text-xs tabular-nums"
                   placeholder="Record rationale for EDD approval, request for information, or risk mitigation…"
                   value={reviewNote}
                   onChange={e => setReviewNote(e.target.value)}

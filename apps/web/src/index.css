@@ -178,7 +178,7 @@ h1, h2, h3, .font-heading {
 table { font-variant-numeric: tabular-nums; }
 
 /* Type scale anchors */
-.h1-hero { font-size: clamp(2.5rem, 5vw, 3.75rem); line-height: 1.08; letter-spacing: -0.02em; }
+.h1-hero { font-size: clamp(1.75rem, 4.5vw, 2.125rem); line-height: 1.15; letter-spacing: -0.02em; }
 .h2-section { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.15; letter-spacing: -0.015em; }
 
 /* Accessibility: respect reduced-motion — disable non-essential animation */

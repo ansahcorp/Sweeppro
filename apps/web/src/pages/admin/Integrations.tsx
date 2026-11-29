@@ -182,7 +182,7 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
               {isUrlField && (
                 <p className="mt-1 text-[10px] text-muted">
                   {appHint ? <>Register this redirect URI in {provider.name}'s portal:{' '}
-                    <code className="rounded bg-raised px-1.5 py-0.5 font-mono text-[10px]">{appHint}</code>
+                    <code className="rounded bg-raised px-1.5 py-0.5 tabular-nums text-[10px]">{appHint}</code>
                     {' '}<button type="button" className="text-accent underline" onClick={() => navigator.clipboard?.writeText(appHint)}>copy</button></>
                     : <>Paste the provider-side endpoint (https://…). Edit freely — saving replaces the stored value.</>
                   }
@@ -210,7 +210,7 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
                   <>
                     Saves credentials, then opens {provider.name}'s authorization page in a popup.
                     Set the redirect URI in the provider portal to
-                    <code className="ml-1 rounded bg-raised px-1.5 py-0.5 font-mono text-[10px]">
+                    <code className="ml-1 rounded bg-raised px-1.5 py-0.5 tabular-nums text-[10px]">
                       {APP_OAUTH_CALLBACK.replace(':provider', provider.id)}
                     </code>
                   </>

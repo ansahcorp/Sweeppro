@@ -183,7 +183,7 @@ export default function Dashboard() {
                   <div key={r.key} className="flex items-center justify-between rounded-[10px] bg-raised px-4 py-3">
                     <div>
                       <div className="text-xs font-semibold uppercase tracking-wide text-muted">{r.label}</div>
-                      <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{r.rate.toFixed(2)}%</div>
+                      <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{r.rate.toFixed(2)}%</div>
                       <div className="text-[11px] text-muted">as of {r.asOf} · {r.source}</div>
                     </div>
                     <div className="w-20">

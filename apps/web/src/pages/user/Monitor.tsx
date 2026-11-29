@@ -162,28 +162,28 @@ export default function Monitor() {
                 {sofr && (
                   <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">SOFR</div>
-                    <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{sofr.rate.toFixed(2)}%</div>
+                    <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{sofr.rate.toFixed(2)}%</div>
                     <div className="text-[11px] text-muted">as of {sofr.asOf}</div>
                   </div>
                 )}
                 {corra && (
                   <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">CORRA</div>
-                    <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{corra.rate.toFixed(4)}%</div>
+                    <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{corra.rate.toFixed(4)}%</div>
                     <div className="text-[11px] text-muted">as of {corra.asOf}</div>
                   </div>
                 )}
                 {dvp && triParty && (
                   <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">Tri-party vs DVP</div>
-                    <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{triParty.rate.toFixed(2)}% / {dvp.rate.toFixed(2)}%</div>
+                    <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{triParty.rate.toFixed(2)}% / {dvp.rate.toFixed(2)}%</div>
                     <div className="text-[11px] text-muted">spread {(Math.round((triParty.rate - dvp.rate) * 100))} bps</div>
                   </div>
                 )}
                 {lastOp && (
                   <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">ON RRP Award</div>
-                    <div className="font-heading text-2xl font-extrabold tabular-nums text-accent">{lastOp.awardRatePct != null ? `${lastOp.awardRatePct.toFixed(2)}%` : '—'}</div>
+                    <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{lastOp.awardRatePct != null ? `${lastOp.awardRatePct.toFixed(2)}%` : '—'}</div>
                     <div className="text-[11px] text-muted">accepted ${lastOp.totalAmtAccepted.toLocaleString()}B</div>
                   </div>
                 )}
@@ -216,7 +216,7 @@ export default function Monitor() {
                     {p.providerId === 'simulated' ? 'Paper desk' : p.providerId.toUpperCase()}
                     <span className="ml-1.5 rounded-full bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">{p.mode}</span>
                   </div>
-                  <div className="mt-1 font-heading text-lg font-extrabold tabular-nums">{fmtMoney(p.repoOutstanding, p.currency)}</div>
+                  <div className="mt-1 font-heading text-lg font-bold tabular-nums">{fmtMoney(p.repoOutstanding, p.currency)}</div>
                   <div className="text-[11px] text-muted">
                     {p.openTrades} open · accruing {fmtMoney(p.accruedInterest, p.currency)}
                     {p.nextMaturityAt && <> · next {new Date(p.nextMaturityAt).toLocaleDateString()}</>}
@@ -309,7 +309,7 @@ export default function Monitor() {
             <tbody className="divide-y divide-border">
               {pageRows.map(m => (
                 <tr key={m.transaction.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(m)}>
-                  <Td className="font-mono text-xs">{m.transaction.id}</Td>
+                  <Td className="tabular-nums text-xs">{m.transaction.id}</Td>
                   <Td className="font-semibold">{fmtMoney(m.transaction.amount)}</Td>
                   <Td className="text-muted">{portfolios?.find(p => p.id === m.transaction.portfolioId)?.name ?? '—'}</Td>
                   <Td><StateBadge lifecycle="sweep" state={m.transaction.status} /></Td>
@@ -335,7 +335,7 @@ export default function Monitor() {
             <button key={m.transaction.id} onClick={() => setDetail(m)}
               className="rounded-[10px] border border-transparent bg-raised p-4 text-left transition hover:border-accent/40">
               <div className="flex items-start justify-between gap-2">
-                <span className="font-heading text-lg font-extrabold tabular-nums">{fmtMoney(m.transaction.amount)}</span>
+                <span className="font-heading text-lg font-bold tabular-nums">{fmtMoney(m.transaction.amount)}</span>
                 <StateBadge lifecycle="sweep" state={m.transaction.status} />
               </div>
               <div className="mt-1 truncate text-xs text-muted">
@@ -346,7 +346,7 @@ export default function Monitor() {
                   style={{ width: `${(m.stages.filter(s => s.state === 'done').length / m.stages.length) * 100}%` }} />
               </div>
               <div className="mt-2 flex items-center justify-between text-[11px] text-muted">
-                <span className="font-mono">{m.transaction.id.slice(0, 12)}…</span>
+                <span className="tabular-nums">{m.transaction.id.slice(0, 12)}…</span>
                 <span>{fmtDate(m.transaction.sweptOutAt)}</span>
               </div>
             </button>
@@ -396,7 +396,7 @@ export default function Monitor() {
                 ))}
               </div>
             </div>
-            <div className="font-mono text-xs text-muted">audit hash {detail.transaction.hash.slice(0, 20)}…</div>
+            <div className="tabular-nums text-xs text-muted">audit hash {detail.transaction.hash.slice(0, 20)}…</div>
             <div className="flex justify-end gap-2">
               {sweepLifecycle.can(detail.transaction.status, 'retry') && (
                 <button className="btn-ghost" disabled={act.isPending}

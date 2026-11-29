@@ -64,7 +64,7 @@ export default function SiteFooter() {
         {/* Newsletter band */}
         <div className="card mb-12 flex flex-col items-start justify-between gap-6 p-6 md:flex-row md:items-center">
           <div>
-            <h3 className="font-heading text-lg font-extrabold">The Treasury Brief</h3>
+            <h3 className="font-heading text-lg font-bold">The Treasury Brief</h3>
             <p className="mt-1 text-sm text-muted">Monthly liquidity strategy, rate analysis, and product updates. No spam.</p>
           </div>
           {subscribed ? (
@@ -81,8 +81,8 @@ export default function SiteFooter() {
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-6">
           <div className="sm:col-span-2 lg:col-span-2">
             <Link to="/" className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-extrabold text-white">S</div>
-              <span className="font-extrabold tracking-tight">SweepPro</span>
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">S</div>
+              <span className="font-bold tracking-tight">SweepPro</span>
             </Link>
             <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted">
               Engine-powered liquidity management. Idle cash becomes earning assets overnight —

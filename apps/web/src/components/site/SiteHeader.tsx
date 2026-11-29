@@ -105,8 +105,8 @@ export default function SiteHeader() {
     }`}>
       <div className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
         <Link to="/" className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-extrabold text-white">S</div>
-          <span className={`font-heading font-extrabold tracking-tight ${'text-text'}`}>SweepPro</span>
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">S</div>
+          <span className={`font-heading font-bold tracking-tight ${'text-text'}`}>SweepPro</span>
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">

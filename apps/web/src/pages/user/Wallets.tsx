@@ -145,7 +145,7 @@ export default function Wallets() {
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">{w.label}</div>
               <Badge tone="blue">{w.currency}</Badge>
             </div>
-            <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(w.balance, w.currency)}</div>
+            <div className="mt-2 font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight">{fmtMoney(w.balance, w.currency)}</div>
             {w.escrowBalance > 0 && (
               <div className="mt-1 text-xs text-accent2">In escrow: {fmtMoney(w.escrowBalance, w.currency)}</div>
             )}
@@ -177,7 +177,7 @@ export default function Wallets() {
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Wallet balance</div>
-              <div className="font-heading text-2xl font-extrabold tabular-nums tracking-tight">{fmtMoney(msWallet.data.walletBalance, 'USD')}</div>
+              <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight">{fmtMoney(msWallet.data.walletBalance, 'USD')}</div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Buying power</div>
@@ -196,7 +196,7 @@ export default function Wallets() {
               </div>
               {msWallet.data.fund && (
                 <span className="text-right">
-                  <span className="block font-mono text-xs">{msWallet.data.fund.symbol}</span>
+                  <span className="block tabular-nums text-xs">{msWallet.data.fund.symbol}</span>
                   {msWallet.data.fund.price != null && <span className="block text-xs text-muted">NAV {fmtMoney(msWallet.data.fund.price, 'USD')}</span>}
                 </span>
               )}
@@ -267,7 +267,7 @@ export default function Wallets() {
                     {t.type === 'send' || t.type === 'escrow_lock' || t.type === 'convert' ? '−' : '+'}{fmtMoney(t.amount, t.currency)}
                   </Td>
                   <Td className="text-muted">{fmtDate(t.createdAt)}</Td>
-                  <Td className="font-mono text-xs text-muted">{t.hash.slice(0, 12)}…</Td>
+                  <Td className="tabular-nums text-xs text-muted">{t.hash.slice(0, 12)}…</Td>
                 </tr>
               ))}
             </tbody>
@@ -323,11 +323,11 @@ export default function Wallets() {
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted">Client rate (locked)</span>
-                      <span className="font-mono">{quote.clientRate}</span>
+                      <span className="tabular-nums">{quote.clientRate}</span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted">Mid-market rate</span>
-                      <span className="font-mono">{quote.midRate}</span>
+                      <span className="tabular-nums">{quote.midRate}</span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted">Spread</span>
@@ -335,7 +335,7 @@ export default function Wallets() {
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted">Quote locks until</span>
-                      <span className="font-mono">{new Date(quote.expiresAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
+                      <span className="tabular-nums">{new Date(quote.expiresAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
                     </div>
                   </div>
                 )}
@@ -376,7 +376,7 @@ export default function Wallets() {
             </div>
             {msOp.type === 'invest' && msWallet.data?.fund && (
               <p className="rounded-[10px] bg-raised px-3 py-2.5 text-xs text-muted">
-                Basket: <span className="font-mono">{msWallet.data.fund.symbol}</span>
+                Basket: <span className="tabular-nums">{msWallet.data.fund.symbol}</span>
                 {msWallet.data.fund.name ? ` — ${msWallet.data.fund.name}` : ''}
                 {msWallet.data.fund.price != null ? ` · NAV ${fmtMoney(msWallet.data.fund.price, 'USD')}` : ''}
                 {msWallet.data.fund.tradable ? ' · OMS-tradable' : ' · NAV subscription'}

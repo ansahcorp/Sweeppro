@@ -36,21 +36,21 @@ export default function MagicLogin() {
         {state === 'working' && (
           <>
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-            <h1 className="mt-4 font-heading text-lg font-extrabold">Signing you in…</h1>
+            <h1 className="mt-4 font-heading text-lg font-bold">Signing you in…</h1>
             <p className="mt-1 text-sm text-muted">Validating your one-time sign-in link.</p>
           </>
         )}
         {state === 'ok' && (
           <>
             <Check className="mx-auto h-8 w-8 text-accent" strokeWidth={2} aria-hidden="true" />
-            <h1 className="mt-3 font-heading text-lg font-extrabold">You're in</h1>
+            <h1 className="mt-3 font-heading text-lg font-bold">You're in</h1>
             <p className="mt-1 text-sm text-muted">Taking you to your dashboard…</p>
           </>
         )}
         {state === 'error' && (
           <>
             <X className="mx-auto h-8 w-8 text-bad" strokeWidth={2} aria-hidden="true" />
-            <h1 className="mt-3 font-heading text-lg font-extrabold">Link didn't work</h1>
+            <h1 className="mt-3 font-heading text-lg font-bold">Link didn't work</h1>
             <p className="mt-1 text-sm text-muted">{error}</p>
             <button className="btn-primary mt-5" onClick={() => nav('/login', { replace: true })}>Back to sign in</button>
           </>

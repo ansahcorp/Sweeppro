@@ -182,7 +182,7 @@ export default function DevPortal() {
           ))}
         </div>
         <div className="mt-4 overflow-x-auto rounded-[10px] bg-raised p-4">
-          <code className="font-mono text-xs">
+          <code className="tabular-nums text-xs">
             {'curl -H "Authorization: Bearer sk_test_••••••••" '}
             {API_BASE}/api/accounts
           </code>
@@ -203,7 +203,7 @@ export default function DevPortal() {
               ].map(m => (
                 <div key={m.label} className="rounded-[10px] border border-border bg-surface p-4">
                   <div className="text-xs text-muted">{m.label}</div>
-                  <div className="mt-1 text-2xl font-extrabold tabular-nums">{m.value}</div>
+                  <div className="mt-1 text-[22px] font-bold tracking-[-0.01em] tabular-nums">{m.value}</div>
                 </div>
               ))}
             </div>
@@ -223,7 +223,7 @@ export default function DevPortal() {
                   <tbody>
                     {usage.topEndpoints.map(e => (
                       <tr key={e.endpoint} className="border-b border-border/50 last:border-0">
-                        <Td><code className="text-xs font-mono text-accent">{e.endpoint}</code></Td>
+                        <Td><code className="text-xs tabular-nums text-accent">{e.endpoint}</code></Td>
                         <Td>{e.calls.toLocaleString()}</Td>
                         <Td>{e.avgMs} ms</Td>
                       </tr>
@@ -256,7 +256,7 @@ export default function DevPortal() {
                 {keys.map(k => (
                   <tr key={k.id} className="transition-colors hover:bg-raised/60">
                     <Td><span className="font-medium">{k.name}</span></Td>
-                    <Td><code className="font-mono text-xs text-muted">{k.maskedKey}</code></Td>
+                    <Td><code className="tabular-nums text-xs text-muted">{k.maskedKey}</code></Td>
                     <Td><Badge tone={k.mode === 'test' ? 'gold' : 'green'}>{k.mode ?? 'live'}</Badge></Td>
                     <Td>{fmtDate(k.createdAt)}</Td>
                     <Td>{k.lastUsedAt ? fmtDate(k.lastUsedAt) : <span className="text-muted">Never</span>}</Td>
@@ -293,7 +293,7 @@ export default function DevPortal() {
               <tbody className="divide-y divide-border/50">
                 {hooks.map(h => (
                   <tr key={h.id} className="transition-colors hover:bg-raised/60">
-                    <Td><code className="break-all font-mono text-xs">{h.url}</code></Td>
+                    <Td><code className="break-all tabular-nums text-xs">{h.url}</code></Td>
                     <Td>
                       <div className="flex flex-wrap gap-1">
                         {(h.events ?? []).map(e => <Badge key={e} tone="blue">{e}</Badge>)}
@@ -323,9 +323,9 @@ export default function DevPortal() {
           <div>
             <div className="font-semibold">Test vs live keys</div>
             <div className="mt-1 text-sm text-muted">
-              <code className="rounded bg-raised px-1 font-mono text-xs">sk_test_…</code> keys run at 100 req/min and are
+              <code className="rounded bg-raised px-1 tabular-nums text-xs">sk_test_…</code> keys run at 100 req/min and are
               hard-blocked from every money-moving endpoint — use them to build against the same engine safely.
-              <code className="rounded bg-raised px-1 font-mono text-xs">sk_live_…</code> keys run at 1000 req/min with full access.
+              <code className="rounded bg-raised px-1 tabular-nums text-xs">sk_live_…</code> keys run at 1000 req/min with full access.
             </div>
             <a
               href={`${API_BASE}/docs`}
@@ -389,7 +389,7 @@ export default function DevPortal() {
                         return e.target.checked ? [...base, s.scope] : base.filter(x => x !== s.scope);
                       })}
                     />
-                    <code className="font-mono">{s.scope}</code>
+                    <code className="tabular-nums">{s.scope}</code>
                     {s.writes && <span className="text-muted">(write)</span>}
                   </label>
                 ))}
@@ -398,8 +398,8 @@ export default function DevPortal() {
           )}
           <div className="rounded-[10px] border border-border bg-raised/60 p-3 text-xs leading-relaxed text-muted">
             {keyMode === 'test'
-              ? <>Test keys (<code className="font-mono">sk_test_…</code>) authenticate every <code className="font-mono">/api</code> endpoint at the sandbox rate limit of 100 req/min, but money-moving endpoints return 403.</>
-              : <>Live keys (<code className="font-mono">sk_live_…</code>) run at 1000 req/min with full endpoint access. Treat them like passwords.</>}
+              ? <>Test keys (<code className="tabular-nums">sk_test_…</code>) authenticate every <code className="tabular-nums">/api</code> endpoint at the sandbox rate limit of 100 req/min, but money-moving endpoints return 403.</>
+              : <>Live keys (<code className="tabular-nums">sk_live_…</code>) run at 1000 req/min with full endpoint access. Treat them like passwords.</>}
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setCreateKeyOpen(false)}>Cancel</button>
@@ -417,7 +417,7 @@ export default function DevPortal() {
             This key will only be shown once. Copy and store it securely — it cannot be retrieved later.
           </p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 overflow-x-auto rounded-[10px] bg-raised p-3 font-mono text-sm break-all">
+            <code className="flex-1 overflow-x-auto rounded-[10px] bg-raised p-3 tabular-nums text-sm break-all">
               {newKeyReveal}
             </code>
             <button className="btn-ghost shrink-0" onClick={() => navigator.clipboard.writeText(newKeyReveal ?? '')}>
@@ -461,7 +461,7 @@ export default function DevPortal() {
                       e.target.checked ? [...prev, ev] : prev.filter(x => x !== ev)
                     )}
                   />
-                  <code className="text-xs font-mono">{ev}</code>
+                  <code className="text-xs tabular-nums">{ev}</code>
                 </label>
               ))}
             </div>
@@ -482,7 +482,7 @@ export default function DevPortal() {
             Use this secret to verify incoming webhook signatures via HMAC-SHA256. It will not be shown again.
           </p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 overflow-x-auto rounded-[10px] bg-raised p-3 font-mono text-sm break-all">
+            <code className="flex-1 overflow-x-auto rounded-[10px] bg-raised p-3 tabular-nums text-sm break-all">
               {revealedSecret}
             </code>
             <button className="btn-ghost shrink-0" onClick={() => navigator.clipboard.writeText(revealedSecret ?? '')}>

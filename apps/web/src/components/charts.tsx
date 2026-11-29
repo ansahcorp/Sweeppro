@@ -125,7 +125,7 @@ export function EfficiencyGauge({ value, label, caption }: { value: number; labe
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-heading text-2xl font-extrabold tabular-nums text-accent">{Math.round(clamped * 100)}%</span>
+          <span className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{Math.round(clamped * 100)}%</span>
         </div>
       </div>
       <div>

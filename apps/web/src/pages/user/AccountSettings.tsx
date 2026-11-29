@@ -393,7 +393,7 @@ export default function AccountSettingsPage() {
           <form onSubmit={(e: FormEvent) => { e.preventDefault(); disableTwoFa.mutate(twoFaCode); }} className="space-y-4">
             <p className="text-sm text-muted">Enter a current 6-digit code from your authenticator app to disable 2FA.</p>
             <input
-              className="input text-center font-mono text-xl tracking-[0.4em]" inputMode="numeric" maxLength={6}
+              className="input text-center tabular-nums text-xl tracking-[0.4em]" inputMode="numeric" maxLength={6}
               value={twoFaCode} onChange={e => setTwoFaCode(e.target.value.replace(/\D/g, ''))} required autoFocus />
             {twoFaError && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{twoFaError}</div>}
             <div className="flex justify-end gap-2">
@@ -416,12 +416,12 @@ export default function AccountSettingsPage() {
             {twoFaSecret && (
               <div className="text-center">
                 <div className="text-xs text-muted">Manual entry secret</div>
-                <code className="mt-1 inline-block max-w-full overflow-x-auto rounded-lg bg-raised px-3 py-1.5 font-mono text-xs break-all">{twoFaSecret}</code>
+                <code className="mt-1 inline-block max-w-full overflow-x-auto rounded-lg bg-raised px-3 py-1.5 tabular-nums text-xs break-all">{twoFaSecret}</code>
               </div>
             )}
             <form onSubmit={(e: FormEvent) => { e.preventDefault(); enrollTwoFa.mutate(twoFaCode); }} className="space-y-3">
               <input
-                className="input text-center font-mono text-xl tracking-[0.4em]" inputMode="numeric" maxLength={6}
+                className="input text-center tabular-nums text-xl tracking-[0.4em]" inputMode="numeric" maxLength={6}
                 placeholder="123456" value={twoFaCode} onChange={e => setTwoFaCode(e.target.value.replace(/\D/g, ''))} required />
               {twoFaError && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{twoFaError}</div>}
               <div className="flex justify-end gap-2">
@@ -548,7 +548,7 @@ function PushSection() {
           {deviceRows.pageRows.map(d => (
             <div key={d.id} className="flex items-center justify-between gap-3 rounded-[10px] bg-raised p-3">
               <div className="min-w-0">
-                <div className="truncate text-xs font-mono text-muted" title={d.endpoint}>{d.endpoint.replace(/^https?:\/\//, '').slice(0, 48)}</div>
+                <div className="truncate text-xs tabular-nums text-muted" title={d.endpoint}>{d.endpoint.replace(/^https?:\/\//, '').slice(0, 48)}</div>
                 <div className="truncate text-[11px] text-muted">{d.userAgent ?? 'Unknown device'} · since {new Date(d.createdAt).toLocaleDateString()}</div>
               </div>
               <button className="text-xs font-semibold text-bad hover:underline" onClick={() => remove.mutate(d)}>Remove</button>

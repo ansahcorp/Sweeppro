@@ -32,14 +32,14 @@ export default function VerifyEmail() {
         {state === 'working' && (
           <>
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-            <h1 className="mt-4 font-heading text-lg font-extrabold">Verifying your email…</h1>
+            <h1 className="mt-4 font-heading text-lg font-bold">Verifying your email…</h1>
             <p className="mt-1 text-sm text-muted">One moment.</p>
           </>
         )}
         {state === 'ok' && (
           <>
             <Check className="mx-auto h-8 w-8 text-accent" strokeWidth={2} aria-hidden="true" />
-            <h1 className="mt-3 font-heading text-lg font-extrabold">Email verified</h1>
+            <h1 className="mt-3 font-heading text-lg font-bold">Email verified</h1>
             <p className="mt-1 text-sm text-muted">Your email is confirmed. You can close this page or head back to the app.</p>
             <Link className="btn-primary mt-5 inline-block" to="/app">Go to dashboard</Link>
           </>
@@ -47,7 +47,7 @@ export default function VerifyEmail() {
         {state === 'error' && (
           <>
             <X className="mx-auto h-8 w-8 text-bad" strokeWidth={2} aria-hidden="true" />
-            <h1 className="mt-3 font-heading text-lg font-extrabold">Verification failed</h1>
+            <h1 className="mt-3 font-heading text-lg font-bold">Verification failed</h1>
             <p className="mt-1 text-sm text-muted">{error}</p>
             <Link className="btn-primary mt-5 inline-block" to="/app/settings">Account settings</Link>
           </>

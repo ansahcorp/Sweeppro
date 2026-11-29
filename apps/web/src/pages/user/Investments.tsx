@@ -117,7 +117,7 @@ export default function Investments() {
               )}
             </div>
             <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="font-heading text-lg font-extrabold tabular-nums">{fmtMoney(q.price, q.currency ?? 'USD')}</span>
+              <span className="font-heading text-lg font-bold tabular-nums">{fmtMoney(q.price, q.currency ?? 'USD')}</span>
               <span className="text-[10px] text-muted">{q.currency ?? ''}{q.assetClass ? ` · ${q.assetClass}` : ''}</span>
             </div>
           </div>
@@ -135,7 +135,7 @@ export default function Investments() {
             subtitle={mode === 'simulated' ? 'Simulated positions · 90-day deterministic series' : 'Live equity curve (partner data)'}
             badge={portfolio.dayChangePct != null ? <Badge tone={portfolio.dayChangePct >= 0 ? 'green' : 'red'}>{portfolio.dayChangePct >= 0 ? '+' : ''}{portfolio.dayChangePct}% today</Badge> : undefined}
           >
-            <div className="mb-3 font-heading text-2xl font-extrabold tabular-nums text-accent">{fmtMoney(portfolio.totalValue)}</div>
+            <div className="mb-3 font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{fmtMoney(portfolio.totalValue)}</div>
             <div style={{ height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={portfolio.series} margin={{ top: 8, right: 12, bottom: 0, left: 8 }}>

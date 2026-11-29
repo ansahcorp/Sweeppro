@@ -102,7 +102,7 @@ export default function Blog() {
       <section className="border-b border-border">
         <div className="mx-auto max-w-6xl px-6 py-16">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">The Treasury Brief</div>
-          <h1 className="text-4xl font-extrabold tracking-tight md:text-5xl">Blog</h1>
+          <h1 className="h1-hero font-extrabold">Blog</h1>
           <p className="mt-3 max-w-2xl text-muted">Liquidity strategy, engineering deep-dives, and compliance thinking from the SweepPro team.</p>
         </div>
       </section>
@@ -115,7 +115,7 @@ export default function Blog() {
             <span className="text-muted">{featured.category}</span>
             <span className="text-muted">· {featured.readMinutes} min read</span>
           </div>
-          <h2 className="mt-3 text-2xl font-extrabold tracking-tight md:text-3xl">{featured.title}</h2>
+          <h2 className="mt-3 text-[22px] font-bold tracking-[-0.01em] tracking-tight md:text-3xl">{featured.title}</h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-muted">{featured.excerpt}</p>
           <div className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent">Read article <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></div>
         </button>
@@ -156,7 +156,7 @@ export default function Blog() {
               <span className="rounded-full bg-accent/10 px-3 py-1 text-accent">{openPost.category}</span>
               {new Date(openPost.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} · {openPost.readMinutes} min read
             </div>
-            <h2 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight">{openPost.title}</h2>
+            <h2 className="mt-4 text-[19px] font-bold tracking-[-0.01em] leading-tight tracking-tight">{openPost.title}</h2>
             <div className="mt-2 text-sm text-muted">By {openPost.author}</div>
             <div className="mt-6 space-y-5">
               {openPost.body.map((para, i) => (

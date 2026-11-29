@@ -121,8 +121,8 @@ export default function Risk() {
               <p className="text-xs text-muted">Tri-party / GCF repo outstanding by client across institutional venues — live & simulated disclosed separately.</p>
             </div>
             <div className="flex gap-4 text-sm">
-              <span className="text-muted">Outstanding <b className="font-mono">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(repoRisk.totals.outstanding)}</b></span>
-              <span className="text-muted">Accrued <b className="font-mono">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(repoRisk.totals.accrued)}</b></span>
+              <span className="text-muted">Outstanding <b className="tabular-nums">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(repoRisk.totals.outstanding)}</b></span>
+              <span className="text-muted">Accrued <b className="tabular-nums">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(repoRisk.totals.accrued)}</b></span>
               <Badge tone={repoRisk.totals.simulatedSharePct === 100 ? 'blue' : repoRisk.totals.simulatedSharePct > 0 ? 'gold' : 'green'}>
                 {repoRisk.totals.simulatedSharePct === 0 ? 'all live venues' : `${repoRisk.totals.simulatedSharePct}% simulated books`}
               </Badge>
@@ -144,10 +144,10 @@ export default function Risk() {
                 {repoRows.pageRows.map(c => (
                   <tr key={c.userId} className="hover:bg-raised/40">
                     <td className="px-3 py-3 text-sm font-medium">{c.clientName}</td>
-                    <td className="px-3 py-3 font-mono text-sm">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.totalOutstanding)}</td>
+                    <td className="px-3 py-3 tabular-nums text-sm">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.totalOutstanding)}</td>
                     <td className="px-3 py-3 text-sm">{c.risk.byProvider.reduce((a, p) => a + p.openTrades, 0)}</td>
-                    <td className="px-3 py-3 font-mono text-sm">{c.risk.effectiveRatePct}%</td>
-                    <td className={`px-3 py-3 font-mono text-sm ${c.risk.deltaBps >= 0 ? 'text-ok' : 'text-bad'}`}>{c.risk.deltaBps >= 0 ? '+' : ''}{c.risk.deltaBps} bps</td>
+                    <td className="px-3 py-3 tabular-nums text-sm">{c.risk.effectiveRatePct}%</td>
+                    <td className={`px-3 py-3 tabular-nums text-sm ${c.risk.deltaBps >= 0 ? 'text-ok' : 'text-bad'}`}>{c.risk.deltaBps >= 0 ? '+' : ''}{c.risk.deltaBps} bps</td>
                     <td className="px-3 py-3 text-sm text-muted">
                       {c.risk.upcomingMaturities[0]
                         ? `${new Date(c.risk.upcomingMaturities[0].at).toLocaleDateString()} · ${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.upcomingMaturities[0].amount)}`
@@ -177,7 +177,7 @@ export default function Risk() {
               }`}>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold">{s.name}</span>
-                  <span className={`text-sm font-extrabold ${s.severity === 'high' ? 'text-bad' : 'text-warn'}`}>
+                  <span className={`text-sm font-bold ${s.severity === 'high' ? 'text-bad' : 'text-warn'}`}>
                     {s.impactPct}%
                   </span>
                 </div>

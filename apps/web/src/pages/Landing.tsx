@@ -58,19 +58,17 @@ export default function Landing() {
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="mx-auto max-w-6xl px-6 py-24 text-center md:py-32">
-          <div className="mx-auto mb-6 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" /> Engine-powered liquidity management
-          </div>
+          <div className="mx-auto mb-4 text-[11px] font-bold uppercase tracking-[0.1em] text-brand">Engine-powered overnight liquidity</div>
           <h1 className="h1-hero mx-auto max-w-3xl font-extrabold font-heading">
             Turn idle cash into <span className="text-accent">earning assets</span> — automatically.
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg text-muted">
+          <p className="mx-auto mt-6 max-w-[560px] text-sm leading-relaxed text-muted">
             SweepPro moves excess funds from your business accounts into high-yield investment
             portfolios overnight and returns them with interest by morning. Full liquidity. Full control.
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-            <Link to="/login" className="btn-primary inline-flex items-center gap-1.5 px-8 py-3.5 text-base">Start earning <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>
-            <a href="#how" className="btn-ghost px-8 py-3.5 text-base">See how it works</a>
+            <Link to="/login" className="btn-primary">Start earning <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>
+            <a href="#how" className="btn-ghost">See how it works</a>
           </div>
           <div className="mx-auto mt-16 grid max-w-3xl grid-cols-3 gap-4">
             {[
@@ -79,7 +77,7 @@ export default function Landing() {
               ['06:00', 'Funds back daily'],
             ].map(([v, l], i) => (
               <Reveal key={l} variant="scale-in" delay={i * 120} className="card p-5 transition hover:border-accent/40">
-                <div className="text-2xl font-extrabold text-accent md:text-3xl">{v}</div>
+                <div className="text-[22px] font-bold tracking-[-0.01em] text-accent md:text-3xl">{v}</div>
                 <div className="mt-1 text-xs text-muted md:text-sm">{l}</div>
               </Reveal>
             ))}
@@ -92,14 +90,14 @@ export default function Landing() {
       <section className="border-t border-border bg-surface/40">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-3xl font-extrabold tracking-tight">How it works</h2>
+            <h2 className="text-[19px] font-bold tracking-[-0.01em]">How it works</h2>
             <p className="mt-3 text-muted">From idle cash to nightly interest in three steps.</p>
           </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {STEPS.map((s, i) => (
               <Reveal key={s.n} variant="slide-right" delay={i * 140} className="card relative p-6 transition hover:border-accent/40">
                 <div className="text-sm font-extrabold text-accent">{s.n}</div>
-                <h3 className="mt-2 text-lg font-bold">{s.title}</h3>
+                <h3 className="mt-2 text-[13px] font-semibold text-brandink">{s.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{s.desc}</p>
               </Reveal>
             ))}
@@ -113,14 +111,14 @@ export default function Landing() {
       <section className="border-t border-border">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-3xl font-extrabold tracking-tight">Everything your treasury needs</h2>
+            <h2 className="text-[19px] font-bold tracking-[-0.01em]">Everything your treasury needs</h2>
             <p className="mt-3 text-muted">Premium cash management built on real engines, real integrations, real returns.</p>
           </div>
           <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f, i) => (
               <Reveal key={f.title} variant="fade-up" delay={(i % 3) * 120} className="card p-6 transition hover:border-accent/40">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent"><f.icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" /></div>
-                <h3 className="mt-4 font-bold">{f.title}</h3>
+                <h3 className="mt-4 text-[13px] font-semibold text-brandink">{f.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{f.desc}</p>
               </Reveal>
             ))}
@@ -134,14 +132,14 @@ export default function Landing() {
       <section className="border-t border-border bg-surface/40">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-3xl font-extrabold tracking-tight">One platform, three portals</h2>
+            <h2 className="text-[19px] font-bold tracking-[-0.01em]">One platform, three portals</h2>
             <p className="mt-3 text-muted">Purpose-built experiences for every stakeholder.</p>
           </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {PORTALS.map((p, i) => (
               <Reveal key={p.title} variant="fade-up" delay={i * 140} className="card p-6 transition hover:border-accent/40">
                 <div className="text-accent"><p.icon className="h-6 w-6" strokeWidth={2} aria-hidden="true" /></div>
-                <h3 className="mt-3 font-bold">{p.title}</h3>
+                <h3 className="mt-3 text-[13px] font-semibold text-brandink">{p.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{p.desc}</p>
               </Reveal>
             ))}
@@ -160,7 +158,7 @@ export default function Landing() {
       <section className="border-t border-border bg-surface/40">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-3xl font-extrabold tracking-tight">Simple, transparent transaction fees</h2>
+            <h2 className="text-[19px] font-bold tracking-[-0.01em]">Simple, transparent transaction fees</h2>
             <p className="mt-3 text-muted">
               No subscriptions, no minimums. You pay a small percentage of each swept transaction —
               and nothing when your cash sits still. Nightly interest typically exceeds our fee many times over.
@@ -175,9 +173,9 @@ export default function Landing() {
                 {p.featured && (
                   <div className="mb-3 inline-flex rounded-full bg-accent/10 px-3 py-1 text-xs font-bold text-accent">Most popular</div>
                 )}
-                <h3 className="font-bold">{p.name}</h3>
+                <h3 className="text-[13px] font-semibold text-brandink">{p.name}</h3>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-4xl font-extrabold text-accent">{p.fee}</span>
+                  <span className="text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">{p.fee}</span>
                 </div>
                 <div className="text-sm text-muted">{p.feeNote}</div>
                 <div className="mt-1 text-xs text-muted">{p.min}</div>
@@ -204,11 +202,11 @@ export default function Landing() {
       {/* CTA */}
       <section className="border-t border-border">
         <div className="mx-auto max-w-4xl px-6 py-20 text-center">
-          <h2 className="text-3xl font-extrabold tracking-tight">Your cash is idle right now.</h2>
+          <h2 className="text-[19px] font-bold tracking-[-0.01em]">Your cash is idle right now.</h2>
           <p className="mx-auto mt-3 max-w-xl text-muted">
             Start the first sweep tonight. No setup fees, cancel anytime, funds always back by morning.
           </p>
-          <Link to="/login" className="btn-primary mt-8 inline-flex items-center gap-1.5 px-8 py-3.5 text-base">Sign in and start sweeping <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>
+          <Link to="/login" className="btn-primary mt-8">Sign in and start sweeping <ArrowRight className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></Link>
         </div>
       </section>
 

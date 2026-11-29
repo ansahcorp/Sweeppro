@@ -63,11 +63,11 @@ function LetterheadPreview({ form, brokenLogo, onLogoError, onLogoLoad }: {
               <img key={logoUrl} src={logoUrl} alt="" className="h-6 w-6 object-contain" onError={onLogoError} onLoad={onLogoLoad} />
             ) : (
               <div className="flex h-6 w-6 items-center justify-center rounded" style={{ background: b.primaryColor }}>
-                <span className="text-sm font-extrabold text-white">S</span>
+                <span className="text-sm font-bold text-white">S</span>
               </div>
             )}
             <div className="leading-tight">
-              <div className="text-[11px] font-extrabold" style={{ color: b.primaryColor }}>{b.platformName || 'SweepPro'}</div>
+              <div className="text-[11px] font-bold" style={{ color: b.primaryColor }}>{b.platformName || 'SweepPro'}</div>
               <div className="text-[8px] text-gray-500">{domain}</div>
             </div>
           </div>
@@ -507,7 +507,7 @@ export default function GlobalSettingsPage() {
               </div>
               <div className="sm:col-span-2">
                 <label className="label">IP allowlist (empty = allow all; one per line or comma-separated, CIDR supported)</label>
-                <textarea className="input min-h-20 font-mono text-xs" value={form.security.ipAllowlist} onChange={e => set('security', { ipAllowlist: e.target.value })}
+                <textarea className="input min-h-20 tabular-nums text-xs" value={form.security.ipAllowlist} onChange={e => set('security', { ipAllowlist: e.target.value })}
                   placeholder={'203.0.113.0/24\n198.51.100.7'} />
               </div>
             </div>

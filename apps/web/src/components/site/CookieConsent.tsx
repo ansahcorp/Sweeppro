@@ -74,7 +74,7 @@ export default function CookieConsent() {
         {customizing ? (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-extrabold">Cookie preferences</h3>
+              <h3 className="font-bold">Cookie preferences</h3>
               <span className="rounded-full bg-raised px-3 py-1 text-xs font-semibold text-muted">Detected region: {region}</span>
             </div>
             <div className="mt-4 max-h-[70vh] space-y-3 overflow-y-auto pr-1">
@@ -119,7 +119,7 @@ export default function CookieConsent() {
           <div className="flex flex-col gap-4 md:flex-row md:items-center">
             <div className="flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-extrabold">We value your privacy</h3>
+                <h3 className="font-bold">We value your privacy</h3>
                 <span className="rounded-full bg-raised px-2.5 py-0.5 text-[11px] font-semibold text-muted">{region}</span>
               </div>
               <p className="mt-1 text-sm text-muted">
