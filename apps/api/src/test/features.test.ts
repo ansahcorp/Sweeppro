@@ -347,6 +347,74 @@ describe('wallet deposit & withdraw', () => {
   });
 });
 
+// ── Bank connections: link dedupe, sync, reconnect ─────────────────────────
+
+describe('bank connections', () => {
+  // No DELETE /accounts route exists — remove test rows from Prisma + the
+  // memory mirror directly so reruns don't accumulate debris.
+  const cleanupAccount = async (id: string) => {
+    const i = db.bankAccounts.findIndex(a => a.id === id);
+    if (i !== -1) db.bankAccounts.splice(i, 1);
+    await prisma.bankAccount.delete({ where: { id } }).catch(() => {});
+  };
+
+  it('re-linking the same provider account dedupes instead of duplicating', async () => {
+    // Unique per run — linked accounts persist in the shared dev DB.
+    const extId = `ext-dedupe-${Date.now()}`;
+    const draft = {
+      provider: 'plaid', institutionName: 'Dedupe Bank', accountName: 'Ops', mask: '0001',
+      currency: 'USD', balance: 10_000, mode: 'simulated', externalAccountId: extId,
+    };
+    const first = await request(app).post('/api/accounts/link').set(auth(userToken)).send(draft);
+    expect(first.status).toBe(201);
+    const second = await request(app).post('/api/accounts/link').set(auth(userToken)).send(draft);
+    expect(second.status).toBe(200);
+    expect(second.body.duplicate).toBe(true);
+    expect(second.body.id).toBe(first.body.id);
+
+    const accounts = await request(app).get('/api/accounts?limit=100').set(auth(userToken));
+    const matches = accounts.body.data.filter((a: { id: string }) => a.id === first.body.id);
+    expect(matches).toHaveLength(1);
+    await cleanupAccount(first.body.id);
+  });
+
+  it('sync pulls the feed and persists lastSyncAt/health to the account row', async () => {
+    const link = await request(app).post('/api/accounts/link').set(auth(userToken)).send({
+      provider: 'mono', institutionName: 'Sync Bank', accountName: 'Main', mask: '7777',
+      currency: 'USD', balance: 5_000, mode: 'simulated', externalAccountId: `ext-sync-${Date.now()}`,
+    });
+    expect(link.status).toBe(201);
+
+    const before = await request(app).get('/api/accounts?limit=100').set(auth(userToken));
+    const stale = before.body.data.find((a: { id: string }) => a.id === link.body.id);
+    expect(new Date(stale.lastSyncAt).getTime()).toBeLessThanOrEqual(Date.now());
+
+    const sync = await request(app).post(`/api/accounts/${link.body.id}/sync`).set(auth(userToken));
+    expect(sync.status).toBe(200);
+    expect(sync.body.lastSyncAt).toBeTruthy();
+
+    // Read-after-write: the paginated accounts endpoint (Prisma) reflects it.
+    const after = await request(app).get('/api/accounts?limit=100').set(auth(userToken));
+    const fresh = after.body.data.find((a: { id: string }) => a.id === link.body.id);
+    expect(new Date(fresh.lastSyncAt).getTime()).toBeGreaterThanOrEqual(new Date(sync.body.lastSyncAt).getTime() - 1000);
+    await cleanupAccount(link.body.id);
+  });
+
+  it('reconnect runs a real sync instead of cosmetic green', async () => {
+    const link = await request(app).post('/api/accounts/link').set(auth(userToken)).send({
+      provider: 'salt_edge', institutionName: 'Reconnect Bank', accountName: 'Ops', mask: '8888',
+      currency: 'USD', balance: 3_000, mode: 'simulated', externalAccountId: `ext-reconnect-${Date.now()}`,
+    });
+    expect(link.status).toBe(201);
+    const res = await request(app).post(`/api/accounts/${link.body.id}/reconnect`).set(auth(userToken));
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveProperty('livePulled');
+    expect(res.body).toHaveProperty('deltaApplied');
+    expect(res.body.lastSyncAt).toBeTruthy();
+    await cleanupAccount(link.body.id);
+  });
+});
+
 // ── Magic link & email verification ────────────────────────────────────────
 
 describe('magic link & email verification', () => {

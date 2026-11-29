@@ -37,7 +37,7 @@ export default function Wallets() {
   const { data: txs } = useQuery({ queryKey: ['wallet-tx'], queryFn: () => api.get<WalletTransaction[]>('/wallet-transactions') });
   // Linked bank accounts for the deposit/withdraw "add to wallet" picker.
   const { data: accountsPage } = useQuery({
-    queryKey: ['accounts-picker'],
+    queryKey: ['accounts', 'picker'],
     queryFn: () => api.get<{ data: BankAccount[]; nextCursor?: string; total: number }>('/accounts?limit=100'),
   });
 

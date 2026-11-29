@@ -1,6 +1,7 @@
 import { db } from './store.js';
 import { CONFIG } from './config.js';
 import { kvGet } from './kv.js';
+import { prisma } from './prisma.js';
 import { refreshPlaidBalance, refreshMonoBalance, fetchSaltEdgeAccountBalance } from './integrations.js';
 
 // ── Bank-connection sync engine ───────────────────────────────────────────────
@@ -195,6 +196,19 @@ export async function syncProviderAccount(accountId: string): Promise<SyncResult
   }
 
   acct.lastSyncAt = new Date(now).toISOString();
+
+  // Persist the synced state. /api/accounts reads Prisma and boot hydration
+  // rebuilds memory from it — an unpersisted sync would be invisible to the
+  // UI and lost on restart. Fire-and-forget shape, but awaited here so the
+  // read-after-write contract holds for the calling route.
+  try {
+    await prisma.bankAccount.update({
+      where: { id: acct.id },
+      data: { balance: acct.balance, health: acct.health, lastSyncAt: new Date(acct.lastSyncAt) },
+    });
+  } catch (e) {
+    console.warn(`[bank-sync] persist failed for ${acct.id}:`, e instanceof Error ? e.message : e);
+  }
 
   bankSyncSink?.({
     event: 'account.synced',

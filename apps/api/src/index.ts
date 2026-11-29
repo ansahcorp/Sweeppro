@@ -1930,6 +1930,30 @@ app.post('/api/partner/mystocks/webhook', async (req: Request, res) => {
 app.post('/api/accounts/link', auth, requireVerified, async (req: Request, res) => {
   const body = validate(req, res, LinkBankAccountSchema); if (!body) return;
   const { provider, institutionName, accountName, mask, currency, balance, mode } = req.body as Record<string, unknown>;
+  // Dedupe: re-running a provider connect (or double-clicking) must not create
+  // a second row for the same external account. externalAccountId is stored
+  // in plaidAccountId (the existing provider-account-id column).
+  const externalId = (req.body.externalAccountId as string) ?? null;
+  if (provider && externalId) {
+    const dup = await prisma.bankAccount.findFirst({
+      where: { userId: req.userId!, provider: provider as string, plaidAccountId: externalId },
+    });
+    if (dup) {
+      absorbAccount(dup);
+      // Refresh stored credentials — provider tokens rotate on re-link.
+      const credStr = (v: unknown): string | undefined =>
+        typeof v === 'string' && v.length > 0 && v.length <= 4000 ? v : undefined;
+      const creds = {
+        provider: credStr(provider), accessToken: credStr(req.body.accessToken),
+        externalAccountId: credStr(req.body.externalAccountId), customerId: credStr(req.body.customerId),
+        connectionId: credStr(req.body.connectionId),
+      };
+      if (creds.accessToken || creds.externalAccountId || creds.customerId || creds.connectionId) {
+        await kvSet(`bank-provider:${dup.id}`, creds).catch(() => {});
+      }
+      return res.json({ ...plain(dup), duplicate: true });
+    }
+  }
   const acct = await prisma.bankAccount.create({
     data: {
       id: `ba${Date.now()}`, userId: req.userId!,
@@ -2007,10 +2031,23 @@ app.post('/api/accounts/:id/verify', auth, requireVerified, async (req: Request,
 app.post('/api/accounts/:id/reconnect', auth, requireVerified, async (req: Request, res) => {
   const existing = await prisma.bankAccount.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
-  const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data: { health: 'healthy', lastSyncAt: new Date() } });
-  absorbAccount(updated);
-  appendAudit(req.userId!, 'bank.reconnected', 'bank_account', updated.id);
-  res.json(plain(updated));
+  // Reconnect = force a fresh feed pull NOW (provider re-auth itself is
+  // provider-side). Live accounts re-fetch the authoritative balance — a
+  // successful pull restores 'healthy'; a failed one stays 'attention'
+  // honestly instead of cosmetic green. MyStocks pulls the partner wallet.
+  if (existing.provider === 'mystocks') {
+    const ms = await syncMyStocksBalance(existing.id);
+    if ('error' in ms) return res.status(502).json({ error: ms.error });
+    const fresh = await prisma.bankAccount.findUnique({ where: { id: existing.id } });
+    if (fresh) absorbAccount(fresh);
+    appendAudit(req.userId!, 'bank.reconnected', 'bank_account', existing.id);
+    return res.json({ ...plain(fresh ?? existing), deltaApplied: 0, feedWasStale: false, balance: ms.balance });
+  }
+  const result = await syncProviderAccount(existing.id);
+  if ('error' in result) return res.status(400).json({ error: result.error });
+  absorbAccount(result.account);
+  appendAudit(req.userId!, 'bank.reconnected', 'bank_account', existing.id);
+  res.json({ ...plain(result.account), deltaApplied: result.deltaApplied, feedWasStale: result.stale, livePulled: result.livePulled });
 });
 
 app.post('/api/accounts/:id/sync', auth, requireVerified, async (req: Request, res) => {

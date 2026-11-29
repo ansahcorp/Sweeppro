@@ -66,13 +66,13 @@ export default function BankLinks() {
   const qc = useQueryClient();
   const { user } = useAuth();
   // Cursor-paginated connections: 20 per page, Load-more pulls the rest.
-  // Key must NOT be ['accounts']: Monitor/SweepRules cache a plain
-  // `{ data: BankAccount[] }` under that key, and an infinite observer that
-  // hydrates it crashes in react-query's pages.length. Prefix invalidations
-  // below (['accounts']) still cover this key, since invalidation matches
-  // prefixes.
+  // Key must be a CHILD of ['accounts'] — not ['accounts-paged'], which prefix
+  // invalidation does NOT match (first element differs). ['accounts','paged']
+  // keeps it distinct from Monitor/SweepRules' plain `{ data: BankAccount[] }`
+  // cache under ['accounts'] while still being covered by ['accounts']
+  // invalidations after link/verify/sync/configure.
   const { data: pages, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
-    queryKey: ['accounts-paged'],
+    queryKey: ['accounts', 'paged'],
     queryFn: ({ pageParam }) => api.get<{ data: BankAccount[]; nextCursor?: string; total: number }>(
       `/accounts?limit=20${pageParam ? `&cursor=${pageParam}` : ''}`),
     initialPageParam: '' as string,
@@ -238,16 +238,19 @@ export default function BankLinks() {
   const verify = useMutation({
     mutationFn: (id: string) => api.post(`/accounts/${id}/verify`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['accounts'] }),
+    onError: (e: Error) => setError(e.message),
   });
 
   const reconnect = useMutation({
     mutationFn: (id: string) => api.post(`/accounts/${id}/reconnect`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['accounts'] }),
+    onError: (e: Error) => setError(e.message),
   });
 
   const sync = useMutation({
     mutationFn: (id: string) => api.post(`/accounts/${id}/sync`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['accounts'] }),
+    onError: (e: Error) => setError(e.message),
   });
 
   const saveConfig = useMutation({
@@ -257,7 +260,8 @@ export default function BankLinks() {
       monthlyTransferLimit: form.monthlyTransferLimit,
       singleTransferLimit: form.singleTransferLimit,
     }),
-    onSuccess: () => { setConfigure(null); qc.invalidateQueries({ queryKey: ['accounts'] }); },
+    onSuccess: () => { setConfigure(null); setError(''); qc.invalidateQueries({ queryKey: ['accounts'] }); },
+    onError: (e: Error) => setError(e.message),
   });
 
   const openConfigure = (a: BankAccount) => {
@@ -301,6 +305,13 @@ export default function BankLinks() {
         subtitle="Connection health, account purposes, and transfer limits."
         action={<button className="btn-primary" onClick={() => setPickProvider(true)}>+ Add new account</button>}
       />
+
+      {error && !provider && !pickProvider && (
+        <div className="mb-4 flex items-center justify-between rounded-xl bg-badbg px-4 py-2.5 text-sm text-bad">
+          <span>{error}</span>
+          <button className="ml-3 text-xs font-semibold underline" onClick={() => setError('')}>Dismiss</button>
+        </div>
+      )}
 
       <div className="space-y-4">
         {accounts?.map(a => (
