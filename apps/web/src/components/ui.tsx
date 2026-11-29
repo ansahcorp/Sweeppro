@@ -28,18 +28,11 @@ export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-export function StatCard({ label, value, sub, icon, spark }: { label: string; value: string; sub?: string; icon?: ReactNode; spark?: ReactNode }) {
+export function StatCard({ label, value, sub, spark }: { label: string; value: string; sub?: string; icon?: ReactNode; spark?: ReactNode }) {
   return (
-    <div className="card px-[18px] py-[14px] transition duration-200 hover:border-brand/40">
-      <div className="flex items-start justify-between">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">{label}</div>
-        {icon && (
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-soft text-brand" aria-hidden="true">
-            {typeof icon === 'string' ? <GlyphIcon glyph={icon} className="h-4 w-4" /> : icon}
-          </div>
-        )}
-      </div>
-      <div className="mt-1.5 font-heading text-[22px] font-bold tracking-[-0.01em] text-brandink tabular-nums">{value}</div>
+    <div className="card px-[18px] py-[14px]">
+      <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">{label}</div>
+      <div className="mt-1.5 text-[22px] font-bold tracking-[-0.01em] text-brandink tabular-nums">{value}</div>
       {spark && <div className="mt-1 -mx-1">{spark}</div>}
       {sub && <div className="mt-1 text-[11.5px] tabular-nums text-muted">{sub}</div>}
     </div>

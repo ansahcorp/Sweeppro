@@ -253,13 +253,13 @@ const PAGES = {
   '/app/sweeps': {
     blocks:[
       {type:'card',title:'Filters',body:`<div class="row">${['All','Settled','Pending','Failed','Returned'].map((s,i)=>`<span class="pill ${i===0?'info':'warn'}" style="${i===0?'background:var(--soft);color:var(--brand)':''}">${s}</span>`).join('')}</div>`},
-      {type:'table',title:'Sweep transactions',head:['ID','Amount','Interest','Account','Portfolio','Rule','Status','Swept out','Returned'],rows:[
-        ['sw_8f21a','$120,000.00','$412.30','First Republic ••4471','Liquid Alpha MMF','Nightly excess',['ok','Settled'],'18:02','06:00'],
-        ['sw_8f20c','$33,400.00','$96.10','GTBank ••9012','Overnight Repo','Payroll buffer',['ok','Settled'],'18:02','06:00'],
-        ['sw_8f1ff','$84,500.00','—','Chase ••2210','T-Bill Ladder','Reserve sweep',['warn','Pending'],'18:01','—'],
-        ['sw_8f1e8','$12,000.00','—','Wells Fargo ••7712','Money Market','Collections',['warn','Pending'],'18:01','—'],
-        ['sw_8f1d2','$45,200.00','$88.40','Citi ••3388','Credit Ladder','Nightly excess',['ok','Settled'],'17:58','06:00'],
-        ['sw_8f1b9','$67,800.00','—','BofA ••0934','Government MMF','Payroll buffer',['bad','Failed'],'17:55','—'],
+      {type:'table',title:'Sweep transactions',head:['ID','Amount','Direction','Interest','Account','Portfolio','Rule','Status','Swept out','Returned'],rows:[
+        ['sw_8f21a','$120,000.00',['ok','In'],'$412.30','First Republic ••4471','Liquid Alpha MMF','Nightly excess',['ok','Settled'],'18:02','06:00'],
+        ['sw_8f20c','$33,400.00',['ok','In'],'$96.10','GTBank ••9012','Overnight Repo','Payroll buffer',['ok','Settled'],'18:02','06:00'],
+        ['sw_8f1ff','$84,500.00',['info','Out'],'—','Chase ••2210','T-Bill Ladder','Reserve sweep',['warn','Pending'],'18:01','—'],
+        ['sw_8f1e8','$12,000.00',['info','Out'],'—','Wells Fargo ••7712','Money Market','Collections',['warn','Pending'],'18:01','—'],
+        ['sw_8f1d2','$45,200.00',['ok','In'],'$88.40','Citi ••3388','Credit Ladder','Nightly excess',['ok','Settled'],'17:58','06:00'],
+        ['sw_8f1b9','$67,800.00',['bad','Failed'],'—','BofA ••0934','Government MMF','Payroll buffer',['bad','Failed'],'17:55','—'],
       ]},
     ],
   },
@@ -1060,8 +1060,9 @@ async function liveSweepStatus(){
   const acct=id=>{const a=aa.find(x=>x.id===id);return a?a.institutionName+' ••'+a.mask:id;};
   const port=id=>pp.find(p=>p.id===id)?.name||id;
   const rule=id=>id?(rr.find(r=>r.id===id)?.name||id):'Manual';
-  const rows=(d.data||[]).map(t=>[t.id,money(t.amount),t.interestAmount?money(t.interestAmount):'—',acct(t.accountId),port(t.portfolioId),rule(t.ruleId),pill(t.status),dt(t.sweptOutAt),t.returnedAt?dt(t.returnedAt):'—']);
-  return {blocks:[{type:'table',title:'Sweep transactions',head:['ID','Amount','Interest','Account','Portfolio','Rule','Status','Swept out','Returned'],rows}]};
+  const dir=t=>t.status==='swept_out'?['info','Out']:t.status==='returned'||t.status==='earned'?['ok','In']:t.status==='pending'?['info','Scheduled']:['','—'];
+  const rows=(d.data||[]).map(t=>[t.id,money(t.amount),dir(t),t.interestAmount?money(t.interestAmount):'—',acct(t.accountId),port(t.portfolioId),rule(t.ruleId),pill(t.status),dt(t.sweptOutAt),t.returnedAt?dt(t.returnedAt):'—']);
+  return {blocks:[{type:'table',title:'Sweep transactions',head:['ID','Amount','Direction','Interest','Account','Portfolio','Rule','Status','Swept out','Returned'],rows}]};
 }
 async function liveBanks(){
   const d=await apiGet('/accounts?limit=100');

@@ -117,8 +117,8 @@ function SystemStatusPanel() {
         </div>
         <div className="flex items-center gap-4">
           <div className="text-right">
-            <div className="text-xs uppercase tracking-wide text-muted">Health score</div>
-            <div className="text-2xl font-extrabold">{status.score}<span className="text-sm text-muted">/100</span></div>
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">Health score</div>
+            <div className="mt-0.5 text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">{status.score}<span className="text-sm text-muted">/100</span></div>
           </div>
           <Badge tone={overallTone}>{status.overall.toUpperCase()}</Badge>
         </div>

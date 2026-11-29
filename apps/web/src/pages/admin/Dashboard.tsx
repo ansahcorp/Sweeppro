@@ -32,8 +32,8 @@ export default function AdminDashboard() {
       <Reveal variant="fade-up">
         <div className="card mb-6 flex flex-wrap items-center gap-6 p-5">
           <div>
-            <div className="text-xs uppercase tracking-wide text-muted">System Status</div>
-            <div className={`flex items-center gap-2 text-2xl font-extrabold capitalize ${statusTone}`}><Circle className="h-3 w-3 fill-current" strokeWidth={0} aria-hidden="true" />{d.systemStatus}</div>
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">System Status</div>
+            <div className={`flex items-center gap-2 text-[22px] font-bold tracking-[-0.01em] tabular-nums ${statusTone}`}><Circle className="h-3 w-3 fill-current" strokeWidth={0} aria-hidden="true" />{d.systemStatus}</div>
           </div>
           <div className="h-10 w-px bg-border" />
           {[
@@ -42,8 +42,8 @@ export default function AdminDashboard() {
             ['New (30d)', d.newUsers30d],
           ].map(([k, v]) => (
             <div key={k as string}>
-              <div className="text-xs uppercase tracking-wide text-muted">{k}</div>
-              <div className="text-2xl font-extrabold">{v}</div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">{k}</div>
+              <div className="mt-1 text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">{v}</div>
             </div>
           ))}
         </div>

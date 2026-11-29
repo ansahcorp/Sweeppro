@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import type { BankAccount, Portfolio, SweepRule, SweepTransaction } from '@sweeppro/shared';
 import { sweepLifecycle } from '@sweeppro/shared';
 import { api } from '../../api';
-import { FilterPills, LoadMoreFooter, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
+import { Badge, FilterPills, LoadMoreFooter, Modal, PageHeader, Spinner, Td, Th, fmtDate, fmtMoney } from '../../components/ui';
 import { StateBadge, lifecycleMeta } from '../../components/StateBadge';
 
 /** Sweep status ledger: every sweep transaction with its lifecycle state,
@@ -49,6 +49,20 @@ export default function SweepActivity() {
     })),
   ];
 
+  /** Funds leave the bank account when the sweep deploys (swept_out) and
+   *  return to it at settlement (returned/earned) — same in/out convention
+   *  as the Settlements ledger and the mock. */
+  const dirText = (status: SweepTransaction['status']) =>
+    status === 'swept_out' ? 'Out — deployed to portfolio' :
+    status === 'returned' || status === 'earned' ? 'In — returned to account' :
+    status === 'pending' ? 'Scheduled' : '—';
+  const direction = (status: SweepTransaction['status']) => {
+    if (status === 'swept_out') return <Badge tone="blue">Out</Badge>;
+    if (status === 'returned' || status === 'earned') return <Badge tone="green">In</Badge>;
+    if (status === 'pending') return <Badge tone="gray">Scheduled</Badge>;
+    return <span className="text-muted">—</span>;
+  };
+
   const accountLabel = (id: string) => {
     const a = accounts.find(x => x.id === id);
     return a ? `${a.institutionName} ••${a.mask}` : id;
@@ -73,13 +87,14 @@ export default function SweepActivity() {
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-raised">
-              <tr><Th>ID</Th><Th>Amount</Th><Th>Interest</Th><Th>Account</Th><Th>Portfolio</Th><Th>Rule</Th><Th>Status</Th><Th>Swept out</Th><Th>Returned</Th></tr>
+              <tr><Th>ID</Th><Th>Amount</Th><Th>Direction</Th><Th>Interest</Th><Th>Account</Th><Th>Portfolio</Th><Th>Rule</Th><Th>Status</Th><Th>Swept out</Th><Th>Returned</Th></tr>
             </thead>
             <tbody className="divide-y divide-border">
               {rows.map(t => (
                 <tr key={t.id} className="cursor-pointer hover:bg-raised/50" onClick={() => setDetail(t)}>
                   <Td className="font-mono text-xs">{t.id}</Td>
                   <Td className="font-semibold">{fmtMoney(t.amount)}</Td>
+                  <Td>{direction(t.status)}</Td>
                   <Td className="text-muted">{t.interestAmount ? fmtMoney(t.interestAmount) : '—'}</Td>
                   <Td className="text-muted">{accountLabel(t.accountId)}</Td>
                   <Td className="text-muted">{portfolioLabel(t.portfolioId)}</Td>
@@ -110,6 +125,7 @@ export default function SweepActivity() {
             <div className="grid grid-cols-2 gap-3">
               {[
                 ['Amount', fmtMoney(detail.amount)],
+                ['Direction', dirText(detail.status)],
                 ['Interest', detail.interestAmount ? fmtMoney(detail.interestAmount) : '—'],
                 ['Account', accountLabel(detail.accountId)],
                 ['Portfolio', portfolioLabel(detail.portfolioId)],
