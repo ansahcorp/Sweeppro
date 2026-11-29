@@ -20,7 +20,6 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         icon: 'dashboard',
         tabs: [
           { to: '/app', label: 'Dashboard', icon: 'dashboard' },
-          { to: '/app/settlements', label: 'Settlements', icon: 'reports' },
           { to: '/app/monitor', label: 'Real-Time Monitor', icon: 'monitor' },
         ],
       },
@@ -30,16 +29,24 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/app/rules', label: 'Sweep Rules', icon: 'rules' },
           { to: '/app/sweeps', label: 'Sweep Status', icon: 'monitor' },
-          { to: '/app/banks', label: 'Bank Balances', icon: 'banks' },
-          { to: '/app/cash-position', label: 'Cash Position', icon: 'analysis' },
           { to: '/app/alerts', label: 'Alert Rules', icon: 'monitor' },
         ],
       },
       {
-        title: 'Cash & Investments',
+        title: 'Cash & Wallets',
         icon: 'wallets',
         tabs: [
           { to: '/app/wallets', label: 'Wallets', icon: 'wallets' },
+          { to: '/app/beneficiaries', label: 'Beneficiaries', icon: 'users' },
+          { to: '/app/banks', label: 'Bank Balances', icon: 'banks' },
+          { to: '/app/cash-position', label: 'Cash Position', icon: 'analysis' },
+          { to: '/app/approvals', label: 'Approvals', icon: 'audit' },
+        ],
+      },
+      {
+        title: 'Investments',
+        icon: 'portfolios',
+        tabs: [
           { to: '/app/investments', label: 'Investments', icon: 'portfolios' },
           { to: '/app/portfolios', label: 'Portfolios', icon: 'portfolios' },
           { to: '/app/repo', label: 'Repo Trading', icon: 'pools' },
@@ -47,13 +54,12 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
       },
       {
         title: 'Reports & Compliance',
-        icon: 'rules',
+        icon: 'reports',
         tabs: [
           { to: '/app/reports', label: 'Executive Reports', icon: 'reports' },
+          { to: '/app/settlements', label: 'Settlements', icon: 'reports' },
           { to: '/app/audit', label: 'Audit Trail', icon: 'audit' },
           { to: '/app/reconciliation', label: 'Reconciliation', icon: 'audit' },
-          { to: '/app/beneficiaries', label: 'Beneficiaries', icon: 'users' },
-          { to: '/app/approvals', label: 'Approvals', icon: 'audit' },
         ],
       },
       {
@@ -65,6 +71,13 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/app/team', label: 'Team', icon: 'users' },
           { to: '/app/billing', label: 'Billing', icon: 'billing' },
           { to: '/app/settings', label: 'Account Settings', icon: 'config' },
+        ],
+      },
+      {
+        title: 'Developer',
+        icon: 'integrations',
+        tabs: [
+          { to: '/app/developer', label: 'API Keys & Webhooks', icon: 'integrations' },
         ],
       },
     ],
@@ -104,12 +117,6 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         icon: 'integrations',
         tabs: [
           { to: '/manager/messages', label: 'Messages', icon: 'messages' },
-        ],
-      },
-      {
-        title: 'Developer',
-        icon: 'integrations',
-        tabs: [
           { to: '/manager/developer', label: 'API Keys & Webhooks', icon: 'integrations' },
         ],
       },
@@ -124,7 +131,6 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/admin', label: 'Dashboard', icon: 'dashboard' },
           { to: '/admin/health', label: 'System Health', icon: 'monitor' },
-          { to: '/admin/audit', label: 'Audit Trail', icon: 'audit' },
         ],
       },
       {
@@ -142,6 +148,7 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         tabs: [
           { to: '/admin/onboarding', label: 'Onboarding KYC Queue', icon: 'audit' },
           { to: '/admin/compliance', label: 'Compliance', icon: 'audit' },
+          { to: '/admin/audit', label: 'Audit Trail', icon: 'audit' },
         ],
       },
       {
@@ -151,6 +158,12 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/admin/config', label: 'System Configuration', icon: 'config' },
           { to: '/admin/integrations', label: 'Integrations', icon: 'banks' },
           { to: '/admin/ai', label: 'AI Administrator', icon: 'monitor' },
+        ],
+      },
+      {
+        title: 'Workspace',
+        icon: 'integrations',
+        tabs: [
           { to: '/admin/wallets', label: 'Wallets', icon: 'wallets' },
           { to: '/admin/messages', label: 'Messages', icon: 'messages' },
         ],

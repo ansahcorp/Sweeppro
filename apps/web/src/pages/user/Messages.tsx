@@ -96,7 +96,9 @@ export default function Messages() {
     }
   };
 
-  const threadRows = usePagedRows(threads ?? [], [threads]);
+  // Reset to page 1 only when the conversation COUNT changes — depending on
+  // the array identity would snap the user back to page 1 on every 4s poll.
+  const threadRows = usePagedRows(threads ?? [], [threads?.length]);
 
   if (isLoading) return <Spinner />;
 
@@ -111,10 +113,13 @@ export default function Messages() {
       />
 
       <div className="grid gap-4 lg:grid-cols-[20rem_1fr]">
-        {/* Thread list */}
-        <div className="card overflow-hidden">
-          <div className="border-b border-border px-4 py-3 text-sm font-bold">Conversations <Badge tone="green"><Lock className="mr-1 inline h-3 w-3" aria-hidden="true" /> encrypted</Badge></div>
-          <div className="divide-y divide-border">
+        {/* Thread list — same height as the message pane on desktop, scrolls internally */}
+        <div className="card flex flex-col overflow-hidden lg:h-[32rem]">
+          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <span className="text-sm font-bold">Conversations</span>
+            <Badge tone="green"><Lock className="mr-1 inline h-3 w-3" aria-hidden="true" /> encrypted</Badge>
+          </div>
+          <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
             {threadRows.pageRows.map(t => (
               <button key={t.id} onClick={() => setActiveId(t.id)}
                 className={`w-full px-4 py-3 text-left transition ${t.id === activeId ? 'bg-accent/5' : 'hover:bg-raised'}`}>

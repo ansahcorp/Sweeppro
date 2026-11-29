@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import ChatWidget from './ChatWidget';
 import { getTheme, applyTheme } from '../theme';
 import { NavIcon } from './icons';
-import { Menu, Moon, Sun, X } from 'lucide-react';
+import { ChevronDown, CreditCard, KeyRound, LogOut, Menu, MessageSquare, Moon, Settings, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 import { Modal } from './ui';
 import ErrorBoundary from './ErrorBoundary';
@@ -43,12 +43,34 @@ function GroupTabs({ section }: { section: NavSection }) {
   );
 }
 
+/* Quick links surfaced in the top-nav account dropdown, per portal prefix. */
+const ACCOUNT_LINKS: Record<string, { to: string; label: string; icon: typeof Settings }[]> = {
+  '/app': [
+    { to: '/app/settings', label: 'Account Settings', icon: Settings },
+    { to: '/app/billing', label: 'Billing', icon: CreditCard },
+    { to: '/app/team', label: 'Team', icon: Users },
+    { to: '/app/messages', label: 'Messages', icon: MessageSquare },
+    { to: '/app/verification', label: 'Verification', icon: ShieldCheck },
+  ],
+  '/manager': [
+    { to: '/manager/messages', label: 'Messages', icon: MessageSquare },
+    { to: '/manager/wallets', label: 'Wallets', icon: Wallet },
+    { to: '/manager/developer', label: 'API Keys & Webhooks', icon: KeyRound },
+  ],
+  '/admin': [
+    { to: '/admin/messages', label: 'Messages', icon: MessageSquare },
+    { to: '/admin/wallets', label: 'Wallets', icon: Wallet },
+  ],
+};
+
 export default function Layout() {
   const { user, logout } = useAuth();
   const { dark, toggle } = useTheme();
   const location = useLocation();
   const [profileOpen, setProfileOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
   // Which sidebar sections the user expanded inside the mobile drawer. The
   // current section is open by default (see the `?? sectionMatches` fallback).
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
@@ -60,7 +82,21 @@ export default function Layout() {
   const tab = section ? activeTab(section, location.pathname) : undefined;
 
   // Close the mobile drawer on navigation and Esc; lock body scroll while open.
-  useEffect(() => { setNavOpen(false); }, [location.pathname]);
+  useEffect(() => { setNavOpen(false); setAccountOpen(false); }, [location.pathname]);
+  // Account dropdown: outside-click + Esc dismissal.
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) setAccountOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setAccountOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountOpen]);
   useEffect(() => {
     if (!navOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false); };
@@ -227,6 +263,54 @@ export default function Layout() {
             >
               {dark ? <Sun className="h-4 w-4" strokeWidth={2} aria-hidden="true" /> : <Moon className="h-4 w-4" strokeWidth={2} aria-hidden="true" />}
             </button>
+            {/* Account menu */}
+            <div className="relative" ref={accountRef}>
+              <button
+                onClick={() => setAccountOpen(o => !o)}
+                className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 transition hover:bg-raised"
+                aria-haspopup="menu"
+                aria-expanded={accountOpen}
+                aria-label="Account menu"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-xs font-bold text-white">
+                  {user?.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                </span>
+                <ChevronDown className={`hidden h-3.5 w-3.5 text-muted transition sm:block ${accountOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+              {accountOpen && (
+                <div className="absolute right-0 top-full z-30 mt-2 w-64 overflow-hidden rounded-[12px] border border-border bg-surface shadow-xl" role="menu">
+                  <div className="border-b border-border px-4 py-3">
+                    <div className="truncate text-sm font-bold">{user?.name}</div>
+                    <div className="truncate text-xs text-muted">{user?.organization}</div>
+                    <div className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-faint">{user?.role.replace('_', ' ')} · {portal.title}</div>
+                  </div>
+                  <nav className="p-1.5" aria-label="Account shortcuts">
+                    {(ACCOUNT_LINKS[prefix] ?? ACCOUNT_LINKS['/app']).map(l => (
+                      <Link
+                        key={l.to}
+                        to={l.to}
+                        role="menuitem"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-muted transition hover:bg-raised hover:text-text"
+                      >
+                        <l.icon className="h-4 w-4" aria-hidden="true" />
+                        {l.label}
+                      </Link>
+                    ))}
+                  </nav>
+                  <div className="border-t border-border p-1.5">
+                    <button
+                      onClick={() => { setAccountOpen(false); logout(); }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-muted transition hover:bg-badbg hover:text-bad"
+                      role="menuitem"
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                      Sign out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
         <main className="flex-1 px-[26px] pb-[60px] pt-5">
