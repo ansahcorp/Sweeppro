@@ -19,7 +19,7 @@ const TAG_ROUTES: Record<string, string> = {
   '@treasurysweep': '/app/portfolios',
   '@sweeprules': '/app/rules',
   '@wallets': '/app/wallets',
-  '@aiinsights': '/app/insights',
+  '@aiinsights': '/app/monitor',
   '@bankconnections': '/app/banks',
 };
 

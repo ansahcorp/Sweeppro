@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import ChatWidget from './ChatWidget';
 import { getTheme, applyTheme } from '../theme';
@@ -9,38 +9,12 @@ import NotificationBell from './NotificationBell';
 import { Modal } from './ui';
 import ErrorBoundary from './ErrorBoundary';
 import { AccordionItem } from './Accordion';
-import { PORTAL_NAV, activeSection, activeTab, sectionMatches, NavSection } from '../navigation';
+import { PORTAL_NAV, activeSection, activeTab, sectionMatches } from '../navigation';
 
 function useTheme() {
   const [dark, setDark] = useState(getTheme);
   useEffect(() => { applyTheme(dark); }, [dark]);
   return { dark, toggle: () => setDark(d => !d) };
-}
-
-/** URL-addressable tab bar shown above page content inside a nav section. */
-function GroupTabs({ section }: { section: NavSection }) {
-  const location = useLocation();
-  return (
-    <div className="mb-5 flex gap-1 overflow-x-auto rounded-[10px] border border-border bg-surface p-1" role="tablist" aria-label={section.title}>
-      {section.tabs.map(tab => {
-        const isActive = location.pathname === tab.to;
-        return (
-          <Link
-            key={tab.to}
-            to={tab.to}
-            role="tab"
-            aria-selected={isActive}
-            className={`flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              isActive ? 'bg-accent text-white shadow-sm' : 'text-muted hover:bg-raised hover:text-text'
-            }`}
-          >
-            <span className="flex w-4 justify-center"><NavIcon name={tab.icon} className="h-4 w-4" /></span>
-            {tab.label}
-          </Link>
-        );
-      })}
-    </div>
-  );
 }
 
 export default function Layout() {
@@ -90,26 +64,35 @@ export default function Layout() {
             <div className="text-[11px] text-muted">{portal.title}</div>
           </div>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
           {portal.sections.map(item => {
-            const isActive = sectionMatches(item, location.pathname);
+            const sectionActive = sectionMatches(item, location.pathname);
             return (
-              <NavLink
-                key={item.title}
-                to={item.tabs[0].to}
-                end={item.tabs[0].to === prefix}
-                className={({ isActive: linkActive }) =>
-                  `group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition duration-200 ${
-                    isActive || linkActive
-                      ? 'bg-accent/10 text-accent'
-                      : 'text-muted hover:bg-raised hover:text-text'
-                  }`
-                }
-              >
-                <span className="flex w-5 justify-center"><NavIcon name={item.icon} /></span>
-                <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                <span className="rounded-md bg-raised px-1.5 py-0.5 text-[10px] font-semibold text-muted">{item.tabs.length}</span>
-              </NavLink>
+              <div key={item.title}>
+                <div className={`flex items-center gap-2 px-3 pb-1 text-[11px] font-bold uppercase tracking-widest ${sectionActive ? 'text-accent' : 'text-muted'}`}>
+                  <span className="flex w-4 justify-center"><NavIcon name={item.icon} className="h-3.5 w-3.5" /></span>
+                  {item.title}
+                </div>
+                <div className="mt-0.5 space-y-0.5">
+                  {item.tabs.map(tab => (
+                    <NavLink
+                      key={tab.to}
+                      to={tab.to}
+                      end={tab.to === prefix}
+                      className={({ isActive }) =>
+                        `flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition ${
+                          isActive
+                            ? 'bg-accent/10 font-semibold text-accent'
+                            : 'text-muted hover:bg-raised hover:text-text'
+                        }`
+                      }
+                    >
+                      <span className="flex w-4 justify-center"><NavIcon name={tab.icon} className="h-3.5 w-3.5" /></span>
+                      <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              </div>
             );
           })}
         </nav>
@@ -232,7 +215,6 @@ export default function Layout() {
         </header>
         <main className="flex-1 p-6">
           <div className="mx-auto max-w-6xl">
-            {section ? <GroupTabs section={section} /> : null}
             <ErrorBoundary>
               <Outlet />
             </ErrorBoundary>

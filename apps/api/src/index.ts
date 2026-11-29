@@ -182,6 +182,10 @@ app.use((req, res, next) => {
   if (req.path === '/docs' || req.path.startsWith('/docs/') || req.path === '/admin-docs' || req.path === '/api/openapi.json' || req.path === '/api/admin/openapi.json') {
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' cdn.jsdelivr.net 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src *; font-src 'self' data:");
     res.removeHeader('X-Frame-Options');
+  } else if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html') && !req.path.startsWith('/api')) {
+    // SPA document (React app served from web/dist): needs self-hosted module
+    // scripts plus the inline theme-boot script; everything else stays locked.
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
   } else {
     res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
   }

@@ -27,11 +27,8 @@ const UserPortfolios = lazy(() => import('./pages/user/Portfolios'));
 const RepoTrading = lazy(() => import('./pages/user/RepoTrading'));
 const BankLinks = lazy(() => import('./pages/user/BankLinks'));
 const Investments = lazy(() => import('./pages/user/Investments'));
-const Insights = lazy(() => import('./pages/user/Insights'));
 const Monitor = lazy(() => import('./pages/user/Monitor'));
 const Settlements = lazy(() => import('./pages/user/Settlements'));
-const FundFlowPage = lazy(() => import('./pages/user/FundFlow'));
-const PortfolioAnalysis = lazy(() => import('./pages/user/PortfolioAnalysis'));
 const Integrations = lazy(() => import('./pages/user/Integrations'));
 const AuditTrail = lazy(() => import('./pages/user/AuditTrail'));
 const Reconciliation = lazy(() => import('./pages/user/Reconciliation'));
@@ -148,12 +145,9 @@ export default function App() {
             <Route path="portfolios" element={<RequireVerified><UserPortfolios /></RequireVerified>} />
             <Route path="repo" element={<RequireVerified><RepoTrading /></RequireVerified>} />
             <Route path="investments" element={<RequireVerified><Investments /></RequireVerified>} />
-            <Route path="analysis" element={<RequireVerified><PortfolioAnalysis /></RequireVerified>} />
             <Route path="monitor" element={<RequireVerified><Monitor /></RequireVerified>} />
-            <Route path="fund-flow" element={<RequireVerified><FundFlowPage /></RequireVerified>} />
             <Route path="settlements" element={<RequireVerified><Settlements /></RequireVerified>} />
             <Route path="banks" element={<RequireVerified><BankLinks /></RequireVerified>} />
-            <Route path="insights" element={<RequireVerified><Insights /></RequireVerified>} />
             <Route path="integrations" element={<RequireVerified><Integrations /></RequireVerified>} />
             <Route path="audit" element={<RequireVerified><AuditTrail /></RequireVerified>} />
             <Route path="reconciliation" element={<RequireVerified><Reconciliation /></RequireVerified>} />

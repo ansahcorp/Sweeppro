@@ -20,10 +20,8 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
         icon: 'dashboard',
         tabs: [
           { to: '/app', label: 'Dashboard', icon: 'dashboard' },
-          { to: '/app/fund-flow', label: "Today's Fund Flow", icon: 'monitor' },
           { to: '/app/settlements', label: 'Settlements', icon: 'reports' },
           { to: '/app/monitor', label: 'Real-Time Monitor', icon: 'monitor' },
-          { to: '/app/insights', label: 'Insights', icon: 'insights' },
         ],
       },
       {
@@ -45,7 +43,6 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/app/investments', label: 'Investments', icon: 'portfolios' },
           { to: '/app/portfolios', label: 'Portfolios', icon: 'portfolios' },
           { to: '/app/repo', label: 'Repo Trading', icon: 'pools' },
-          { to: '/app/analysis', label: 'Portfolio Analysis', icon: 'analysis' },
         ],
       },
       {
@@ -57,7 +54,6 @@ export const PORTAL_NAV: Record<string, PortalNav> = {
           { to: '/app/reconciliation', label: 'Reconciliation', icon: 'audit' },
           { to: '/app/beneficiaries', label: 'Beneficiaries', icon: 'users' },
           { to: '/app/approvals', label: 'Approvals', icon: 'audit' },
-          { to: '/app/verification', label: 'Identity Verification', icon: 'users' },
           { to: '/app/onboarding', label: 'Compliance KYC/KYB', icon: 'audit' },
         ],
       },
