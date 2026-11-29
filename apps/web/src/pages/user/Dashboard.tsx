@@ -261,7 +261,7 @@ export default function Dashboard() {
 
       {/* Decision cockpit: efficiency gauge + goals + idle-cash opportunity */}
       <Reveal delay={150} className="mt-6">
-        <GlassChartCard title="Sweep Decision Cockpit" subtitle="Where your cash stands right now — and what to do next">
+        <GlassChartCard title="Decision cockpit" subtitle="Where your cash stands right now — and what to do next">
           <div className="grid gap-6 md:grid-cols-3">
             <div>
               <EfficiencyGauge

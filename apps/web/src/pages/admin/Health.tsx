@@ -411,7 +411,7 @@ export default function Health() {
 
       {/* Performance metrics */}
       <Reveal variant="fade-up" delay={200}>
-        <GlassChartCard title="Performance Metrics — 24 hours" className="mt-6">
+        <GlassChartCard title="Performance — 24 hours" className="mt-6">
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.performance}>
@@ -468,7 +468,7 @@ export default function Health() {
 
       {/* Uptime reports */}
       <Reveal variant="fade-up" delay={400}>
-        <GlassChartCard title="Uptime Report — 30 days" className="mt-6">
+        <GlassChartCard title="Uptime — 30 days" className="mt-6">
           <TrendArea data={data.uptimeSeries} dataKey="uptime" xKey="date" height={192} money={false} />
         </GlassChartCard>
       </Reveal>

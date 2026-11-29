@@ -107,13 +107,13 @@ export default function ManagerDashboard() {
       </Reveal>
 
       <Reveal variant="fade-up" delay={500}>
-        <GlassChartCard title="AUM trend — 30 days" className="mt-6">
+        <GlassChartCard title="AUM — 30 days" className="mt-6">
           <TrendArea data={d.utilizationSeries} dataKey="aum" xKey="date" height={224} />
         </GlassChartCard>
       </Reveal>
 
       <Reveal variant="fade-up" delay={600}>
-        <GlassChartCard title="Top portfolios by AUM" className="mt-6">
+        <GlassChartCard title="Portfolios by AUM" className="mt-6">
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={d.topPortfolios}>

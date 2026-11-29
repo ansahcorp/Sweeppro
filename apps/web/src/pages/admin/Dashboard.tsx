@@ -69,7 +69,7 @@ export default function AdminDashboard() {
       </Reveal>
 
       <Reveal variant="fade-up" delay={300}>
-        <GlassChartCard title="Transaction volume — 14 days" className="mt-6">
+        <GlassChartCard title="Platform sweep volume — 14 days" className="mt-6">
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={d.txVolume}>

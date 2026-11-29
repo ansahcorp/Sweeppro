@@ -184,7 +184,7 @@ export default function Settlements() {
       {/* ── Range rollup chart ──────────────────────────────────────────────── */}
       <div className="mb-6">
         <GlassChartCard
-          title={`Settlement daily rollup — trailing ${range?.days.length ?? span} days${firstProjected ? ' + projected maturities' : ''}`}
+          title={`Settlement volume — last ${range?.days.length ?? span} days${firstProjected ? ' + projected' : ''}`}
           subtitle="Stacked bars by source (sweeps / wallets / repo, USD gross). Dashed line: fees. Dimmed bars AFTER the divider are projected future maturities from pending sweeps and open repo trades."
           badge={
             <div className="flex flex-wrap items-center gap-1.5">

@@ -36,7 +36,7 @@ export default function UserPortfolios() {
       {scatter.length > 0 && (
         <div className="mb-6">
           <GlassChartCard
-            title="Risk / return map"
+            title="Risk vs return"
             subtitle="Target APY vs portfolio risk score · bubble size = remaining capacity"
             badge={
               <div className="flex gap-3 text-xs text-muted">

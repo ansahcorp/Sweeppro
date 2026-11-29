@@ -98,7 +98,7 @@ export default function Rates() {
       {/* Competitive analysis */}
       {market && (
         <Reveal variant="fade-up" delay={200}>
-          <GlassChartCard title="Competitive Analysis — our rates vs market" className="mt-6">
+          <GlassChartCard title="Rates vs market" className="mt-6">
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={market.map(m => ({ ...m, market: m.marketApy, ours: m.ourApy }))}>

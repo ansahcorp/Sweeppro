@@ -154,7 +154,7 @@ export default function Monitor() {
         return (
           <Reveal variant="scale-in" className="mt-6">
             <GlassChartCard
-              title="Overnight Funding Context"
+              title="Overnight repo rates"
               subtitle="Real-time repo rates alongside sweep execution"
               badge={repoMarkets.stale ? <Badge tone="gold">Stale</Badge> : <Badge tone="green">Live</Badge>}
             >
@@ -252,7 +252,7 @@ export default function Monitor() {
       )}
       <Reveal delay={150} className="mt-6">
         <GlassChartCard
-          title="Fund Flow Visualization"
+          title="Fund flow — 7 days"
           subtitle="Accounts → portfolios · last 7 days"
           badge={<span className="badge bg-accent/10 text-accent">Live</span>}
         >

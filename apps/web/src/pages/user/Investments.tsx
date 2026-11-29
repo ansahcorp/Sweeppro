@@ -131,7 +131,7 @@ export default function Investments() {
       {portfolio && (portfolio.series.length > 0 ? (
         <div className="mb-6">
           <GlassChartCard
-            title="Investment portfolio"
+            title="Portfolio performance"
             subtitle={mode === 'simulated' ? 'Simulated positions · 90-day deterministic series' : 'Live equity curve (partner data)'}
             badge={portfolio.dayChangePct != null ? <Badge tone={portfolio.dayChangePct >= 0 ? 'green' : 'red'}>{portfolio.dayChangePct >= 0 ? '+' : ''}{portfolio.dayChangePct}% today</Badge> : undefined}
           >
@@ -200,8 +200,8 @@ export default function Investments() {
 
       {portfolio && live && (portfolio.performance || portfolio.history) && (
         <div className="grid gap-4 md:grid-cols-2">
-          {portfolio.performance && <LivePayloadCard title="Performance (live partner payload)" payload={portfolio.performance} />}
-          {portfolio.history && <LivePayloadCard title="History (live partner payload)" payload={portfolio.history} />}
+          {portfolio.performance && <LivePayloadCard title="Performance" payload={portfolio.performance} />}
+          {portfolio.history && <LivePayloadCard title="History" payload={portfolio.history} />}
         </div>
       )}
     </div>

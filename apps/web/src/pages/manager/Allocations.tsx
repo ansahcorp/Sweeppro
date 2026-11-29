@@ -56,7 +56,7 @@ export default function Allocations() {
 
       <Reveal variant="fade-up" delay={100}>
         <GlassChartCard
-          title="Target vs realized yield (30d annualized)"
+          title="Realized vs target yield — 30 days"
           className="mt-6"
           badge={<Badge tone="gold">Bloomberg-synced</Badge>}
         >
