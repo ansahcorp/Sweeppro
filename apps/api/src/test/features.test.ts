@@ -8,12 +8,19 @@ import crypto from 'node:crypto';
 import { app } from '../index.js';
 import { emailOutbox } from '../mailer.js';
 import { resetEmailThrottle } from '../emailThrottle.js';
+import { db } from '../store.js';
+import { prisma } from '../prisma.js';
 
 let userToken: string;
 let adminToken: string;
 let secondToken: string; // second user — the checker in maker/checker tests
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+
+// Rows this file creates carry real-clock timestamps; anything at/after this
+// mark belongs to this suite (files run sequentially in one fork).
+const fileStart = new Date();
+const walletBalanceSnap = new Map<string, number>();
 
 beforeAll(async () => {
   const res = await request(app).post('/api/auth/login').send({ email: 'user@sweep.pro', password: 'demo1234' });
@@ -27,6 +34,8 @@ beforeAll(async () => {
   const adm = await request(app).post('/api/auth/login').send({ email: 'admin@sweep.pro', password: 'demo1234' });
   expect(adm.status).toBe(200);
   adminToken = adm.body.token;
+
+  for (const w of db.wallets) walletBalanceSnap.set(w.id, w.balance);
 });
 
 // ── Cash position & exports ────────────────────────────────────────────────
@@ -535,7 +544,23 @@ describe('dual-auth approval loop (end-to-end)', () => {
 // must remove its own rows (the 2026-10-15 sweep removed dozens).
 afterAll(async () => {
   try {
-    const { prisma } = await import('../prisma.js');
+    // Every wallet send this file executed leaves a walletTransaction row and
+    // a balance debit — the historic 'E2E …' note-match only covered two of
+    // the fixture counterparties ('Coffee', 'Payroll', … leaked). Sweep the
+    // whole window instead, then put balances back exactly.
+    await prisma.walletTransaction.deleteMany({ where: { createdAt: { gte: fileStart } } });
+    await prisma.approvalRequest.deleteMany({ where: { createdAt: { gte: fileStart } } });
+    // Same rows live in the shared in-memory mirror — drop them there too so
+    // later files don't see 'Coffee'/'Payroll' debris in list endpoints.
+    for (let i = db.walletTransactions.length - 1; i >= 0; i--) {
+      const t = db.walletTransactions[i]!;
+      if (t.createdAt && Date.parse(t.createdAt) >= fileStart.getTime()) db.walletTransactions.splice(i, 1);
+    }
+    for (const [id, bal] of walletBalanceSnap) {
+      const mw = db.wallets.find(w => w.id === id);
+      if (mw) mw.balance = bal;
+      await prisma.wallet.update({ where: { id }, data: { balance: bal } }).catch(() => {});
+    }
     await prisma.walletTransaction.deleteMany({ where: { note: { in: ['E2E Below Threshold', 'E2E Payroll'] } } });
   } catch { /* DB-less mode — in-memory seeds only */ }
 });

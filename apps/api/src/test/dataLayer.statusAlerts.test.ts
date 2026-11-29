@@ -37,6 +37,12 @@ const richestAccount = (userId: string) =>
 
 const RUN_ID = `dl${Date.now().toString(36)}`; // unique per run — never collides with hydrated rows
 
+// Route-created rows get platform ids (sw…/wt…), not the RUN_ID prefix — the
+// 'dl' cleanup below can't see them. Capture ids at creation and reverse the
+// balance effects in afterAll so every suite run leaves zero residue.
+const createdSweepIds: string[] = [];
+const createdWalletTxIds: string[] = [];
+
 async function cleanupDbRows(): Promise<void> {
   // Test rows are mirrored into MySQL when the dev DB is reachable; remove them
   // so a later run's hydration never resurrects them.
@@ -86,6 +92,45 @@ afterAll(async () => {
   await prisma.walletTransaction.deleteMany({ where: { note: 'Mirror Test' } }).catch(() => {});
   const mirror = db.walletTransactions.findIndex(t => t.counterparty === 'Mirror Test');
   if (mirror !== -1) db.walletTransactions.splice(mirror, 1);
+
+  // Reverse + remove the route-created rows captured above (manual sweep,
+  // approval-replay sweep, wallet send): put the money back where the route
+  // took it, then delete the ledger rows — memory and MySQL both.
+  for (const id of createdSweepIds) {
+    const mem = db.sweepTransactions.find(s => s.id === id);
+    const row = await prisma.sweepTransaction.findUnique({ where: { id } }).catch(() => null);
+    const amt = Number(row?.amount ?? mem?.amount ?? 0);
+    const acctId = row?.accountId ?? mem?.accountId;
+    const portId = row?.portfolioId ?? mem?.portfolioId;
+    if (amt > 0 && acctId) {
+      const ma = db.bankAccounts.find(a => a.id === acctId);
+      if (ma) ma.balance += amt;
+      await prisma.bankAccount.update({ where: { id: acctId }, data: { balance: { increment: amt } } }).catch(() => {});
+    }
+    if (amt > 0 && portId) {
+      const mp = db.portfolios.find(p => p.id === portId);
+      if (mp) mp.utilized = Math.max(0, mp.utilized - amt);
+      await prisma.portfolio.update({ where: { id: portId }, data: { utilized: { decrement: amt } } }).catch(() => {});
+    }
+    const i = db.sweepTransactions.findIndex(s => s.id === id);
+    if (i !== -1) db.sweepTransactions.splice(i, 1);
+    await prisma.sweepTransaction.delete({ where: { id } }).catch(() => {});
+  }
+  for (const id of createdWalletTxIds) {
+    const mem = db.walletTransactions.find(t => t.id === id);
+    const row = await prisma.walletTransaction.findUnique({ where: { id } }).catch(() => null);
+    const amt = Number(row?.amount ?? mem?.amount ?? 0);
+    const walletId = row?.walletId ?? mem?.walletId;
+    const type = row?.type ?? mem?.type;
+    if (amt > 0 && walletId && type === 'send') {
+      const mw = db.wallets.find(w => w.id === walletId);
+      if (mw) mw.balance += amt;
+      await prisma.wallet.update({ where: { id: walletId }, data: { balance: { increment: amt } } }).catch(() => {});
+    }
+    const i = db.walletTransactions.findIndex(t => t.id === id);
+    if (i !== -1) db.walletTransactions.splice(i, 1);
+    await prisma.walletTransaction.delete({ where: { id } }).catch(() => {});
+  }
   await cleanupDbRows();
 });
 
@@ -181,6 +226,7 @@ describe('dataLayer: route/mirror consistency', () => {
       .send({ accountId: fundable.id, portfolioId: 'p1', amount });
     expect(res.status).toBe(201);
     const txId = res.body.id as string;
+    createdSweepIds.push(txId);
 
     // Memory mirror sees the new sweep and the mutated balance/utilization.
     const memTx = db.sweepTransactions.find(s => s.id === txId);
@@ -212,6 +258,7 @@ describe('dataLayer: route/mirror consistency', () => {
     const tx = db.walletTransactions.find(t => t.counterparty === 'Mirror Test');
     expect(tx).toBeTruthy();
     expect(tx!.amount).toBe(250);
+    createdWalletTxIds.push(tx!.id);
   });
 
   it('approval-executed manual sweep persists through the same layer', async () => {
@@ -231,6 +278,7 @@ describe('dataLayer: route/mirror consistency', () => {
     if (result.ok) {
       expect(db.sweepTransactions.find(s => s.id === result.transactionId)).toBeTruthy();
       expect(account.balance).toBe(balBefore - amount);
+      createdSweepIds.push(result.transactionId);
     }
   });
 });
