@@ -122,12 +122,15 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
       </button>
 
       {open && pos && createPortal(
+        // Portaled to document.body — re-apply the portal trust scope so the
+        // dropdown inherits the same tokens as the authenticated portal pages
+        // that host this component (Combobox is only used inside portals).
         <div
           role="listbox"
           aria-label={ariaLabel ?? placeholder}
           id={listId}
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
-          className="z-[100] overflow-hidden rounded-xl border border-border bg-white shadow-xl dark:bg-raised"
+          className={`portal-trust z-[100] overflow-hidden rounded-xl border border-border bg-white shadow-xl dark:bg-raised`}
         >
           <div className="border-b border-border p-2">
             <input
