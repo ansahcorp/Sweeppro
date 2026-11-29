@@ -1306,6 +1306,13 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-11.7', date: '2026-12-02', title: 'Rate-limit coverage for cost/abuse surfaces + UI dialog alignment',
+    changes: [
+      { type: 'changed', text: 'Per-user rate limits added to previously unguarded cost/abuse surfaces: POST /api/chat (AI concierge, 20/min), /api/chat/threads/:id/messages (60/min — each message notifies the other participant), /api/ai/scenario (20/min), /api/onboarding/prescreen|submit|bank-verification (KYC provider calls), /api/integrations/slack/send + /api/integrations/teams/send (outbound notify), /api/webhooks/:id/ping + /redeliver/:deliveryId (outbound fetch amplification), and /api/repo/orders (20/min money rail). Global per-IP and per-key buckets still apply on top.' },
+      { type: 'fixed', text: 'Web app: native window.confirm/window.alert replaced with the design-system ConfirmDialog (Dev Portal key revoke + webhook delete, admin Integrations credential clear) and an inline error banner on Repo Trading (rollover toggle + CSV export failures). New shared ConfirmDialog + .btn-danger styles.' },
+    ],
+  },
+  {
     version: '2026-11.6', date: '2026-12-02', title: 'Test-key lockdown hardening + TOTP secrets encrypted at rest',
     changes: [
       { type: 'changed', text: '`sk_test_` keys now run on a fail-closed mutation allowlist (was: money-path denylist). Reads are unrestricted; writes are limited to non-money config surfaces. Newly blocked for test keys: the entire approvals workflow (create/decision/bulk/**execute** — execute replays approved wallet sends, converts and manual sweeps), credential provisioning (POST /api/apikeys could mint unrestricted `sk_live_` keys; POST /api/oauth/clients), POST /api/wallets/import (writes `receive` ledger rows), POST /api/bank-statements (`applyBalance` rebases the balance the nightly sweep engine funds from), POST /api/bny/fx/quote, and every money rail already covered. Manager keys keep the (now complete) money denylist.' },

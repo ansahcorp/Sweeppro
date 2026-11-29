@@ -100,6 +100,25 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
   );
 }
 
+/** Destructive/irreversible action confirmation — the app's replacement for
+ *  native window.confirm so dialogs match the design system. */
+export function ConfirmDialog({ open, onClose, onConfirm, title, body, confirmLabel = 'Confirm', busy = false }: {
+  open: boolean; onClose: () => void; onConfirm: () => void;
+  title: string; body?: ReactNode; confirmLabel?: string; busy?: boolean;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title={title}>
+      {body && <div className="mb-5 text-sm text-muted">{body}</div>}
+      <div className="flex justify-end gap-2">
+        <button className="btn-ghost text-sm" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="btn-danger text-sm" onClick={onConfirm} disabled={busy}>
+          {busy ? 'Working…' : confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-3 py-16 text-muted">

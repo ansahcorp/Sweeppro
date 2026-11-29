@@ -1206,6 +1206,10 @@ app.post('/api/onboarding/draft', auth, requireRole('user'), async (req: Request
 });
 
 app.post('/api/onboarding/prescreen', auth, requireRole('user'), async (req: Request, res) => {
+  // KYC provider calls cost money — shared bucket across the onboarding steps.
+  if (!rateLimit(`kyc:${req.userId}`, 20, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many verification attempts — try again later' });
+  }
   const body = validate(req, res, PrescreenSchema); if (!body) return;
   const { entityType, country } = body;
   const user = await ensureMemoryUser(req.userId!);
@@ -1232,6 +1236,9 @@ app.post('/api/onboarding/prescreen', auth, requireRole('user'), async (req: Req
 });
 
 app.post('/api/onboarding/submit', auth, requireRole('user'), async (req: Request, res) => {
+  if (!rateLimit(`kyc:${req.userId}`, 20, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many verification attempts — try again later' });
+  }
   const input = req.body as OnboardingSubmitInput;
   const declarations = input.declarations;
   if (!input.entityType || !input.country?.trim() || !declarations?.accurate || !declarations.sanctions || !declarations.beneficialOwnership) {
@@ -1334,6 +1341,9 @@ app.post('/api/onboarding/submit', auth, requireRole('user'), async (req: Reques
 });
 
 app.post('/api/onboarding/bank-verification', auth, requireRole('user'), async (req: Request, res) => {
+  if (!rateLimit(`kyc:${req.userId}`, 20, 10 * 60_000)) {
+    return res.status(429).json({ error: 'Too many verification attempts — try again later' });
+  }
   const body = validate(req, res, BankVerificationSchema); if (!body) return;
   const { accountHolder } = body;
   const user = await ensureMemoryUser(req.userId!);
@@ -2864,6 +2874,10 @@ app.get('/api/ai/anomalies', auth, async (req: Request, res) => {
 
 // ---- ALIC chat ----
 app.post('/api/chat', auth, requireFeature('ai_concierge'), async (req: Request, res) => {
+  // LLM-backed — cap per user so a scripted client can't burn provider spend.
+  if (!rateLimit(`chatai:${req.userId}`, 20, 60_000)) {
+    return res.status(429).json({ error: 'Too many assistant requests — slow down' });
+  }
   const body = validate(req, res, ChatHistorySchema); if (!body) return;
   try {
     const result = await alicReply(body.messages as ChatMessage[]);
@@ -3203,6 +3217,10 @@ app.get('/api/repo/portfolios', auth, requireApiScope('read:repo'), async (req: 
 
 // Place a repo order (sweep-in / sweep-out / term open / term close)
 app.post('/api/repo/orders', auth, requireVerifiedOrRestricted, requireFeature('repo_trading'), withIdempotency, requireApiScope('execute:repo.orders'), async (req: Request, res: Response) => {
+  // Money rail — bound order velocity per user even with idempotency keys.
+  if (!rateLimit(`repoorder:${req.userId}`, 20, 60_000)) {
+    return res.status(429).json({ error: 'Too many repo orders — slow down' });
+  }
   const body = validate(req, res, RepoOrderSchema); if (!body) return;
   if (kycRestrictedBlock(req, res, body.amount)) return;
   const result = await placeRepoOrder({ userId: req.userId!, ...body });
@@ -3677,6 +3695,10 @@ app.post('/api/ai/suggestions/:id/dismiss', auth, async (req: Request, res) => {
 });
 
 app.post('/api/ai/scenario', auth, async (req: Request, res) => {
+  // Compute-heavy what-if engine — bound per user.
+  if (!rateLimit(`aisim:${req.userId}`, 20, 60_000)) {
+    return res.status(429).json({ error: 'Too many scenario runs — try again in a minute' });
+  }
   const body = validate(req, res, AiScenarioSchema); if (!body) return;
   const { threshold, allocation, frequencyPerWeek } = body;
   if (Math.abs(allocation.reduce((a, x) => a + x.percent, 0) - 100) > 1) {
@@ -5474,6 +5496,9 @@ app.get('/api/webhooks/:id/deliveries', auth, (req: Request, res) => {
 
 // Send a live ping to test the endpoint
 app.post('/api/webhooks/:id/ping', auth, async (req: Request, res) => {
+  if (!rateLimit(`webhookout:${req.userId}`, 30, 60_000)) {
+    return res.status(429).json({ error: 'Too many webhook deliveries — slow down' });
+  }
   const wh = ownedWebhooks.find(w => w.id === req.params.id && w.userId === req.userId);
   if (!wh) return res.status(404).json({ error: 'Not found' });
   const result = await pingWebhook(wh as WebhookRegistration);
@@ -5484,6 +5509,9 @@ app.post('/api/webhooks/:id/ping', auth, async (req: Request, res) => {
 
 // Replay a past delivery's exact payload
 app.post('/api/webhooks/:id/redeliver/:deliveryId', auth, async (req: Request, res) => {
+  if (!rateLimit(`webhookout:${req.userId}`, 30, 60_000)) {
+    return res.status(429).json({ error: 'Too many webhook deliveries — slow down' });
+  }
   const wh = ownedWebhooks.find(w => w.id === req.params.id && w.userId === req.userId);
   if (!wh) return res.status(404).json({ error: 'Not found' });
   const result = await redeliverWebhook(wh as WebhookRegistration, req.params.deliveryId);
@@ -6177,6 +6205,9 @@ for (const [adapter, build, exchange, fetchAccounts] of [
 // ── Slack / Teams notification sends (admin-configured webhooks) ──────────────
 
 app.post('/api/integrations/slack/send', auth, async (req: Request, res) => {
+  if (!rateLimit(`extnotify:${req.userId}`, 30, 60_000)) {
+    return res.status(429).json({ error: 'Too many outbound notifications — slow down' });
+  }
   const text = String(req.body?.text ?? '').slice(0, 4000);
   if (!text.trim()) return res.status(400).json({ error: 'Message text required' });
   try {
@@ -6187,6 +6218,9 @@ app.post('/api/integrations/slack/send', auth, async (req: Request, res) => {
 });
 
 app.post('/api/integrations/teams/send', auth, async (req: Request, res) => {
+  if (!rateLimit(`extnotify:${req.userId}`, 30, 60_000)) {
+    return res.status(429).json({ error: 'Too many outbound notifications — slow down' });
+  }
   const title = String(req.body?.title ?? `${brandName()} update`).slice(0, 200);
   const text = String(req.body?.text ?? '').slice(0, 4000);
   if (!text.trim()) return res.status(400).json({ error: 'Message text required' });
@@ -6550,6 +6584,10 @@ app.get('/api/chat/threads/:id/messages', auth, (req: Request, res) => {
 });
 
 app.post('/api/chat/threads/:id/messages', auth, (req: Request, res) => {
+  // Every message notifies the other participant — cap send velocity.
+  if (!rateLimit(`chatmsg:${req.userId}`, 60, 60_000)) {
+    return res.status(429).json({ error: 'Sending too fast — slow down' });
+  }
   const thread = chatThreads.find(t => t.id === req.params.id && t.participantIds.includes(req.userId!));
   if (!thread) return res.status(404).json({ error: 'Thread not found' });
   const cm = validate(req, res, ChatMessageSchema); if (!cm) return;

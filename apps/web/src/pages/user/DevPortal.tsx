@@ -13,7 +13,7 @@ interface ScopeInfo {
   label: string;
   writes: boolean;
 }
-import { Badge, Modal, PageHeader, Spinner, Td, Th, fmtDate } from '../../components/ui';
+import { Badge, ConfirmDialog, Modal, PageHeader, Spinner, Td, Th, fmtDate } from '../../components/ui';
 
 // Mirrors ALL_WEBHOOK_EVENTS in the API — canonical names first, legacy aliases after.
 const WEBHOOK_EVENTS = [
@@ -134,6 +134,15 @@ export default function DevPortal() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['api-keys'] }),
   });
 
+  // Destructive actions confirm through the design-system dialog, not window.confirm.
+  const [pendingAction, setPendingAction] = useState<{ kind: 'key' | 'hook'; id: string; label: string } | null>(null);
+  const confirmPending = () => {
+    if (!pendingAction) return;
+    if (pendingAction.kind === 'key') deleteKey.mutate(pendingAction.id);
+    else deleteHook.mutate(pendingAction.id);
+    setPendingAction(null);
+  };
+
   // ── Usage ───────────────────────────────────────────────────────────────────
   const { data: usage, isLoading: usageLoading } = useQuery<UsageStats>({
     queryKey: ['developer-usage'],
@@ -216,7 +225,7 @@ export default function DevPortal() {
                     <Td>
                       <button
                         className="text-xs text-bad transition-colors hover:text-bad"
-                        onClick={() => { if (confirm('Revoke this key?')) deleteKey.mutate(k.id); }}
+                        onClick={() => setPendingAction({ kind: 'key', id: k.id, label: k.name || k.maskedKey })}
                       >Revoke</button>
                     </Td>
                   </tr>
@@ -258,7 +267,7 @@ export default function DevPortal() {
                     <Td>
                       <button
                         className="text-xs text-bad transition-colors hover:text-bad"
-                        onClick={() => { if (confirm('Delete this webhook?')) deleteHook.mutate(h.id); }}
+                        onClick={() => setPendingAction({ kind: 'hook', id: h.id, label: h.url })}
                       >Delete</button>
                     </Td>
                   </tr>
@@ -503,6 +512,20 @@ export default function DevPortal() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={!!pendingAction}
+        onClose={() => setPendingAction(null)}
+        onConfirm={confirmPending}
+        busy={deleteKey.isPending || deleteHook.isPending}
+        title={pendingAction?.kind === 'key' ? 'Revoke API key' : 'Delete webhook'}
+        body={pendingAction?.kind === 'key' ? (
+          <>Revoke <span className="font-semibold text-text">{pendingAction.label}</span>? Integrations using this key will stop working immediately.</>
+        ) : (
+          <>Delete the webhook <span className="font-semibold text-text">{pendingAction?.label}</span>? Its endpoint will stop receiving events.</>
+        )}
+        confirmLabel={pendingAction?.kind === 'key' ? 'Revoke key' : 'Delete webhook'}
+      />
     </div>
   );
 }

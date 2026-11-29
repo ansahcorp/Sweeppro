@@ -44,6 +44,9 @@ export default function RepoTrading() {
   const [orderOpen, setOrderOpen] = useState(false);
   const [form, setForm] = useState({ repoPortfolioId: '', side: 'sweep_in', amount: '' });
   const [formError, setFormError] = useState('');
+  // Page-level error banner — covers actions outside the order modal
+  // (rollover toggles, CSV export) where there is no inline error surface.
+  const [pageError, setPageError] = useState('');
   const [activeTab, setActiveTab] = useState<'portfolios' | 'orders' | 'risk' | 'trades'>('portfolios');
   // Trades-tab filter: all / open (live trades) / rolled (roll-chain members).
   // Drives both the table query (?status=) and the CSV export, so what you see
@@ -98,7 +101,7 @@ export default function RepoTrading() {
     // The list is cursor-paginated (InfiniteData), so a refetch is the simplest
     // consistent refresh — it re-pulls exactly the pages already loaded.
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repo-trades', tradeFilter] }),
-    onError: (e: Error) => window.alert(`Rollover toggle failed: ${e.message}`),
+    onError: (e: Error) => setPageError(`Rollover toggle failed: ${e.message}`),
   });
 
   const submit = (e: FormEvent) => { e.preventDefault(); if (!form.repoPortfolioId || !form.amount) return setFormError('Select a portfolio and enter an amount'); placeOrder.mutate(); };
@@ -110,7 +113,7 @@ export default function RepoTrading() {
     const res = await fetch(`/api/repo/trades${qs}${qs ? '&' : '?'}format=csv`, {
       headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
     });
-    if (!res.ok) { window.alert(`CSV export failed (${res.status})`); return; }
+    if (!res.ok) { setPageError(`CSV export failed (${res.status})`); return; }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -140,6 +143,13 @@ export default function RepoTrading() {
   return (
     <div>
       <PageHeader title="Repo Trading" subtitle="Deploy idle cash into tri-party and GCF repo across institutional venues — live quotes priced off real reference rates." />
+
+      {pageError && (
+        <div className="mb-5 flex items-center justify-between gap-3 rounded-[10px] border border-bad/30 bg-badbg px-4 py-3 text-sm text-bad">
+          <span>{pageError}</span>
+          <button className="shrink-0 text-xs font-semibold underline" onClick={() => setPageError('')}>Dismiss</button>
+        </div>
+      )}
 
       {/* Provider health strip */}
       <div className="mb-5 flex flex-wrap gap-2">

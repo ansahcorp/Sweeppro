@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, ExternalLink, X } from 'lucide-react';
 import type { IntegrationStatus } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner } from '../../components/ui';
+import { Badge, ConfirmDialog, Modal, PageHeader, Spinner } from '../../components/ui';
 
 const CATEGORY_LABEL: Record<IntegrationStatus['category'], string> = {
   bank: 'Bank Aggregation',
@@ -273,11 +273,11 @@ export default function Integrations() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-providers'] }),
   });
   const [clearedId, setClearedId] = useState<string | undefined>(undefined);
-  const confirmClear = (p: ProviderWithConfig) => {
-    if (window.confirm(`Clear the stored credentials for ${p.name}? It will run in simulated mode until new credentials are saved.`)) {
-      setClearedId(p.id);
-      clear.mutate(p.id, { onSettled: () => setClearedId(undefined) });
-    }
+  const [clearing, setClearing] = useState<ProviderWithConfig | null>(null);
+  const confirmClear = () => {
+    if (!clearing) return;
+    setClearedId(clearing.id);
+    clear.mutate(clearing.id, { onSettled: () => { setClearedId(undefined); setClearing(null); } });
   };
 
   if (isLoading) return <Spinner />;
@@ -343,7 +343,7 @@ export default function Integrations() {
                       <button
                         className="btn-ghost text-xs text-bad"
                         disabled={clear.isPending && clearedId === p.id}
-                        onClick={() => confirmClear(p)}
+                        onClick={() => setClearing(p)}
                       >
                         {clear.isPending && clearedId === p.id ? 'Clearing…' : 'Clear'}
                       </button>
@@ -357,6 +357,15 @@ export default function Integrations() {
       })}
 
       {editing && <ConfigModal provider={editing} onClose={() => setEditing(null)} />}
+      <ConfirmDialog
+        open={!!clearing}
+        onClose={() => setClearing(null)}
+        onConfirm={confirmClear}
+        busy={clear.isPending}
+        title="Clear provider credentials"
+        body={<>Clear the stored credentials for <span className="font-semibold text-text">{clearing?.name}</span>? It will run in simulated mode until new credentials are saved.</>}
+        confirmLabel="Clear credentials"
+      />
     </div>
   );
 }

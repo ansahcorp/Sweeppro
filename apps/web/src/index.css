@@ -114,6 +114,9 @@ h1, h2, h3, .font-heading {
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-1.5 rounded-[7px] border border-edge bg-surface px-[13px] py-[7px] text-xs font-semibold text-text transition hover:border-brand/50;
   }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-[7px] bg-bad px-[13px] py-[7px] text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50;
+  }
   .input {
     @apply w-full rounded-[7px] border border-border bg-raised px-3 py-2 text-[13px] text-text outline-none transition placeholder:text-muted focus:border-brand/60 focus:ring-2 focus:ring-brand/20;
   }
