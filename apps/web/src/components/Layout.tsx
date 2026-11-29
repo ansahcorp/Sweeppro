@@ -56,7 +56,7 @@ export default function Layout() {
   return (
     <div className="flex min-h-screen bg-bg">
       {/* Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-surface md:flex">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-[232px] flex-col border-r border-border bg-surface md:flex">
         <div className="flex items-center gap-2.5 px-6 py-6">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-extrabold text-white">S</div>
           <div>
@@ -66,29 +66,26 @@ export default function Layout() {
         </div>
         <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
           {portal.sections.map(item => {
-            const sectionActive = sectionMatches(item, location.pathname);
             return (
               <div key={item.title}>
-                <div className={`flex items-center gap-2 px-3 pb-1 text-[11px] font-bold uppercase tracking-widest ${sectionActive ? 'text-accent' : 'text-muted'}`}>
-                  <span className="flex w-4 justify-center"><NavIcon name={item.icon} className="h-3.5 w-3.5" /></span>
+                <div className="px-2.5 pb-1 text-[10.5px] font-bold uppercase tracking-[0.09em] text-faint">
                   {item.title}
                 </div>
-                <div className="mt-0.5 space-y-0.5">
+                <div className="mt-0.5 space-y-px">
                   {item.tabs.map(tab => (
                     <NavLink
                       key={tab.to}
                       to={tab.to}
                       end={tab.to === prefix}
                       className={({ isActive }) =>
-                        `flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition ${
+                        `block truncate rounded-[7px] px-2.5 py-[7px] text-[12.5px] transition ${
                           isActive
-                            ? 'bg-accent/10 font-semibold text-accent'
+                            ? 'bg-soft font-semibold text-brand'
                             : 'text-muted hover:bg-raised hover:text-text'
                         }`
                       }
                     >
-                      <span className="flex w-4 justify-center"><NavIcon name={tab.icon} className="h-3.5 w-3.5" /></span>
-                      <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                      {tab.label}
                     </NavLink>
                   ))}
                 </div>
@@ -175,7 +172,7 @@ export default function Layout() {
       )}
 
       {/* Main */}
-      <div className="flex min-h-screen flex-1 flex-col md:pl-64">
+      <div className="flex min-h-screen flex-1 flex-col md:pl-[232px]">
         <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-bg/80 px-4 py-3.5 backdrop-blur md:px-6">
           <div className="flex items-center gap-2 md:hidden">
             <button onClick={() => setNavOpen(true)} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-raised hover:text-text" aria-label="Open navigation">

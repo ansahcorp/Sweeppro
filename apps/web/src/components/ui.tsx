@@ -30,28 +30,28 @@ export function fmtDate(iso: string): string {
 
 export function StatCard({ label, value, sub, icon, spark }: { label: string; value: string; sub?: string; icon?: ReactNode; spark?: ReactNode }) {
   return (
-    <div className="card p-5 transition duration-200 hover:border-accent/40">
+    <div className="card px-[18px] py-[14px] transition duration-200 hover:border-brand/40">
       <div className="flex items-start justify-between">
-        <div className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</div>
+        <div className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted">{label}</div>
         {icon && (
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent" aria-hidden="true">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-soft text-brand" aria-hidden="true">
             {typeof icon === 'string' ? <GlyphIcon glyph={icon} className="h-4 w-4" /> : icon}
           </div>
         )}
       </div>
-      <div className="mt-2 font-heading text-2xl font-extrabold tabular-nums tracking-tight">{value}</div>
+      <div className="mt-1.5 font-heading text-[22px] font-bold tracking-[-0.01em] text-brandink tabular-nums">{value}</div>
       {spark && <div className="mt-1 -mx-1">{spark}</div>}
-      {sub && <div className="mt-1 text-xs text-muted">{sub}</div>}
+      {sub && <div className="mt-1 text-[11.5px] tabular-nums text-muted">{sub}</div>}
     </div>
   );
 }
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="mb-[18px] flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 className="font-heading text-xl font-extrabold tracking-tight">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
+        <h1 className="font-heading text-[19px] font-bold tracking-[-0.01em]">{title}</h1>
+        {subtitle && <p className="mt-[3px] text-xs text-muted">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -60,10 +60,10 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
 
 export function Badge({ tone, children }: { tone: 'green' | 'gold' | 'blue' | 'red' | 'gray'; children: ReactNode }) {
   const tones = {
-    green: 'bg-accent/10 text-accent',
-    gold: 'bg-accent2/10 text-accent2',
-    blue: 'bg-blue-500/10 text-blue-500',
-    red: 'bg-red-500/10 text-red-500',
+    green: 'bg-okbg text-ok',
+    gold: 'bg-warnbg text-warn',
+    blue: 'bg-infobg text-info',
+    red: 'bg-badbg text-bad',
     gray: 'bg-raised text-muted',
   };
   return <span className={`badge ${tones[tone]}`}>{children}</span>;
@@ -106,7 +106,7 @@ export function EmptyState({ icon = '◍', title, hint }: { icon?: ReactNode; ti
 }
 
 export function Th({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <th className={`px-4 py-3 align-middle text-left text-xs font-semibold uppercase tracking-wide text-muted ${className}`}>{children}</th>;
+  return <th className={`px-3 py-[9px] align-middle text-left text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint ${className}`}>{children}</th>;
 }
 
 /** Footer for cursor-paginated tables: shows the cumulative count and a
@@ -129,7 +129,7 @@ export function LoadMoreFooter({ shown, total, hasMore, loading, onLoadMore }: {
 }
 
 export function Td({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <td className={`px-4 py-3 align-middle text-sm ${className}`}>{children}</td>;
+  return <td className={`px-3 py-[10px] align-middle text-[12.5px] ${className}`}>{children}</td>;
 }
 
 /** Row of compact selectable filter pills (status / category filters). */

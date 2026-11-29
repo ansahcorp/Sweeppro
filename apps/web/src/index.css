@@ -15,23 +15,41 @@
   --c-surface: 255 255 255;
   --c-raised: 240 242 239; /* #F0F2EF */
   --c-border: 226 230 225; /* #E2E6E1 hairline */
+  --c-edge: 207 214 207;   /* #CFD6CF — stronger hairline (table heads, secondary btns) */
   --c-text: 20 32 26;      /* #14201A */
   --c-muted: 95 111 102;   /* #5F6F66 */
+  --c-faint: 138 154 144;  /* #8A9A90 — labels, table heads */
   --c-accent: 15 81 50;    /* #0F5132 — deep green brand */
   --c-accent2: 20 108 67;  /* #146C43 */
-  --c-neon: 29 122 79;     /* desaturated — decorative glows stay quiet */
+  --c-neon: 29 122 79;     /* #1D7A4F — chart/decoration green */
+  --c-brand: 15 81 50;     /* #0F5132 — primary buttons, active nav */
+  --c-brandink: 11 61 46;  /* #0B3D2E — KPI values, card titles */
+  --c-soft: 228 242 234;   /* #E4F2EA — active pill/nav background */
+  --c-ok: 23 114 69;    --c-okbg: 226 244 233;
+  --c-warn: 154 98 6;   --c-warnbg: 250 240 220;
+  --c-bad: 179 38 30;   --c-badbg: 251 233 231;
+  --c-info: 29 95 168;  --c-infobg: 227 238 251;
 }
 
 .dark {
-  --c-bg: 9 17 13;
-  --c-surface: 17 26 21;
-  --c-raised: 24 36 29;
-  --c-border: 38 52 44;
-  --c-text: 226 236 230;
-  --c-muted: 148 166 156;
-  --c-accent: 62 182 85;
+  --c-bg: 9 13 9;         /* #090D09 */
+  --c-surface: 17 26 21;  /* #111A15 */
+  --c-raised: 24 37 30;   /* #18251E */
+  --c-border: 38 54 44;   /* #26362C */
+  --c-edge: 53 73 60;     /* #35493C */
+  --c-text: 226 236 230;  /* #E2ECE6 */
+  --c-muted: 148 166 156; /* #94A69C */
+  --c-faint: 109 127 115; /* #6D7F73 */
+  --c-accent: 62 182 85;  /* #3EB655 — chart/decoration green */
   --c-accent2: 99 213 131;
   --c-neon: 110 190 150;
+  --c-brand: 52 168 107;  /* #34A86B — primary buttons, active nav */
+  --c-brandink: 76 187 132;/* #4CBB84 — KPI values, card titles */
+  --c-soft: 20 48 31;     /* #14301F — active pill/nav background */
+  --c-ok: 76 193 126;    --c-okbg: 18 48 31;
+  --c-warn: 217 164 65;  --c-warnbg: 51 39 15;
+  --c-bad: 240 112 104;  --c-badbg: 58 23 20;
+  --c-info: 110 168 232; --c-infobg: 18 38 58;
 }
 
 body {
@@ -88,19 +106,19 @@ h1, h2, h3, .font-heading {
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-[7px] bg-brand px-[13px] py-[7px] text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-raised px-4 py-2.5 text-sm font-semibold text-text transition hover:border-accent/50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-[7px] border border-edge bg-surface px-[13px] py-[7px] text-xs font-semibold text-text transition hover:border-brand/50;
   }
   .input {
-    @apply w-full rounded-lg border border-border bg-raised px-3.5 py-2.5 text-sm text-text outline-none transition placeholder:text-muted focus:border-accent/60 focus:ring-2 focus:ring-accent/20;
+    @apply w-full rounded-[7px] border border-border bg-raised px-3 py-2 text-[13px] text-text outline-none transition placeholder:text-muted focus:border-brand/60 focus:ring-2 focus:ring-brand/20;
   }
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted;
+    @apply mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted;
   }
   .badge {
-    @apply inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold;
+    @apply inline-flex items-center rounded-[5px] px-[9px] py-[2px] text-[11px] font-semibold;
   }
 }
 
