@@ -12,7 +12,7 @@ import { ArrowDown, ArrowUp, Circle } from 'lucide-react';
 import type { DailySettlementReport, SettlementRangeReport, SettlementLineItem } from '@sweeppro/shared';
 import { api, getToken } from '../../api';
 import {
-  Badge, EmptyState, FilterPills, LoadMoreFooter, PageHeader, Spinner, StatCard, Td, Th, fmtDate, fmtMoney, fmtMoneyShort,
+  Badge, EmptyState, FilterPills, LoadMoreFooter, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoney, fmtMoneyShort, usePagedRows,
 } from '../../components/ui';
 import { Bar, Line, ResponsiveContainer, Tooltip, Cell, ComposedChart, ReferenceLine } from 'recharts';
 import { GlassChartCard, GlassTooltip } from '../../components/charts';
@@ -89,6 +89,21 @@ export default function Settlements() {
     [range],
   );
   const firstProjected = chartData.find((d) => d.projected)?.date;
+
+  // Daily rollup rows for the paginated breakdown table inside the chart card
+  // (newest first — the chart itself stays chronological).
+  const rollupRows = useMemo(
+    () => (range?.days ?? []).map((d) => ({
+      date: d.date,
+      sweep: d.summary.bySource?.sweep ?? 0,
+      wallet: d.summary.bySource?.wallet ?? 0,
+      repo: d.summary.bySource?.repo ?? 0,
+      fees: d.summary.fees,
+      projected: d.projected === true,
+    })).reverse(),
+    [range],
+  );
+  const rollup = usePagedRows(rollupRows, [range?.days.length]);
 
   const rows = useMemo(
     () => items.filter((i) => sourceFilter === 'all' || i.source === sourceFilter),
@@ -238,6 +253,38 @@ export default function Settlements() {
           ) : (
             <EmptyState icon="⌛" title="Nothing settled in this window" hint="Money movements appear here as sweeps, wallets and repo trades clear — pending maturities show up as dimmed projected days." />
             )}
+          {rollupRows.length > 0 && (
+            <div className="mt-4 overflow-hidden rounded-[10px] border border-border">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-raised">
+                    <tr>
+                      <Th>Date</Th><Th className="text-right">Sweeps</Th><Th className="text-right">Wallets</Th>
+                      <Th className="text-right">Repo</Th><Th className="text-right">Fees</Th><Th className="text-right">Total</Th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {rollup.pageRows.map((d) => {
+                      const total = d.sweep + d.wallet + d.repo;
+                      return (
+                        <tr key={d.date} className={d.projected ? 'opacity-60' : ''}>
+                          <Td className="whitespace-nowrap text-muted">
+                            {fmtDate(d.date)}{d.projected && <span className="ml-1 text-[10px] font-semibold uppercase tracking-wide text-muted">proj</span>}
+                          </Td>
+                          <Td className="text-right tabular-nums">{d.sweep ? fmtMoneyShort(d.sweep) : '—'}</Td>
+                          <Td className="text-right tabular-nums">{d.wallet ? fmtMoneyShort(d.wallet) : '—'}</Td>
+                          <Td className="text-right tabular-nums">{d.repo ? fmtMoneyShort(d.repo) : '—'}</Td>
+                          <Td className="text-right tabular-nums text-muted">{d.fees ? fmtMoneyShort(d.fees) : '—'}</Td>
+                          <Td className="text-right font-semibold tabular-nums">{fmtMoneyShort(total)}</Td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePager page={rollup.page} pageCount={rollup.pageCount} total={rollup.total} setPage={rollup.setPage} label="days" />
+            </div>
+          )}
         </GlassChartCard>
       </div>
 
