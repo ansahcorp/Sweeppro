@@ -552,6 +552,169 @@ const PAGES = {
       {type:'card',title:'Notifications',body:`<div class="kv"><dt>Daily digest</dt><dd>Enabled · 08:00 UTC</dd><dt>Settlement alerts</dt><dd>Enabled</dd><dt>Weekly report</dt><dd>Monday · 3 recipients</dd></div>`},
     ],
   },
+  // ── Manager portal ──────────────────────────────────────────────
+  '/manager/portfolios': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Portfolios by AUM',sub:'Deployed capital per portfolio'}},right:{title:'Portfolio health',items:[
+        ['Overnight Repo','$3.3M · 5.10% APY','ok'],
+        ['T-Bill Ladder','$4.2M · 4.95% APY','ok'],
+        ['Credit Ladder','$0.6M · 5.42% APY','warn'],
+      ]}},
+      {type:'table',title:'Portfolios',head:['Portfolio','Strategy','AUM','Utilization','Status'],rows:[
+        ['Overnight Repo','Tri-party GC',' $3.3M','41%',['ok','Active']],
+        ['T-Bill Ladder','4–12 week bills',' $4.2M','78%',['ok','Active']],
+        ['Liquid Alpha MMF','Prime liquidity',' $2.7M','62%',['ok','Active']],
+        ['Credit Ladder','IG credit',' $0.6M','23%',['warn','Watch']],
+      ]},
+    ],
+  },
+  '/manager/allocations': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'line',title:'Realized vs target yield — 30 days',sub:'Blended portfolio yield vs mandate'}},right:{title:'Rebalance queue',items:[
+        ['Credit Ladder +2%','Within band · scheduled','ok'],
+        ['MMF −1%','Yield drift · pending','warn'],
+      ]}},
+      {type:'table',title:'Allocations',head:['Portfolio','Allocated','Capacity','Utilization','Target APY'],rows:[
+        ['Overnight Repo','$2.1M','$5.0M','42%','5.10%'],
+        ['T-Bill Ladder','$3.4M','$4.4M','77%','4.95%'],
+        ['Liquid Alpha MMF','$1.9M','$3.0M','63%','4.82%'],
+        ['Government MMF','$0.9M','$1.6M','56%','4.61%'],
+        ['Credit Ladder','$0.2M','$0.8M','25%','5.42%'],
+      ]},
+    ],
+  },
+  '/manager/rates': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Rates vs market',sub:'Our offered rate vs market midpoint'}},right:{title:'Rate board',items:[
+        ['Overnight repo','5.10% · +8bp vs market','ok'],
+        ['T-Bill ladder','4.95% · +3bp vs market','ok'],
+        ['Credit ladder','5.42% · −12bp vs market','warn'],
+      ]}},
+      {type:'table',title:'Rate configuration',head:['Product','Client rate','Floor','Ceiling','Status'],rows:[
+        ['Overnight repo','5.10%','4.75%','5.60%',['ok','Live']],
+        ['Term repo 7D','5.24%','4.90%','5.80%',['ok','Live']],
+        ['T-Bill ladder','4.95%','4.60%','5.30%',['ok','Live']],
+        ['Credit ladder','5.42%','5.00%','5.90%',['warn','Review']],
+      ]},
+    ],
+  },
+  '/manager/vesting': {
+    blocks:[
+      {type:'card',title:'Custom terms',body:`<div class="kv"><dt>Cliff period</dt><dd>12 months</dd><dt>Vesting frequency</dt><dd>Monthly</dd><dt>Acceleration</dt><dd>Single-trigger · change of control</dd><dt>Pool size</dt><dd>4.0% fully diluted</dd></div>`},
+      {type:'table',title:'Vesting schedules',head:['Beneficiary','Grant','Vested','Unvested','Next vest'],rows:[
+        ['A. Osei','ISO · 120k','78%','22%','Dec 15'],
+        ['D. Reyes','NSO · 80k','65%','35%','Dec 1'],
+        ['P. Nair','RSU · 40k','41%','59%','Jan 1'],
+      ]},
+    ],
+  },
+  '/manager/risk': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Repo book exposure',sub:'Open repo notional by counterparty'}},right:{title:'Limits',items:[
+        ['Single counterparty','max 25% of book','ok'],
+        ['Weighted avg term','1.8 days','ok'],
+        ['Concentration top-3','58%','warn'],
+      ]}},
+      {type:'card',title:'Stress testing',body:`<div class="kv"><dt>+200bp rate shock</dt><dd>−$18.4k daily P&amp;L</dd><dt>−10% collateral haircut</dt><dd>$2.1M margin call</dd><dt>Counterparty default</dt><dd>$640k exposure · covered</dd></div>`},
+    ],
+  },
+  '/manager/developer': {
+    blocks:[
+      {type:'table',title:'API keys',head:['Name','Key','Mode','Created','Last used','Actions'],rows:[
+        ['Treasury backend','sk_live_…4d2a','live','Jan 2026','2 min ago','Rotate · Revoke'],
+        ['Reporting job','sk_live_…91f0','live','Mar 2026','1h ago','Rotate · Revoke'],
+        ['Sandbox','pk_test_…c41d','test','Nov 28','Yesterday','Rotate · Revoke'],
+      ]},
+      {type:'card',title:'Webhooks',body:`<div class="kv"><dt>sweep.settled</dt><dd>api.northwind.com/hooks · 98.9%</dd><dt>approval.requested</dt><dd>api.northwind.com/hooks · 100%</dd></div><div class="row" style="margin-top:12px"><button class="btn sec">Add webhook</button></div>`},
+    ],
+  },
+  // ── Admin portal ────────────────────────────────────────────────
+  '/admin/health': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'line',title:'Performance — 24 hours',sub:'API p95 latency ms'}},right:{chart:{type:'line',title:'Uptime — 30 days',sub:'Availability %'}}},
+      {type:'table',title:'Service status',head:['Service','Status','Latency','Uptime 30d'],rows:[
+        ['API gateway',['ok','Operational'],'42ms','99.98%'],
+        ['Sweep engine',['ok','Operational'],'18ms','99.99%'],
+        ['Bank sync (Plaid)',['ok','Operational'],'210ms','99.91%'],
+        ['Repo pricing feed',['warn','Degraded'],'880ms','99.72%'],
+        ['Report worker',['ok','Operational'],'96ms','99.95%'],
+      ]},
+    ],
+  },
+  '/admin/audit': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Event activity',sub:'Admin actions per day — 14 days'}},right:{title:'Latest actions',items:[
+        ['user.suspend','admin@ · kyc flagged','Dec 1, 08:44'],
+        ['config.update','admin@ · fee plan','Dec 1, 07:12'],
+        ['key.revoke','admin@ · leaked key','Nov 30, 22:03'],
+      ]}},
+      {type:'table',title:'Audit trail',head:['When','Action','Entity','Hash'],rows:[
+        ['Dec 1, 08:44:12','user.suspend','usr_2291','9f2a…c41d'],
+        ['Dec 1, 07:12:55','config.update','fee_plans','77be…02aa'],
+        ['Nov 30, 22:03:31','key.revoke','key_881','1d08…9e7b'],
+        ['Nov 30, 15:20:08','role.assign','usr_1042','55c3…f0d2'],
+      ]},
+    ],
+  },
+  '/admin/roles': {
+    blocks:[
+      {type:'actions',items:[['Create custom role','','pri']]},
+      {type:'table',title:'Roles & permissions',head:['Role','Permissions','Members','Scope'],rows:[
+        ['Super Admin','All','2','Platform'],
+        ['Operations','Sweeps · approvals · reports','6','Org'],
+        ['Compliance','KYC · audit · alerts','3','Org'],
+        ['Viewer','Read-only dashboards','14','Org'],
+      ]},
+    ],
+  },
+  '/admin/settings': {
+    blocks:[
+      {type:'card',title:'Platform',body:`<div class="kv"><dt>Name</dt><dd>SweepPro</dd><dt>Default currency</dt><dd>USD</dd><dt>Maintenance mode</dt><dd>Off</dd><dt>Session timeout</dt><dd>30 min</dd></div>`},
+      {type:'card',title:'Security',body:`<div class="kv"><dt>Password policy</dt><dd>12+ chars · MFA required</dd><dt>API rate limit</dt><dd>600 req/min</dd><dt>Webhook retries</dt><dd>5 × exponential</dd></div>`},
+      {type:'card',title:'Email',body:`<div class="kv"><dt>Provider</dt><dd>MailDog SMTP</dd><dt>From address</dt><dd>no-reply@sweeppro.app</dd><dt>Delivery</dt><dd>98.7% · 24h</dd></div>`},
+    ],
+  },
+  '/admin/compliance': {
+    blocks:[
+      {type:'cols',left:{chart:{type:'bar',title:'Violations by severity',sub:'Trailing 30 days'}},right:{title:'Open items',items:[
+        ['2 high','1 pending review','bad'],
+        ['5 medium','3 in progress','warn'],
+        ['11 low','auto-resolved','ok'],
+      ]}},
+      {type:'table',title:'Violation tracking',head:['Detected','Rule','Entity','Severity','Status'],rows:[
+        ['Dec 1, 07:55','Sanctions hit','usr_2291',['bad','High'],['warn','Review']],
+        ['Nov 30, 19:20','Velocity limit','org_118',['warn','Medium'],['warn','Open']],
+        ['Nov 29, 11:02','Doc expired','kyc_552',['warn','Medium'],['ok','Resolved']],
+      ]},
+    ],
+  },
+  '/admin/config': {
+    blocks:[
+      {type:'card',title:'Processing rules',body:`<div class="kv"><dt>Sweep window</dt><dd>17:30 – 18:30 UTC</dd><dt>Min sweep amount</dt><dd>$100</dd><dt>Retry policy</dt><dd>3 × 15min backoff</dd></div>`},
+      {type:'card',title:'Transaction limits',body:`<div class="kv"><dt>Single sweep max</dt><dd>$5,000,000</dd><dt>Daily per org</dt><dd>$25,000,000</dd><dt>Approval threshold</dt><dd>$10,000</dd></div>`},
+      {type:'card',title:'Feature flags',body:`<div class="kv"><dt>repo_trading</dt><dd>Enabled</dd><dt>ai_admin</dt><dd>Enabled</dd><dt>crypto_wallets</dt><dd>Disabled</dd><dt>multi_currency</dt><dd>Enabled</dd></div>`},
+    ],
+  },
+  '/admin/integrations': {
+    blocks:[
+      {type:'cols',left:{title:'Providers',items:[
+        ['Plaid','live · 312 institutions','ok'],
+        ['Mono','live · GH coverage','ok'],
+        ['Salt Edge','configured · no key','warn'],
+        ['BNY Mellon','live · custody','ok'],
+        ['MailDog SMTP','live · 98.7% delivery','ok'],
+      ]},right:{title:'Marketplace',items:[
+        ['QuickBooks','Accounting sync','info'],
+        ['Xero','Accounting sync','info'],
+        ['Slack','Alert forwarding','info'],
+      ]}},
+      {type:'table',title:'Credentials',head:['Provider','Key','Status','Last check'],rows:[
+        ['Plaid','plaid_live_…3f9a',['ok','Valid'],'2 min ago'],
+        ['Mono','mono_live_…77c1',['ok','Valid'],'5 min ago'],
+        ['MailDog','smtp_…d42e',['warn','Expiring'],'1h ago'],
+      ]},
+    ],
+  },
   '/app/verification': {
     kpis:[['Verification status','Approved','Didit · Nov 12','up'],['Documents on file','4','passport · proof of address',''],['Next review','Annual','due Aug 2027',''],['Risk tier','Tier 2','standard limits','']],
     table:{title:'Verification records',head:['Check','Provider','Result','Date'],rows:[
