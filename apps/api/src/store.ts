@@ -559,6 +559,7 @@ export const globalSettings: GlobalSettings = {
   pricing: {
     currency: 'USD', billingDayOfMonth: 1, largeVolumeThreshold: 50_000_000, largeVolumeFeePct: 0.04,
     shareTiers: SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t })),
+    sweepRange: { min: 100_000, max: null },
     plans: [
       // shareTiers intentionally unset — plans inherit the platform band table
       // (pricing.shareTiers) until an admin gives a plan its own bands.
@@ -598,6 +599,22 @@ export function configuredShareTiers(planId?: string): { minAmount: number; shar
  *  consistently. `planId` omitted → platform-level bands. */
 export function sharePctForSweep(amount: number, planId?: string): number {
   return sweepInterestSharePct(amount, configuredShareTiers(planId));
+}
+
+/** Admin-configured sweep size range for a plan (Global Settings → Pricing),
+ *  shown on the public pricing cards. Resolution order mirrors the bands:
+ *  the plan's own sweepRange → the platform pricing.sweepRange → derived
+ *  from the resolved band table (lowest threshold, no ceiling). `max: null`
+ *  means uncapped. */
+export function sweepRangeForPlan(planId?: string): { min: number; max: number | null } {
+  const pricing = globalSettings.pricing;
+  const planRange = planId ? pricing?.plans?.find(p => p.id === planId)?.sweepRange : undefined;
+  const r = planRange ?? pricing?.sweepRange;
+  if (r && Number.isFinite(r.min)) {
+    return { min: Math.max(0, r.min), max: r.max != null && Number.isFinite(r.max) && r.max > 0 ? r.max : null };
+  }
+  const tiers = configuredShareTiers(planId);
+  return { min: tiers[0]?.minAmount ?? 0, max: null };
 }
 
 /** Live platform display name — Admin → Global Settings → Branding. Falls back

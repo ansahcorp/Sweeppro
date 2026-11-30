@@ -151,6 +151,27 @@ export default function GlobalSettingsPage() {
     p.shareTiers?.length ? p.shareTiers : platformTiers;
   const setPlanTiers = (i: number, tiers: { minAmount: number; sharePct: number }[]) =>
     set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, shareTiers: tiers } : x) });
+  // Sweep size range: platform default + optional per-plan override (null =
+  // inherit). Display falls back to the lowest band threshold when unset.
+  const platformRange = form.pricing.sweepRange ?? { min: platformTiers[0]?.minAmount ?? 0, max: null as number | null };
+  const planRange = (p: PricingPlanConfig) => p.sweepRange ?? platformRange;
+  const setPlanRange = (i: number, range: { min: number; max: number | null } | null) =>
+    set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, sweepRange: range } : x) });
+  const rangeInputs = (range: { min: number; max: number | null }, onMin: (v: number) => void, onMax: (v: number | null) => void) => (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label className="label">Min sweep size</label>
+        <input className="input" type="number" min={0} step={10000} value={range.min}
+          onChange={e => onMin(Number(e.target.value))} />
+      </div>
+      <div>
+        <label className="label">Max sweep size <span className="normal-case text-muted">(blank = no cap)</span></label>
+        <input className="input" type="number" min={0} step={10000} placeholder="No maximum"
+          value={range.max ?? ''}
+          onChange={e => { const v = e.target.value; onMax(v === '' ? null : Number(v)); }} />
+      </div>
+    </div>
+  );
 
   /** Shared band-rows editor — used for the platform fallback table and for
    *  each plan's own bands inside its pricing card. */
@@ -658,6 +679,17 @@ export default function GlobalSettingsPage() {
                 min $10M @ 30%. Sorted automatically on save.
               </p>
             </div>
+            {/* Platform default sweep range — plans can override per card below */}
+            <div className="space-y-3">
+              <div className="font-bold">Platform default sweep range <span className="text-xs font-normal text-muted">(shown on pricing cards — per-plan ranges below take precedence)</span></div>
+              {rangeInputs(platformRange,
+                min => set('pricing', { sweepRange: { min, max: platformRange.max } }),
+                max => set('pricing', { sweepRange: { min: platformRange.min, max } }))}
+              <p className="text-xs text-muted">
+                The sweep size window advertised on each pricing card. Leave max blank for no ceiling; a plan's own
+                range (edited in its card below) overrides this.
+              </p>
+            </div>
             <div className="space-y-4">
               <div className="font-bold">Plans (feature gating)</div>
               {form.pricing.plans.map((p, i) => (
@@ -685,6 +717,25 @@ export default function GlobalSettingsPage() {
                       {p.shareTiers?.length
                         ? 'Custom bands for this plan — new sweeps lock the resolved share at placement.'
                         : 'Inheriting the platform default bands — edit a row to give this plan its own table.'}
+                    </p>
+                  </div>
+                  <div className="mt-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <label className="label !mb-0">Sweep size range</label>
+                      {p.sweepRange != null && (
+                        <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs"
+                          onClick={() => setPlanRange(i, null)}>
+                          Use platform range
+                        </button>
+                      )}
+                    </div>
+                    {rangeInputs(planRange(p),
+                      min => setPlanRange(i, { min, max: planRange(p).max }),
+                      max => setPlanRange(i, { min: planRange(p).min, max }))}
+                    <p className="mt-2 text-[11px] text-muted">
+                      {p.sweepRange != null
+                        ? 'Custom range for this plan — shown on its pricing card.'
+                        : 'Inheriting the platform sweep range — edit a field to give this plan its own.'}
                     </p>
                   </div>
                   <div className="mt-3">

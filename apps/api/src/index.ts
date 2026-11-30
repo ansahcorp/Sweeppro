@@ -17,7 +17,7 @@ import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
   type ScreenSubject,
 } from './amlScreening.js';
-import { db, passwords, sha, brandName, PLANS, billing, anomalies, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS, sharePctForSweep, configuredShareTiers } from './store.js';
+import { db, passwords, sha, brandName, PLANS, billing, anomalies, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS, sharePctForSweep, configuredShareTiers, sweepRangeForPlan } from './store.js';
 import { bankAccountUpdate } from './bankAccounts.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { canEditPortfolio } from './portfolioAccess.js';
@@ -5294,17 +5294,37 @@ app.patch('/api/admin/global-settings', auth, requireRole('admin'), (req: Reques
       .filter((t: { minAmount: number; sharePct: number }) => Number.isFinite(t.minAmount) && Number.isFinite(t.sharePct))
       .sort((a: { minAmount: number }, b: { minAmount: number }) => a.minAmount - b.minAmount)
       .slice(0, 10);
+    // Sweep size range: { min, max } — max null/0 = uncapped; max below min
+    // clamps up to min. `null` clears a plan's override back to inherit.
+    const cleanRange = (r: unknown): { min: number; max: number | null } | null | undefined => {
+      if (r === undefined) return undefined;
+      if (r === null) return null;
+      const min = Math.max(0, Number((r as { min?: unknown })?.min) || 0);
+      const rawMax = Number((r as { max?: unknown })?.max);
+      const max = Number.isFinite(rawMax) && rawMax > 0 ? Math.max(rawMax, min) : null;
+      return { min, max };
+    };
     if (body.pricing.shareTiers !== undefined) {
       body.pricing.shareTiers = cleanTiers(body.pricing.shareTiers);
       // The generic assign above already copied the raw array reference —
       // point the live settings at the sanitized replacement.
       globalSettings.pricing.shareTiers = body.pricing.shareTiers;
     }
+    if (body.pricing.sweepRange !== undefined) {
+      const r = cleanRange(body.pricing.sweepRange);
+      if (r === null) delete globalSettings.pricing.sweepRange;
+      else if (r) globalSettings.pricing.sweepRange = r;
+    }
     for (const plan of plans) {
       plan.feePct = Math.min(1, Math.max(0, Number(plan.feePct) || 0));
       plan.minMonthlyFee = Math.max(0, Math.round(Number(plan.minMonthlyFee) || 0));
       plan.features = Array.isArray(plan.features) ? plan.features.map(String).slice(0, 20) : [];
       if (plan.shareTiers !== undefined) plan.shareTiers = cleanTiers(plan.shareTiers);
+      if (plan.sweepRange !== undefined) {
+        const r = cleanRange(plan.sweepRange);
+        if (r === null) delete plan.sweepRange;
+        else if (r) plan.sweepRange = r;
+      }
     }
     applyPlanFeatureFlags(plans);
     for (const plan of plans) {
@@ -5358,6 +5378,7 @@ app.get('/api/public/pricing', (_req, res) => {
       id: p.id,
       name: p.name,
       shareTiers: configuredShareTiers(p.id),
+      sweepRange: sweepRangeForPlan(p.id),
     })),
   });
 });

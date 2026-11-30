@@ -1351,6 +1351,14 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-11.13', date: '2026-12-04', title: 'Admin-configurable sweep size range on pricing cards',
+    changes: [
+      { type: 'added', text: 'GET /api/public/pricing now returns sweepRange { min, max } per plan (max null = uncapped) — the sweep size window advertised on each landing-page pricing card.' },
+      { type: 'added', text: 'PATCH /api/admin/global-settings accepts pricing.sweepRange (platform default) and plans[].sweepRange (per-plan override; null clears back to inherit). Sanitized on save: min ≥ 0, max clamped ≥ min, blank max = no cap.' },
+      { type: 'changed', text: 'PricingPlanConfig/PricingSettings gain optional sweepRange — resolution order: plan range → platform pricing.sweepRange → derived from the lowest share-band threshold with no ceiling.' },
+    ],
+  },
+  {
     version: '2026-11.12', date: '2026-12-03', title: 'Multi-currency wallets + local-currency repo investing',
     changes: [
       { type: 'added', text: 'POST /api/wallets — open a wallet in any ISO 4217 currency ({ currency, label? }); idempotent per (user, currency). The shared package now exports the full CURRENCIES list (code + name) used by wallet creation and the FX convert picker.' },

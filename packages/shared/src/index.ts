@@ -1562,6 +1562,10 @@ export interface PricingPlanConfig {
    *  swept amount (ascending minAmount). Absent/empty → the platform-level
    *  pricing.shareTiers apply, then the published defaults. */
   shareTiers?: { minAmount: number; sharePct: number }[];
+  /** Per-plan sweep size range shown on the pricing card. `max: null` = no
+   *  ceiling; the range itself `null`/absent → inherit the platform
+   *  pricing.sweepRange. */
+  sweepRange?: { min: number; max: number | null } | null;
 }
 
 export interface PricingSettings {
@@ -1575,6 +1579,10 @@ export interface PricingSettings {
    *  SWEEP_INTEREST_SHARE_TIERS is the final default. New sweeps lock the
    *  resolved share at placement; edits never re-rate existing sweeps. */
   shareTiers?: { minAmount: number; sharePct: number }[];
+  /** Platform default sweep size range for pricing cards. A plan's own
+   *  sweepRange wins when set; absent everywhere → derived from the lowest
+   *  share-band threshold with no ceiling. */
+  sweepRange?: { min: number; max: number | null };
 }
 
 export interface LegalSettings {

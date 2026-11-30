@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import type { DailySettlementReport, SettlementLineItem } from '@sweeppro/shared';
 import { app } from '../index.js';
-import { db } from '../store.js';
+import { db, globalSettings } from '../store.js';
 import { repoTrades } from '../repoBroker.js';
 
 let token: string;
@@ -472,8 +472,10 @@ describe('settlements reconcile with the return job', () => {
   // money the user actually got back.
   const date = '2049-04-12';
   const stamp = Date.now();
-  // $1,000 is below the lowest share band → 50% of interest.
+  // $1,000 is below the lowest share band → 50% of interest. Strip persisted
+  // per-plan bands so the published defaults resolve deterministically.
   const sharePct = 50;
+  const origPlans = globalSettings.pricing.plans;
 
   const principal = 1_000;
   const interest = 12.5;
@@ -489,10 +491,12 @@ describe('settlements reconcile with the return job', () => {
   } as never;
 
   beforeAll(() => {
+    globalSettings.pricing.plans = origPlans.map(p => ({ ...p, shareTiers: undefined }));
     db.sweepTransactions.push(roundTrip, cancelled);
   });
 
   afterAll(() => {
+    globalSettings.pricing.plans = origPlans;
     for (let i = db.sweepTransactions.length - 1; i >= 0; i--) {
       if ([roundTrip, cancelled].includes(db.sweepTransactions[i] as never)) db.sweepTransactions.splice(i, 1);
     }

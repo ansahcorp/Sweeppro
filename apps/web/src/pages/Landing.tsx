@@ -51,7 +51,11 @@ const PLANS = [
   },
 ];
 
-interface PublicPlanPricing { id: string; name: string; shareTiers: { minAmount: number; sharePct: number }[] }
+interface PublicPlanPricing {
+  id: string; name: string;
+  shareTiers: { minAmount: number; sharePct: number }[];
+  sweepRange?: { min: number; max: number | null } | null;
+}
 
 const DEFAULT_BANDS = SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t }));
 const fmtBand = (n: number) => (n >= 1_000_000 ? `$${n / 1_000_000}M` : `$${Math.round(n / 1_000)}k`);
@@ -81,6 +85,13 @@ export default function Landing() {
   const feeRangeFor = (id: string) => {
     const pcts = bandsFor(id).map(b => b.sharePct);
     return pcts.length ? `${Math.max(...pcts)}–${Math.min(...pcts)}%` : null;
+  };
+  // Admin-configured sweep size window (GET /api/public/pricing → sweepRange).
+  const rangeLabelFor = (id: string, fallback: string) => {
+    const r = planPricing(id)?.sweepRange;
+    if (!r) return fallback;
+    const span = r.max ? `${fmtBand(r.min)} – ${fmtBand(r.max)}` : `${fmtBand(r.min)}+`;
+    return `Sweeps ${span} · share locked at placement`;
   };
   useHashScroll();
   useDocumentMeta('SweepPro — Engine-Powered Overnight Liquidity Management', 'Turn idle corporate cash into earning assets automatically. Overnight sweeps into high-yield portfolios, AI forecasting engines, and bank-grade compliance. Fees from 0.06% per sweep.', '/');
@@ -212,7 +223,7 @@ export default function Landing() {
                   <span className="text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">{fee}</span>
                 </div>
                 <div className="text-sm text-muted">{p.feeNote}</div>
-                <div className="mt-1 text-xs text-muted">{p.min}</div>
+                <div className="text-xs text-muted">{rangeLabelFor(p.id, p.min)}</div>
                 {/* This plan's interest-share bands — admin-configured, locked at placement */}
                 <div className="mt-4 space-y-1.5 rounded-[10px] border border-border bg-raised/60 px-3 py-2.5">
                   {bands.map((b, bi) => (

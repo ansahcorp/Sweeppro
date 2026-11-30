@@ -7,7 +7,7 @@
 //
 // Hermetic: the Prisma module is mocked (same pattern as
 // providerIntegrity.boot.test.ts), so no database is needed.
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import type { BillingInfo } from '@sweeppro/shared';
 
@@ -45,6 +45,7 @@ vi.mock('../prisma.js', () => {
 });
 
 import { app } from '../index.js';
+import { globalSettings } from '../store.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 let token = '';
@@ -74,8 +75,17 @@ beforeAll(async () => {
 });
 
 // Band lookup fallback: these rows carry no locked sharePct, so the statement
-// resolves the tier from the swept amount (both land in the 50% band).
+// resolves the tier from the swept amount (both land in the 50% band). Strip
+// persisted per-plan bands so the published defaults apply deterministically —
+// dev snapshots may carry admin-edited plan tables.
 const shareOf = (amount: number) => (amount >= 10_000_000 ? 30 : amount >= 1_000_000 ? 40 : 50);
+const origPlans = globalSettings.pricing.plans;
+beforeAll(() => {
+  globalSettings.pricing.plans = origPlans.map(p => ({ ...p, shareTiers: undefined }));
+});
+afterAll(() => {
+  globalSettings.pricing.plans = origPlans;
+});
 
 describe('billing interest statement', () => {
   it('charges the interest share only on settled sweeps', async () => {

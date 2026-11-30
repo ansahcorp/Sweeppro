@@ -7,7 +7,7 @@ import request from 'supertest';
 import type { DailySettlementReport } from '@sweeppro/shared';
 import { sweepInterestSharePct } from '@sweeppro/shared';
 import { app } from '../index.js';
-import { db, globalSettings, sharePctForSweep } from '../store.js';
+import { db, globalSettings, sharePctForSweep, sweepRangeForPlan } from '../store.js';
 import { repoTrades } from '../repoBroker.js';
 
 let token = '';
@@ -58,7 +58,9 @@ describe('sweepInterestSharePct bands', () => {
       globalSettings.pricing.shareTiers = [{ minAmount: 0, sharePct: 10 }];
       globalSettings.pricing.plans = [
         { id: 'core', name: 'Core', feePct: 0, minMonthlyFee: 0, features: [], shareTiers: [{ minAmount: 0, sharePct: 70 }] },
-        ...origPlans.filter(p => p.id !== 'core'),
+        // Strip any persisted per-plan bands so 'professional' truly inherits
+        // the platform table (dev snapshots may carry admin-edited bands).
+        ...origPlans.filter(p => p.id !== 'core').map(p => ({ ...p, shareTiers: undefined })),
       ];
       // Plan bands beat the platform table for that plan only.
       expect(sharePctForSweep(500_000, 'core')).toBe(70);
@@ -74,6 +76,43 @@ describe('sweepInterestSharePct bands', () => {
     } finally {
       globalSettings.pricing.plans = origPlans;
       globalSettings.pricing.shareTiers = origGlobal;
+    }
+  });
+});
+
+describe('sweepRangeForPlan', () => {
+  it('prefers a plan’s own range, then the platform range, then derives from bands', () => {
+    const origPlans = globalSettings.pricing.plans;
+    const origRange = globalSettings.pricing.sweepRange;
+    const origTiers = globalSettings.pricing.shareTiers;
+    try {
+      globalSettings.pricing.sweepRange = { min: 50_000, max: 5_000_000 };
+      globalSettings.pricing.plans = [
+        { id: 'core', name: 'Core', feePct: 0, minMonthlyFee: 0, features: [], sweepRange: { min: 250_000, max: null } },
+        ...origPlans.filter(p => p.id !== 'core'),
+      ];
+      // Plan range beats the platform range; null max = uncapped.
+      expect(sweepRangeForPlan('core')).toEqual({ min: 250_000, max: null });
+      expect(sweepRangeForPlan('professional')).toEqual({ min: 50_000, max: 5_000_000 });
+      // No plan id → platform range.
+      expect(sweepRangeForPlan()).toEqual({ min: 50_000, max: 5_000_000 });
+      // Plan range null (explicit inherit) falls back to platform — and strip
+      // persisted plan bands so band derivation sees the platform table.
+      globalSettings.pricing.plans = origPlans.map(p => p.id === 'core'
+        ? { ...p, sweepRange: null, shareTiers: undefined }
+        : { ...p, shareTiers: undefined });
+      expect(sweepRangeForPlan('core')).toEqual({ min: 50_000, max: 5_000_000 });
+      // No platform range → derived from the lowest share-band threshold, uncapped.
+      globalSettings.pricing.sweepRange = undefined;
+      globalSettings.pricing.shareTiers = [{ minAmount: 75_000, sharePct: 50 }];
+      expect(sweepRangeForPlan('core')).toEqual({ min: 75_000, max: null });
+      // Garbage platform range falls through to the band derivation.
+      globalSettings.pricing.sweepRange = { min: Number.NaN, max: 10 };
+      expect(sweepRangeForPlan('core')).toEqual({ min: 75_000, max: null });
+    } finally {
+      globalSettings.pricing.plans = origPlans;
+      globalSettings.pricing.sweepRange = origRange;
+      globalSettings.pricing.shareTiers = origTiers;
     }
   });
 });
@@ -98,7 +137,13 @@ describe('settlement interest share', () => {
     sharePct, hash: 'x'.repeat(64),
   });
 
+  // Legacy rows resolve bands through the sweeping user's plan — strip any
+  // persisted per-plan bands so the platform table / published defaults apply
+  // deterministically regardless of admin edits in the dev snapshot.
+  const origPlans = globalSettings.pricing.plans;
+
   beforeAll(() => {
+    globalSettings.pricing.plans = origPlans.map(p => ({ ...p, shareTiers: undefined }));
     // Locked share wins over the band table: $2M would resolve 40% by amount,
     // but this row was placed under a 30% promo → the locked 30% applies.
     const locked = sweep(`sw-lock-${stamp}`, 2_000_000, 800, 30);
@@ -121,6 +166,7 @@ describe('settlement interest share', () => {
     for (let i = repoTrades.length - 1; i >= 0; i--) {
       if (ids.has(repoTrades[i].id)) repoTrades.splice(i, 1);
     }
+    globalSettings.pricing.plans = origPlans;
   });
 
   it('charges the locked share on sweep interest and the band fallback on legacy rows', async () => {
