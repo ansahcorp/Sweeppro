@@ -9,6 +9,7 @@ import { useDocumentMeta, useHashScroll } from '../hooks/useDocumentMeta';
 import SiteFooter from '../components/site/SiteFooter';
 import IntegrationsSection from '../components/site/IntegrationsSection';
 import Reveal from '../components/Reveal';
+import { fmtMoneyShort } from '../components/ui';
 import { useBranding } from '../branding';
 
 const FEATURES: { icon: LucideIcon; title: string; desc: string }[] = [
@@ -58,7 +59,7 @@ interface PublicPlanPricing {
 }
 
 const DEFAULT_BANDS = SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t }));
-const fmtBand = (n: number) => (n >= 1_000_000 ? `$${n / 1_000_000}M` : `$${Math.round(n / 1_000)}k`);
+const fmtBand = (n: number) => fmtMoneyShort(n, 'USD', 0);
 
 export default function Landing() {
   const brandName = useBranding().platformName;

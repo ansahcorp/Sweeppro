@@ -388,7 +388,7 @@ export default function RepoTrading() {
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-muted">Amount ({selected?.currency ?? 'USD'})</label>
-              <input className="input w-full" type="number" min={selected?.minAmount ?? 1} step={1000} placeholder={selected ? `min ${selected.minAmount.toLocaleString()}` : '100,000'}
+              <input className="input w-full" type="number" min={selected?.minAmount ?? 1} step={1000} placeholder={selected ? `min ${fmtMoney(selected.minAmount, selected.currency)}` : '100,000'}
                 value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} />
             </div>
           </div>

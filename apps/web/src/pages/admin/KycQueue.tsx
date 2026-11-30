@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ArrowRight } from 'lucide-react';
 import type { OnboardingCase } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, usePagedRows } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
 import { StateBadge } from '../../components/StateBadge';
 
 // Status label/tone come from the shared lifecycle registry (StateBadge).
@@ -199,7 +199,7 @@ export default function KycQueue() {
                   <div>Industry: <span className="text-text font-medium">{selectedCase.corporate.industry} (Est. {selectedCase.corporate.foundedYear})</span></div>
                   <div>Registered Address: <span className="text-text font-medium">{selectedCase.corporate.registeredAddress}</span></div>
                   <div>Structure: <span className="text-text font-medium">{selectedCase.corporate.corporateStructure}</span></div>
-                  <div>Monthly Target Volume: <span className="text-text font-medium">{selectedCase.corporate.expectedMonthlyVolume.toLocaleString()} USD</span></div>
+                  <div>Monthly Target Volume: <span className="text-text font-medium">{fmtMoney(selectedCase.corporate.expectedMonthlyVolume)}</span></div>
                   <div>Authorized Signatories: <span className="text-text font-medium">{selectedCase.corporate.authorizedSignatories}</span></div>
 
                   <div className="pt-2">

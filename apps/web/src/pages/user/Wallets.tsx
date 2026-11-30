@@ -89,8 +89,8 @@ export default function Wallets() {
     onSuccess: (_r, o) => {
       setMsOp(null);
       setMsMessage({ ok: true, text: o.type === 'invest'
-        ? `Invested into the MyStocks USD Basket (${o.amount.toLocaleString()} USD).`
-        : `${o.type === 'deposit' ? 'Deposit' : 'Withdrawal'} of ${o.amount.toLocaleString()} USD confirmed by MyStocks.` });
+        ? `Invested into the MyStocks USD Basket (${fmtMoney(o.amount, 'USD')}).`
+        : `${o.type === 'deposit' ? 'Deposit' : 'Withdrawal'} of ${fmtMoney(o.amount, 'USD')} confirmed by MyStocks.` });
       qc.invalidateQueries({ queryKey: ['mystocks-wallet'] });
       qc.invalidateQueries({ queryKey: ['wallets'] });
     },

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, Hourglass, TriangleAlert } from 'lucide-react';
 import type { BankAccount, MonitorSweep, Portfolio, RepoMarketSnapshot, RepoPosition, SweepTransaction, TodayFundFlow } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, FilterPills, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
+import { Badge, FilterPills, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
 import { StateBadge, lifecycleMeta } from '../../components/StateBadge';
 import { sweepLifecycle } from '@sweeppro/shared';
 import { FundFlowSankey, GlassChartCard, type FlowLink } from '../../components/charts';
@@ -184,7 +184,7 @@ export default function Monitor() {
                   <div className="rounded-[10px] bg-raised px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted">ON RRP Award</div>
                     <div className="font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums text-accent">{lastOp.awardRatePct != null ? `${lastOp.awardRatePct.toFixed(2)}%` : '—'}</div>
-                    <div className="text-[11px] text-muted">accepted ${lastOp.totalAmtAccepted.toLocaleString()}B</div>
+                    <div className="text-[11px] text-muted">accepted {fmtMoneyShort(lastOp.totalAmtAccepted * 1e9)}</div>
                   </div>
                 )}
               </div>

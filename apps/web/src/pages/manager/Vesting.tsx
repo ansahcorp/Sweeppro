@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CustomVestingTerm, ManagerClient, MaturityItem, Portfolio, VestingConfig } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
-import { Badge, Modal, PageHeader, Spinner, TablePager, usePagedRows } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, TablePager, fmtMoney, usePagedRows } from '../../components/ui';
 
 export default function Vesting() {
   const qc = useQueryClient();
@@ -100,7 +100,7 @@ export default function Vesting() {
                     <tr key={m.id}>
                       <td className="px-4 py-2.5 text-sm font-medium">{m.clientName}</td>
                       <td className="px-4 py-2.5 text-sm text-muted">{m.portfolioName}</td>
-                      <td className="px-4 py-2.5 text-sm font-semibold">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(m.amount)}</td>
+                      <td className="px-4 py-2.5 text-sm font-semibold">{fmtMoney(m.amount)}</td>
                       <td className="px-4 py-2.5 text-xs text-muted">{new Date(m.investedAt).toLocaleDateString()}</td>
                       <td className="px-4 py-2.5 text-sm">
                         <span className={maturingSoon ? 'font-semibold text-accent' : ''}>{new Date(m.maturesAt).toLocaleDateString()}</span>

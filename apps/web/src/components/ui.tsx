@@ -12,15 +12,15 @@ export function fmtMoney(n: number, currency = 'USD'): string {
  *  Defensive: API DECIMALs can arrive as strings (MySQL plain()), and string
  *  inputs fed into producer-side sums would otherwise concatenate — coerce to
  *  a real number first and fail visibly (never scientific notation) on NaN. */
-export function fmtMoneyShort(n: number | string, currency = 'USD'): string {
+export function fmtMoneyShort(n: number | string, currency = 'USD', digits = 2): string {
   const num = Number(n);
   if (!Number.isFinite(num) || n === '') return '—';
   const sign = num < 0 ? '-' : '';
   const abs = Math.abs(num);
   const prefix = currency === 'USD' ? '$' : `${currency} `;
-  if (abs >= 1e9) return `${sign}${prefix}${(abs / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `${sign}${prefix}${(abs / 1e6).toFixed(2)}M`;
-  if (abs >= 1e3) return `${sign}${prefix}${(abs / 1e3).toFixed(2)}K`;
+  if (abs >= 1e9) return `${sign}${prefix}${(abs / 1e9).toFixed(digits)}B`;
+  if (abs >= 1e6) return `${sign}${prefix}${(abs / 1e6).toFixed(digits)}M`;
+  if (abs >= 1e3) return `${sign}${prefix}${(abs / 1e3).toFixed(digits)}K`;
   return `${sign}${prefix}${Math.round(abs).toLocaleString('en-US')}`;
 }
 

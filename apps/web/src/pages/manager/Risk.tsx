@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Hourglass } from 'lucide-react';
 import { api } from '../../api';
-import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, usePagedRows } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, fmtMoney, usePagedRows } from '../../components/ui';
 
 interface RiskRow {
   portfolioId: string;
@@ -25,8 +25,7 @@ interface StressResponse {
   scenarios: { id: string; name: string; description: string; impactAmount: number; impactPct: number; navImpactAmount?: number; navImpactPct?: number; severity: 'low' | 'medium' | 'high' }[];
 }
 
-const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
-const signedUsd = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
+const signedUsd = (n: number) => `${n >= 0 ? '+' : '−'}${fmtMoney(Math.abs(n))}`;
 
 export default function Risk() {
   const qc = useQueryClient();
@@ -126,8 +125,8 @@ export default function Risk() {
               <p className="text-xs text-muted">Tri-party / GCF repo outstanding by client across institutional venues — live & simulated disclosed separately.</p>
             </div>
             <div className="flex gap-4 text-sm">
-              <span className="text-muted">Outstanding <b className="tabular-nums">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(repoRisk.totals.outstanding)}</b></span>
-              <span className="text-muted">Accrued <b className="tabular-nums">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(repoRisk.totals.accrued)}</b></span>
+              <span className="text-muted">Outstanding <b className="tabular-nums">{fmtMoney(repoRisk.totals.outstanding)}</b></span>
+              <span className="text-muted">Accrued <b className="tabular-nums">{fmtMoney(repoRisk.totals.accrued)}</b></span>
               <Badge tone={repoRisk.totals.simulatedSharePct === 100 ? 'blue' : repoRisk.totals.simulatedSharePct > 0 ? 'gold' : 'green'}>
                 {repoRisk.totals.simulatedSharePct === 0 ? 'all live venues' : `${repoRisk.totals.simulatedSharePct}% simulated books`}
               </Badge>
@@ -149,13 +148,13 @@ export default function Risk() {
                 {repoRows.pageRows.map(c => (
                   <tr key={c.userId} className="hover:bg-raised/40">
                     <td className="px-3 py-3 text-sm font-medium">{c.clientName}</td>
-                    <td className="px-3 py-3 tabular-nums text-sm">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.totalOutstanding)}</td>
+                    <td className="px-3 py-3 tabular-nums text-sm">{fmtMoney(c.risk.totalOutstanding)}</td>
                     <td className="px-3 py-3 text-sm">{c.risk.byProvider.reduce((a, p) => a + p.openTrades, 0)}</td>
                     <td className="px-3 py-3 tabular-nums text-sm">{c.risk.effectiveRatePct}%</td>
                     <td className={`px-3 py-3 tabular-nums text-sm ${c.risk.deltaBps >= 0 ? 'text-ok' : 'text-bad'}`}>{c.risk.deltaBps >= 0 ? '+' : ''}{c.risk.deltaBps} bps</td>
                     <td className="px-3 py-3 text-sm text-muted">
                       {c.risk.upcomingMaturities[0]
-                        ? `${new Date(c.risk.upcomingMaturities[0].at).toLocaleDateString()} · ${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(c.risk.upcomingMaturities[0].amount)}`
+                        ? `${new Date(c.risk.upcomingMaturities[0].at).toLocaleDateString()} · ${fmtMoney(c.risk.upcomingMaturities[0].amount)}`
                         : '—'}
                     </td>
                   </tr>
@@ -171,7 +170,7 @@ export default function Risk() {
         <div className="card mt-6 p-5">
           <div className="mb-1 flex items-center justify-between">
             <h2 className="font-bold">Stress Testing</h2>
-            <span className="text-xs text-muted">Base: {usd(stress.annualIncome)}/yr income on {usd(stress.totalAum)} AUM</span>
+            <span className="text-xs text-muted">Base: {fmtMoney(stress.annualIncome)}/yr income on {fmtMoney(stress.totalAum)} AUM</span>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {stress.scenarios.map(s => (
