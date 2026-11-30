@@ -165,18 +165,19 @@ export default function Wallets() {
     return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-30);
   }, [txs]);
   const txCount = txs?.length ?? 0;
-  const txRows = usePagedRows(txs ?? [], [txs]);
-
-  if (isLoading) return <Spinner />;
-
-  const needsCounterparty = op && ['send', 'escrow_lock', 'escrow_release'].includes(op.type);
-  const needsBankAccount = op && (op.type === 'deposit' || op.type === 'withdraw');
   const bankOptions = useMemo(() => {
     const ccy = op?.wallet.currency;
     return (accountsPage?.data ?? [])
       .filter(a => a.currency === ccy)
       .map(a => ({ value: a.id, label: `${a.institutionName} ••${a.mask} — ${fmtMoney(a.balance, a.currency)}` }));
   }, [accountsPage, op?.wallet.currency]);
+
+  const txRows = usePagedRows(txs ?? [], [txs]);
+
+  if (isLoading) return <Spinner />;
+
+  const needsCounterparty = op && ['send', 'escrow_lock', 'escrow_release'].includes(op.type);
+  const needsBankAccount = op && (op.type === 'deposit' || op.type === 'withdraw');
 
   return (
     <div>
