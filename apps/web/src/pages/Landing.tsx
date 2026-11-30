@@ -43,7 +43,7 @@ const PLANS = [
     featured: true,
   },
   {
-    name: 'Enterprise', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
+    name: 'Enterprise', fee: 'Custom', feeNote: 'share floors below 30% on mandate',
     features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'],
     cta: 'Talk to sales', min: 'Custom share floors available',
   },
@@ -161,13 +161,31 @@ export default function Landing() {
       <section className="border-t border-border bg-surface/40">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-[19px] font-bold tracking-[-0.01em]">Simple, transparent transaction fees</h2>
+            <h2 className="text-[19px] font-bold tracking-[-0.01em]">We only earn when your cash does</h2>
             <p className="mt-3 text-muted">
-              No subscriptions, no minimums. You pay a small percentage of each swept transaction —
-              and nothing when your cash sits still. Nightly interest typically exceeds our fee many times over.
+              No subscriptions, no minimums, no fee on principal. We take a share of the interest each sweep
+              earns — and nothing when your cash sits still or a sweep returns principal only.
             </p>
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">
-              Example: a $1,000,000 sweep earns a 40% share on interest only — at ~4% APY you keep ≈ $60/day of the ≈ $100/day earned
+          </div>
+          {/* Our take by sweep size — the share is locked when each sweep is placed */}
+          <div className="card mx-auto mt-10 max-w-3xl overflow-hidden">
+            <div className="border-b border-border bg-raised px-5 py-3 text-xs font-bold uppercase tracking-wide text-muted">Our take by sweep size</div>
+            <div className="divide-y divide-border">
+              {[
+                { range: '$100k – $999k', take: 50, example: '≈ $50 of every $100 interest' },
+                { range: '$1M – $10M', take: 40, example: '≈ $40 of every $100 interest' },
+                { range: '$10M+', take: 30, example: '≈ $30 of every $100 interest' },
+              ].map(b => (
+                <div key={b.range} className="grid grid-cols-[1fr_auto] items-center gap-4 px-5 py-3.5 sm:grid-cols-[1fr_auto_auto]">
+                  <div className="text-sm font-semibold">{b.range}</div>
+                  <div className="text-right text-sm"><span className="font-bold text-accent">{b.take}%</span> <span className="text-muted">our take</span></div>
+                  <div className="col-span-2 text-xs text-muted sm:col-span-1 sm:text-right">{b.example} · you keep {100 - b.take}%</div>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-border px-5 py-3 text-center text-xs text-muted">
+              Example: a $1M sweep at ~4% APY earns ≈ $100/day interest — our 40% share is ≈ $40/day, you keep ≈ $60/day.
+              The share is locked at placement; larger sweeps always qualify for the lower band.
             </div>
           </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
@@ -195,8 +213,9 @@ export default function Landing() {
             ))}
           </div>
           <p className="mt-8 text-center text-xs text-muted">
-            Fees are charged only on executed sweep transactions. Returns, interest payouts, wallet transfers, and
-            bank connections are always free. Volume-based custom rates available above $50M monthly sweep volume.
+            Our share applies only to interest actually credited at settlement — principal is never charged, and a
+            sweep that earns no interest costs nothing. Plans change feature access only; the share bands are
+            identical on every plan. Custom share floors available for Enterprise mandates.
           </p>
         </div>
       </section>
