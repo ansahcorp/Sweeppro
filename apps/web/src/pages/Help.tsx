@@ -28,11 +28,11 @@ const ARTICLES: Article[] = [
     ],
   },
   {
-    id: 'billing', title: 'How fee-per-transaction billing works', category: 'Billing',
+    id: 'billing', title: 'How share-of-interest pricing works', category: 'Billing',
     body: [
-      'You are charged a percentage of each executed sweep: 0.15% (Core), 0.10% (Professional), or 0.06% (Enterprise).',
-      'Nothing else bills: returns, interest payouts, wallet transfers, bank connections, and chat are free.',
-      'Fees are debited from your settlement wallet daily and itemized in Billing → Fee statement. Custom rates apply above $50M monthly volume.',
+      'SweepPro earns a share of the interest each sweep generates: 50% on $100k–$999k sweeps, 40% on $1M–$10M sweeps, and 30% on $10M+ sweeps. The share is locked when the sweep is placed.',
+      'The share applies only to interest actually credited at settlement — principal is never charged, and a sweep that earns no interest costs nothing. Wallet transfers, bank connections, and chat are always free.',
+      'Every settled sweep is itemized in Billing → Interest statement with the amount, interest earned, our share, and what you kept. Plans change feature access only — pricing is identical across plans.',
     ],
   },
   {

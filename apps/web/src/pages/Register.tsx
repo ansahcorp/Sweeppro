@@ -17,7 +17,7 @@ function strength(pw: string): { score: number; label: string; tone: string } {
 }
 
 export default function Register() {
-  useDocumentMeta('Create your account — SweepPro', 'Open a SweepPro account in minutes. No subscriptions — pay only a percentage per swept transaction.', '/register');
+  useDocumentMeta('Create your account — SweepPro', 'Open a SweepPro account in minutes. No subscriptions — we share only in the interest your sweeps earn.', '/register');
   const [form, setForm] = useState({ name: '', organization: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

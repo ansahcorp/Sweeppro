@@ -188,6 +188,9 @@ export interface SweepTransaction {
   ruleId?: string;
   amount: number;
   interestAmount: number;
+  /** Interest-share % locked at placement; absent on legacy rows — consumers
+   *  fall back to sweepInterestSharePct(amount). */
+  sharePct?: number;
   status: SweepStatus;
   sweptOutAt: string;
   returnedAt?: string;
@@ -343,6 +346,9 @@ export interface RepoOrder {
   status: RepoOrderStatus;
   rejectionReason?: string;
   idempotencyKey?: string;
+  /** Interest-share % locked at placement for sweep-rule deployments; absent
+   *  on manual repo orders (no revenue share applies). */
+  sharePct?: number;
   submittedAt?: string;
   settledAt?: string;
   createdAt: string;
@@ -366,6 +372,9 @@ export interface RepoTrade {
   currency: string;
   ratePct: number;
   interestAmount: number;
+  /** Interest-share % locked when the originating sweep placed the order;
+   *  absent on manual repo trades. Inherited by rollover legs. */
+  sharePct?: number;
   collateralValue?: number;
   marginCallAmount?: number;
   /** Auto-rollover policy: at maturity, open a fresh same-amount trade and
@@ -677,11 +686,31 @@ export interface AnomalyAlert {
   at: string;
 }
 
-// ---- Billing (fee-per-transaction model) ----
+// ---- Billing (revenue-share on sweep interest) ----
+/** SweepPro's share of the interest each sweep earns, tiered by swept amount.
+ *  Locked onto the sweep at placement time; applies only to interest actually
+ *  credited at settlement — principal is never shared. */
+export const SWEEP_INTEREST_SHARE_TIERS = [
+  { minAmount: 100_000, sharePct: 50 },
+  { minAmount: 1_000_000, sharePct: 40 },
+  { minAmount: 10_000_000, sharePct: 30 },
+] as const;
+
+/** Resolve the share percentage for a swept amount. Amounts below the lowest
+ *  band floor resolve to that band's rate (the $100k product minimum is a
+ *  platform setting, not enforced here). */
+export function sweepInterestSharePct(amount: number): number {
+  let pct: number = SWEEP_INTEREST_SHARE_TIERS[0].sharePct;
+  for (const t of SWEEP_INTEREST_SHARE_TIERS) if (amount >= t.minAmount) pct = t.sharePct;
+  return pct;
+}
+
 export interface Plan {
   id: 'core' | 'professional' | 'enterprise';
   name: string;
-  feePct: number; // fee per swept transaction, e.g. 0.10 = 0.10%
+  /** @deprecated superseded by SWEEP_INTEREST_SHARE_TIERS — retained for API
+   *  compatibility; sweep fees are a share of interest, not per-transaction. */
+  feePct: number;
   features: string[];
   /** Per-plan feature availability, enforced server-side via requireFeature(). */
   featureFlags?: Partial<Record<PlanFeatureKey, boolean>>;
@@ -764,15 +793,25 @@ export interface FeeStatement {
   id: string;
   sweepId: string;
   date: string;
-  volume: number;
-  feePct: number;
-  fee: number;
+  volume: number;          // swept principal
+  interest: number;        // interest earned at settlement
+  sharePct: number;        // our share of that interest (locked at sweep time)
+  fee: number;             // sharePct × interest
+  net: number;             // interest the user keeps
 }
 
 export interface BillingInfo {
   plan: Plan;
+  /** SweepPro's share of settled sweep interest this month. */
   feesThisMonth: number;
+  /** Total interest earned by settled sweeps this month. */
+  interestThisMonth: number;
+  /** Interest the user kept (interest − fees). */
+  keptThisMonth: number;
+  /** Principal volume of settled sweeps this month. */
   volumeThisMonth: number;
+  /** fees ÷ interest × 100 across settled sweeps (0 when no interest). */
+  blendedSharePct: number;
   recentFees: FeeStatement[];
   cards: { id: string; brand: string; last4: string; exp: string; primary: boolean }[];
 }

@@ -594,17 +594,13 @@ export default function GlobalSettingsPage() {
                 <label className="label">Billing day of month</label>
                 <input className="input" type="number" min={1} max={28} value={form.pricing.billingDayOfMonth} onChange={e => set('pricing', { billingDayOfMonth: Number(e.target.value) })} />
               </div>
-              <div>
-                <label className="label">Large-volume threshold</label>
-                <input className="input" type="number" min={1000000} step={1000000} value={form.pricing.largeVolumeThreshold} onChange={e => set('pricing', { largeVolumeThreshold: Number(e.target.value) })} />
-              </div>
-              <div>
-                <label className="label">Large-volume fee (%)</label>
-                <input className="input" type="number" min={0.01} max={1} step={0.01} value={form.pricing.largeVolumeFeePct} onChange={e => set('pricing', { largeVolumeFeePct: Number(e.target.value) })} />
-              </div>
+            </div>
+            <div className="rounded-[10px] border border-border bg-raised px-4 py-3 text-xs text-muted">
+              <span className="font-semibold text-foreground">Revenue model: share of interest.</span>{' '}
+              SweepPro earns a share of the interest each sweep generates — 50% on $100k–$999k sweeps, 40% on $1M–$10M, 30% on $10M+. The share is locked when the sweep is placed and applies only to interest actually credited; principal is never charged. Plan tiers below control feature access, not pricing.
             </div>
             <div className="space-y-4">
-              <div className="font-bold">Fee plans</div>
+              <div className="font-bold">Plans (feature gating)</div>
               {form.pricing.plans.map((p, i) => (
                 <div key={p.id} className="rounded-[10px] border border-border p-4">
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -613,15 +609,8 @@ export default function GlobalSettingsPage() {
                       <input className="input" value={p.name}
                         onChange={e => set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })} />
                     </div>
-                    <div>
-                      <label className="label">Fee per sweep (%)</label>
-                      <input className="input" type="number" min={0.01} max={1} step={0.01} value={p.feePct}
-                        onChange={e => set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, feePct: Number(e.target.value) } : x) })} />
-                    </div>
-                    <div>
-                      <label className="label">Minimum monthly fee</label>
-                      <input className="input" type="number" min={0} step={100} value={p.minMonthlyFee}
-                        onChange={e => set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, minMonthlyFee: Number(e.target.value) } : x) })} />
+                    <div className="flex items-end pb-1 text-[11px] text-muted">
+                      Pricing is the interest-share band table above — plans gate features only.
                     </div>
                   </div>
                   <div className="mt-3">

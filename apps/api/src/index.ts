@@ -10,6 +10,7 @@ import {
   Role, User, WebhookInfo,
   type AccountSettings, type ActiveSession, type DeliverySettings, type PublicBranding, type ReportDeliveryRecord,
   type OnboardingRiskAnswers, type OnboardingScreening, type AuditEvent,
+  sweepInterestSharePct,
 } from '@sweeppro/shared';
 import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
@@ -1769,7 +1770,8 @@ app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotenc
     prisma.sweepTransaction.create({
       data: {
         id: txId, userId: req.userId!, accountId, portfolioId,
-        amount, interestAmount: interest, status: 'swept_out', sweptOutAt: new Date(),
+        amount, interestAmount: interest, sharePct: sweepInterestSharePct(amount),
+        status: 'swept_out', sweptOutAt: new Date(),
       },
     }),
     prisma.bankAccount.update({ where: { id: accountId }, data: { balance: { decrement: amount } } }),
@@ -3804,7 +3806,7 @@ app.get('/api/audit/export', auth, (req: Request, res) => {
   res.send(lines.join('\n'));
 });
 
-// ---- Billing (fee-per-transaction) ----
+// ---- Billing (revenue share on sweep interest) ----
 async function billingInfo(userId: string): Promise<BillingInfo> {
   const plan = await planForUser(userId);
   const now = new Date();
@@ -3819,15 +3821,32 @@ async function billingInfo(userId: string): Promise<BillingInfo> {
     prisma.sweepTransaction.findMany({ where: { userId, status: { in: billable } }, orderBy: { sweptOutAt: 'desc' }, take: 12 }),
   ]);
   const toAmt = (d: unknown) => parseFloat(String(d));
-  const recent = recentTxs.map(s => ({
-    id: `fs-${s.id}`, sweepId: s.id, date: s.sweptOutAt.toISOString(), volume: toAmt(s.amount),
-    feePct: plan.feePct, fee: Math.round(toAmt(s.amount) * (plan.feePct / 100) * 100) / 100,
-  }));
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const shareOf = (s: { amount: unknown; sharePct?: unknown }): number => {
+    const locked = s.sharePct == null ? NaN : toAmt(s.sharePct);
+    return Number.isFinite(locked) ? locked : sweepInterestSharePct(toAmt(s.amount));
+  };
+  const stmt = (s: (typeof monthTxs)[number]) => {
+    const volume = toAmt(s.amount);
+    const interest = toAmt(s.interestAmount);
+    const sharePct = shareOf(s);
+    const fee = r2(interest * sharePct / 100);
+    return {
+      id: `fs-${s.id}`, sweepId: s.id, date: s.sweptOutAt.toISOString(),
+      volume, interest, sharePct, fee, net: r2(interest - fee),
+    };
+  };
+  const monthRows = monthTxs.map(stmt);
+  const interestThisMonth = r2(monthTxs.reduce((a, s) => a + toAmt(s.interestAmount), 0));
+  const feesThisMonth = r2(monthRows.reduce((a, r) => a + r.fee, 0));
   return {
     plan,
-    feesThisMonth: Math.round(monthTxs.reduce((a, s) => a + toAmt(s.amount) * (plan.feePct / 100), 0) * 100) / 100,
+    feesThisMonth,
+    interestThisMonth,
+    keptThisMonth: r2(interestThisMonth - feesThisMonth),
     volumeThisMonth: monthTxs.reduce((a, s) => a + toAmt(s.amount), 0),
-    recentFees: recent,
+    blendedSharePct: interestThisMonth > 0 ? Math.round((feesThisMonth / interestThisMonth) * 10000) / 100 : 0,
+    recentFees: recentTxs.map(stmt),
     cards: billing.cards,
   };
 }
@@ -3885,7 +3904,7 @@ app.get('/api/settlements/daily', auth, async (req: Request, res) => {
     }
     cursor = req.query.cursor;
   }
-  res.json(dailySettlements(req.userId!, date, { limit, cursor }, await planForUser(req.userId!)));
+  res.json(dailySettlements(req.userId!, date, { limit, cursor }));
 });
 
 // ---- Settlements line-item CSV (whole-day download; chronological) ----
@@ -3898,7 +3917,7 @@ app.get('/api/settlements/daily.csv', auth, async (req: Request, res) => {
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="sweeppro-settlements-${date ?? new Date().toISOString().slice(0, 10)}.csv"`);
-  res.send(dailySettlementCsv(req.userId!, date, await planForUser(req.userId!)));
+  res.send(dailySettlementCsv(req.userId!, date));
 });
 
 // ---- Settlements range (per-day rollups for week/month charting) ----
@@ -3917,7 +3936,7 @@ app.get('/api/settlements/range', auth, async (req: Request, res) => {
     return res.status(400).json({ error: `range too long — max ${MAX_RANGE_DAYS} days` });
   }
   const project = req.query.project === '1';
-  res.json(dailySettlementRange(req.userId!, from, to, { projectDays: project, plan: await planForUser(req.userId!) }));
+  res.json(dailySettlementRange(req.userId!, from, to, { projectDays: project }));
 });
 
 app.post('/api/billing/plan', auth, async (req: Request, res) => {
@@ -3927,7 +3946,7 @@ app.post('/api/billing/plan', auth, async (req: Request, res) => {
   // or fee rate move when one account changes plan.
   await setPlanForUser(req.userId!, plan.id);
   appendAudit(req.userId!, 'billing.plan.changed', 'billing', plan.id);
-  notify(req.userId!, 'billing', `Plan changed to ${plan.name}`, `New rate ${plan.feePct.toFixed(2)}% per swept transaction, effective immediately.`);
+  notify(req.userId!, 'billing', `Plan changed to ${plan.name}`, `Your plan is now ${plan.name} — feature access updated. Sweep pricing is a share of interest earned and is unaffected by plan changes.`);
   res.json(await billingInfo(req.userId!));
 });
 
@@ -4904,11 +4923,16 @@ app.get('/api/admin/dashboard', auth, requireRole('admin'), (_req, res) => {
     const daySweeps = db.sweepTransactions.filter(s => s.sweptOutAt.slice(0, 10) === d.toISOString().slice(0, 10));
     return { date: d.toISOString().slice(0, 10), volume: daySweeps.reduce((a, s) => a + s.amount, 0), count: daySweeps.length };
   });
-  const feePct = 0.001;
-  const totalVolume = db.sweepTransactions.reduce((a, s) => a + s.amount, 0);
+  // Revenue = SweepPro's share of interest on settled sweeps (same predicate
+  // and locked sharePct as /api/billing — never a per-transaction or AUM fee).
+  const settledSweeps = db.sweepTransactions.filter(s => SETTLED_SWEEP_STATUSES.has(s.status));
+  const shareFee = (s: (typeof settledSweeps)[number]) =>
+    s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100;
+  const totalFees = Math.round(settledSweeps.reduce((a, s) => a + shareFee(s), 0));
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
-  const monthVolume = db.sweepTransactions.filter(s => s.sweptOutAt >= monthStart).reduce((a, s) => a + s.amount, 0);
-  const thisMonth = Math.round(monthVolume * feePct);
+  const thisMonth = Math.round(settledSweeps
+    .filter(s => (s.returnedAt ?? s.sweptOutAt) >= monthStart)
+    .reduce((a, s) => a + shareFee(s), 0));
 
   const criticalAlerts: import('@sweeppro/shared').AdminDashboardSummary['criticalAlerts'] = [];
   const degraded = healthData.services.filter(s => s.status !== 'healthy');
@@ -4925,7 +4949,7 @@ app.get('/api/admin/dashboard', auth, requireRole('admin'), (_req, res) => {
     systemStatus: systemConfigData.maintenance.enabled ? 'maintenance' : degraded.some(s => s.status === 'down') ? 'degraded' : 'operational',
     activeUsers, suspendedUsers: suspended, newUsers30d: 1,
     userGrowth, txVolume,
-    revenue: { totalFees: Math.round(totalVolume * feePct), thisMonth, projectedAnnual: Math.round(thisMonth * 12) },
+    revenue: { totalFees, thisMonth, projectedAnnual: Math.round(thisMonth * 12) },
     criticalAlerts,
   } satisfies import('@sweeppro/shared').AdminDashboardSummary);
 });

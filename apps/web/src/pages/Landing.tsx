@@ -32,20 +32,20 @@ const PORTALS: { icon: LucideIcon; title: string; desc: string }[] = [
 
 const PLANS = [
   {
-    name: 'Core', fee: '0.15%', feeNote: 'per swept transaction',
+    name: 'Core', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
     features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links via Plaid, Salt Edge & Mono', 'Real-time monitoring', 'Email support'],
-    cta: 'Start free', min: 'No minimums',
+    cta: 'Start free', min: 'Sweeps from $100k · share locked at placement',
   },
   {
-    name: 'Professional', fee: '0.10%', feeNote: 'per swept transaction',
+    name: 'Professional', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
     features: ['Everything in Core', 'Multi-portfolio allocation (bonds & credit)', 'Predictive forecasting engine', 'Threshold optimizer & anomaly detection', 'Wallet operations (send, convert, escrow)', 'Priority support'],
-    cta: 'Most popular', min: 'Recommended for treasuries',
+    cta: 'Most popular', min: 'Sweeps from $100k · share locked at placement',
     featured: true,
   },
   {
-    name: 'Enterprise', fee: '0.06%', feeNote: 'per swept transaction',
+    name: 'Enterprise', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
     features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'],
-    cta: 'Talk to sales', min: 'Volume discounts available',
+    cta: 'Talk to sales', min: 'Custom share floors available',
   },
 ];
 
@@ -167,7 +167,7 @@ export default function Landing() {
               and nothing when your cash sits still. Nightly interest typically exceeds our fee many times over.
             </p>
             <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/5 px-4 py-1.5 text-xs font-semibold text-accent">
-              Example: sweeping $1,000,000 on Professional costs $1,000 — average nightly interest ≈ $142, ≈ $51,700/yr
+              Example: a $1,000,000 sweep earns a 40% share on interest only — at ~4% APY you keep ≈ $60/day of the ≈ $100/day earned
             </div>
           </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">

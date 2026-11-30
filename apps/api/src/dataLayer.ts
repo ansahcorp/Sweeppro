@@ -168,6 +168,7 @@ function mapSweep(r: any): SweepTransaction {
   return {
     id: r.id, userId: r.userId, accountId: r.accountId, portfolioId: r.portfolioId,
     ruleId: r.ruleId ?? undefined, amount: n(r.amount), interestAmount: n(r.interestAmount),
+    sharePct: r.sharePct == null ? undefined : n(r.sharePct),
     status: (r.status ?? 'pending') as SweepTransaction['status'],
     sweptOutAt: iso(r.sweptOutAt) ?? new Date().toISOString(),
     returnedAt: r.returnedAt == null ? undefined : iso(r.returnedAt),
@@ -337,6 +338,7 @@ export function mirrorSweepInsert(tx: Partial<SweepTransaction> & { id: string }
     data: {
       id: tx.id, userId: tx.userId!, accountId: tx.accountId!, portfolioId: tx.portfolioId!,
       ruleId: tx.ruleId, amount: tx.amount ?? 0, interestAmount: tx.interestAmount ?? 0,
+      sharePct: tx.sharePct ?? null,
       status: (tx.status ?? 'swept_out') as never,
       sweptOutAt: tx.sweptOutAt ? new Date(tx.sweptOutAt) : new Date(),
       returnedAt: tx.returnedAt ? new Date(tx.returnedAt) : null,

@@ -23,6 +23,7 @@ import { repoTrades, repoOrders } from './repoBroker.js';
 import { CONFIG } from './config.js';
 import { assertSafeOutboundUrl } from './ssrfGuard.js';
 import type { Plan } from '@sweeppro/shared';
+import { sweepInterestSharePct } from '@sweeppro/shared';
 
 // System version, surfaced in the report's system info footer.
 import { SETTLED_SWEEP_STATUSES } from './settlements.js';
@@ -35,6 +36,8 @@ export interface ReportWindowInput {
   from: string;   // YYYY-MM-DD
   to: string;     // YYYY-MM-DD
   userId: string;
+  /** @deprecated revenue share is band-priced per sweep — the plan no longer
+   *  drives fee math; retained so existing callers keep compiling. */
   plan: Plan | undefined;
 }
 
@@ -85,7 +88,8 @@ interface ReportData {
   volume: number;
   settledVolume: number;
   interest: number;
-  feePct: number;
+  /** Blended share of settled interest (fees ÷ settled interest × 100). */
+  sharePct: number;
   fees: number;
   windowDays: number;
   annualizedYield: number;      // decimal, e.g. 0.0497
@@ -108,7 +112,7 @@ interface ReportData {
 }
 
 function collectData(input: ReportWindowInput): ReportData {
-  const { from, to, userId, plan } = input;
+  const { from, to, userId } = input;
   const fromTs = new Date(from).getTime();
   const toTs = new Date(`${to}T23:59:59Z`).getTime();
   const windowDays = Math.max(1, Math.round((toTs - fromTs) / 86_400_000));
@@ -119,15 +123,16 @@ function collectData(input: ReportWindowInput): ReportData {
   const user = db.users.find(u => u.id === userId);
   const volume = mine.reduce((a, s) => a + s.amount, 0);
   const interest = mine.reduce((a, s) => a + s.interestAmount, 0);
-  const feePct = (plan?.feePct ?? CONFIG.platform.reportPlanFeeFallbackPct) / 100;
-  // Fees are charged per EXECUTED sweep: only rows whose principal came back
-  // (settlements.ts SETTLED_SWEEP_STATUSES — the same predicate /api/billing and
-  // the daily settlement report use). Pending, in-flight, cancelled and failed
-  // rows carry no fee, so charging them overstated every report's fee line.
-  const settledVolume = mine
-    .filter(s => SETTLED_SWEEP_STATUSES.has(s.status))
-    .reduce((a, s) => a + s.amount, 0);
-  const fees = Math.round(settledVolume * feePct);
+  // Revenue share applies to INTEREST earned, per sweep, at the share % locked
+  // at placement (band-table fallback for legacy rows). Only rows whose
+  // principal came back (settlements.ts SETTLED_SWEEP_STATUSES — the same
+  // predicate /api/billing and the daily settlement report use) have earned
+  // their interest; pending, in-flight, cancelled and failed rows carry no fee.
+  const settled = mine.filter(s => SETTLED_SWEEP_STATUSES.has(s.status));
+  const settledVolume = settled.reduce((a, s) => a + s.amount, 0);
+  const settledInterest = settled.reduce((a, s) => a + s.interestAmount, 0);
+  const fees = Math.round(settled.reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100, 0));
+  const sharePct = settledInterest > 0 ? Math.round((fees / settledInterest) * 10000) / 100 : 0;
 
   const accounts = db.bankAccounts.filter(a => a.userId === userId);
   const usdAccounts = accounts.filter(a => (a.currency || 'USD') === 'USD');
@@ -315,7 +320,7 @@ function collectData(input: ReportWindowInput): ReportData {
     user, mine,
     portfolios: db.portfolios,
     accounts, usdBalance, deployed, idleCash,
-    volume, settledVolume, interest, feePct, fees, windowDays,
+    volume, settledVolume, interest, sharePct, fees, windowDays,
     annualizedYield: volume > 0 ? (interest / volume) * (CONFIG.jobs.daysPerYear / windowDays) : 0,
     byPortfolio, byAccount: usdAccounts.map(a => ({ name: a.institutionName, mask: a.mask, currency: a.currency, balance: a.balance })),
     nonUsd, topCounterpartyShare, hhi,
@@ -376,7 +381,7 @@ function buildRecommendations(d: ReportData): Recommendation[] {
     out.push({
       priority: 'low',
       title: 'Fee drag exceeds 15% of interest earned',
-      detail: `Fees of ${usd(d.fees)} consumed ${pct(effectiveFeeDrag)} of gross interest (${usd(d.interest)}). Review plan tiering: higher volumes usually qualify for a lower per-sweep fee.`,
+      detail: `Fees of ${usd(d.fees)} consumed ${pct(effectiveFeeDrag)} of gross interest (${usd(d.interest)}). Larger sweeps qualify for a lower share tier — consolidating deployments into bigger sweeps reduces the blended rate.`,
     });
   }
   if (!out.length) {
@@ -479,7 +484,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     `  Total volume swept:       ${usd(d.volume)}`,
     `  Interest earned:          ${usd(d.interest, 2)}`,
     `  Annualized yield (net):   ${pct(d.annualizedYield, 2)}`,
-    `  Fees charged:             ${usd(d.fees)} (${(d.feePct * 100).toFixed(2)}% on ${usd(d.settledVolume)} settled)`,
+    `  Fees charged:             ${usd(d.fees)} (${d.sharePct.toFixed(2)}% blended share of settled interest)`,
     `  Idle USD cash (current):  ${usd(d.idleCash)}`,
     `  Non-USD balances (excl.): ${d.nonUsd.map(n => `${n.currency} ${Math.round(n.balance).toLocaleString()}`).join(', ') || 'none'}`,
   );
@@ -540,7 +545,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     lines.push('  Standard: ≥ 10% overnight-accessible · ladder tranches to match forecast outflows.');
 
     lines.push('', '6. FEES & COSTS');
-    lines.push(`  Per-transaction fee:      ${(d.feePct * 100).toFixed(2)}%`);
+    lines.push(`  Blended interest share:  ${d.sharePct.toFixed(2)}%`);
     lines.push(`  Fees charged in window:   ${usd(d.fees)}`);
     lines.push(`  Effective fee drag:       ${d.interest > 0 ? pct(d.fees / d.interest) + ' of gross interest' : 'n/a (no interest earned)'}`);
     lines.push(`  Net interest after fees:  ${usd(Math.max(0, d.interest - d.fees), 2)}`);
@@ -651,7 +656,9 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
       .filter(t => t.userId === userId && t.sweptOutAt >= prevFrom && t.sweptOutAt <= `${prevTo}T23:59:59.999Z`);
     const prevVolume = prevMine.reduce((a, s) => a + s.amount, 0);
     const prevInterest = prevMine.reduce((a, s) => a + s.interestAmount, 0);
-    const prevFees = Math.round(prevVolume * d.feePct);
+    const prevFees = Math.round(prevMine
+      .filter(s => SETTLED_SWEEP_STATUSES.has(s.status))
+      .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100, 0));
 
     const wow = (cur: number, prev: number): string => {
       if (prev === 0) return cur > 0 ? 'n/a (no prior-week activity)' : 'flat (0)';
@@ -698,7 +705,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     '  • Balances are institution-reported end-of-day values; sweeps settle at the times shown in the audit ledger.',
     '  • Annualized figures use simple annualization over the report window; they are not compounded projections.',
     '  • Non-USD balances are disclosed but excluded from USD deployment analytics (FX conversion is out of scope).',
-    '  • Fee figures apply the plan per-transaction rate to swept volume; regulatory or custodial fees are not included.',
+    '  • Fee figures are SweepPro\'s share of interest earned on settled sweeps (tiered by sweep size); regulatory or custodial fees are not included.',
     '  • All timestamps are UTC; amounts are USD unless a currency is explicitly stated.',
     '  • Data sources: sweep ledger, bank account balances, portfolio mandates, and the append-only audit ledger.',
     `  • Generated by ${brandName()} from the tamper-evident ledger; figures reconcile to the in-app dashboards.`,
@@ -1400,7 +1407,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
     // Fees
     sectionHeading(ctx, nextSec(), 'Fees & costs');
     kvTable(ctx, [
-      ['Per-transaction fee', `${(d.feePct * 100).toFixed(2)}%`],
+      ['Blended interest share', `${d.sharePct.toFixed(2)}% of interest`],
       ['Fees charged in window', usd(d.fees)],
       ['Effective fee drag', d.interest > 0 ? pct(d.fees / d.interest) + ' of gross interest' : 'n/a (no interest earned)'],
       ['Net interest after fees', usd(Math.max(0, d.interest - d.fees), 2)],
@@ -1483,7 +1490,9 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
         .filter(t => t.userId === input.userId && t.sweptOutAt >= prevFrom && t.sweptOutAt <= `${prevTo}T23:59:59.999Z`);
       const prevVolume = prevMine.reduce((a, s) => a + s.amount, 0);
       const prevInterest = prevMine.reduce((a, s) => a + s.interestAmount, 0);
-      const prevFees = Math.round(prevVolume * d.feePct);
+      const prevFees = Math.round(prevMine
+        .filter(s => SETTLED_SWEEP_STATUSES.has(s.status))
+        .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100, 0));
       const wow = (cur: number, prev: number): string => {
         if (prev === 0) return cur > 0 ? 'n/a' : 'flat';
         const c = Math.round(((cur - prev) / prev) * 1000) / 10;
@@ -1712,7 +1721,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
       '• Balances are institution-reported end-of-day values; sweeps settle at the times shown in the audit ledger.',
       '• Annualized figures use simple annualization over the report window; they are not compounded projections.',
       '• Non-USD balances are disclosed but excluded from USD deployment analytics (FX conversion is out of scope).',
-      '• Fee figures apply the plan per-transaction rate to settled volume; regulatory or custodial fees are not included.',
+      '• Fee figures are SweepPro\'s share of interest earned on settled sweeps (tiered by sweep size); regulatory or custodial fees are not included.',
       '• All timestamps are UTC; amounts are USD unless a currency is explicitly stated. Balances are institution-reported end-of-day values.',
       '• Data sources: sweep ledger, bank account balances, portfolio mandates, repo positions, and the append-only audit ledger.',
       `• Generated by ${brandName()} from the tamper-evident ledger; figures reconcile to the in-app dashboards.`,

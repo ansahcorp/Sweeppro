@@ -15,6 +15,7 @@ import { CONFIG } from './config.js';
 import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
 import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorAccountPatch, mirrorRulePatch } from './dataLayer.js';
 import { recordMoneyEvent } from './walletLedger.js';
+import { sweepInterestSharePct } from '@sweeppro/shared';
 import type { DeliverySettings, Plan, ReportDeliveryRecord } from '@sweeppro/shared';
 
 // ── Job event sink ────────────────────────────────────────────────────────────
@@ -209,6 +210,9 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         // placeRepoOrder dedups on (userId, idempotencyKey) alone, so two
         // different venues sharing a key would replay the first order.
         idempotencyKey: `sweep-${rule.id}-${isNow.toISOString()}-${repoPortfolioId}-${placed}`,
+        // Lock the revenue share now — bookTrade carries it onto the trade and
+        // every rollover leg inherits it.
+        sharePct: sweepInterestSharePct(amt),
       });
       if (error || ['failed', 'rejected', 'cancelled'].includes(order.status)) {
         console.log(`[jobs] Sweep repo placement refused: ${rule.id} → ${repoPortfolioId} (${error ?? order.rejectionReason ?? order.status})`);
@@ -236,6 +240,7 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         ruleId: rule.id,
         amount: amt,
         interestAmount,
+        sharePct: sweepInterestSharePct(amt),
         status: 'swept_out' as const,
         portfolioId,
         accountId: account.id,

@@ -3,8 +3,7 @@
 @tailwind utilities;
 
 /* SweepPro brand tokens — "trust" system: calm neutrals, deep-green brand.
-   Applied globally (marketing + auth + all portals); see docs/design/
-   trust-theme-mock.html for the proposal this implements. */
+   Applied globally (marketing + auth + all portals). */
 :root {
   --green-deep: #0B3D2E;   /* dark sections, footer */
   --green-mid: #146C43;

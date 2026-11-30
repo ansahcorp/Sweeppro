@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SweepPro — Revenue-share pricing mockup (sample data)</title>
+<style>
+  :root{
+    --bg:#F6F7F5; --surface:#FFFFFF; --raised:#F0F2EF; --border:#E2E6E1; --edge:#CFD6CF;
+    --text:#14201A; --muted:#5F6F66; --faint:#8A9A90;
+    --brand:#0F5132; --brand2:#146C43; --neon:#1D7A4F;
+    --ok:#177245; --okbg:#E2F2EA; --warn:#9A6206; --warnbg:#FAF0DC; --bad:#B3261E; --badbg:#FBE9E7; --info:#1D5FA8; --infobg:#E3EEFB;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:13px/1.55 -apple-system,'Segoe UI',Inter,Roboto,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+  .mock-banner{background:var(--warnbg);border:1px solid #E8D5A8;color:var(--warn);border-radius:10px;padding:10px 14px;font-size:12px;margin-bottom:24px}
+  .mock-banner b{font-weight:700}
+  .tabs{display:flex;gap:6px;margin-bottom:22px}
+  .tabs button{border:1px solid var(--edge);background:var(--surface);color:var(--muted);border-radius:8px;padding:8px 16px;font:600 12px/1 inherit;cursor:pointer}
+  .tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  .view{display:none}.view.on{display:block}
+  h1{font-size:22px;font-weight:800;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin-top:4px;font-size:13px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 1px 2px rgba(11,61,46,.05)}
+  .card-h{padding:16px 20px;border-bottom:1px solid var(--border);font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .card-b{padding:18px 20px}
+  .grid4{display:grid;gap:14px;grid-template-columns:repeat(4,1fr);margin-top:18px}
+  .grid3{display:grid;gap:14px;grid-template-columns:repeat(3,1fr);margin-top:18px}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+  .stat .l{font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .stat .v{font-size:20px;font-weight:800;color:var(--brand);margin-top:4px;font-variant-numeric:tabular-nums}
+  .stat .s{font-size:11px;color:var(--muted);margin-top:2px}
+  .stat .v small{font-size:12px;font-weight:700;color:var(--muted)}
+  .badge{display:inline-flex;align-items:center;border-radius:5px;padding:2px 9px;font-size:11px;font-weight:700}
+  .badge.green{background:var(--okbg);color:var(--ok)}
+  table{width:100%;border-collapse:collapse}
+  th{background:var(--raised);text-align:left;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);padding:9px 14px}
+  td{padding:10px 14px;border-top:1px solid var(--border);font-variant-numeric:tabular-nums}
+  tr.total td{border-top:2px solid var(--edge);font-weight:800}
+  .mut{color:var(--muted)} .fnt{color:var(--faint)} .mono{font-family:ui-monospace,Menlo,monospace;font-size:11px}
+  .pos{color:var(--ok);font-weight:700}.neg{color:var(--bad)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;padding:8px 14px;font:600 12px/1 inherit;border:1px solid var(--edge);background:var(--surface);color:var(--text);cursor:pointer}
+  .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+  .check{color:var(--brand);font-weight:700;margin-right:6px}
+  .share-pill{display:inline-block;border-radius:20px;padding:3px 12px;font-weight:800;font-variant-numeric:tabular-nums;font-size:12px}
+  .tier-row{display:flex;align-items:center;gap:14px;padding:12px 20px;border-top:1px solid var(--border)}
+  .tier-row:first-child{border-top:none}
+  .tier-row .sz{width:190px;font-weight:700;font-variant-numeric:tabular-nums}
+  .tier-row .bar{flex:1;height:10px;background:var(--raised);border-radius:6px;overflow:hidden}
+  .tier-row .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--neon),var(--brand));border-radius:6px}
+  .tier-row .pc{width:80px;text-align:right;font-weight:800;color:var(--brand);font-variant-numeric:tabular-nums}
+  .exgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+  .ex{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px}
+  .ex .amt{font-size:22px;font-weight:800;color:var(--brand);font-variant-numeric:tabular-nums}
+  .ex .lbl{font-size:11px;color:var(--muted);margin-top:2px}
+  .ex table{margin-top:10px}
+  .ex td,.ex th{padding:6px 8px;font-size:12px}
+  .ex .net{color:var(--ok);font-weight:800}
+  .ex .fee{color:var(--bad);font-weight:700}
+  .note{margin-top:16px;background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:14px 16px;font-size:12px;color:var(--muted)}
+  .note b{color:var(--text)}
+  .split{display:grid;grid-template-columns:1.1fr .9fr;gap:14px;margin-top:14px}
+  .donut-num{font-size:26px;font-weight:800;color:var(--brand)}
+  @media(max-width:900px){.grid4{grid-template-columns:repeat(2,1fr)}.grid3,.exgrid,.split{grid-template-columns:1fr}.tier-row{flex-wrap:wrap}.tier-row .bar{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="mock-banner"><b>Pricing proposal v3 — mockup with sample data.</b> Revenue share on interest earned, three volume bands: $100k–$999k / $1M–$10M / $10M+. Percentages (50/40/30) are placeholders; brackets and splits pending your sign-off.</div>
+
+  <div class="tabs">
+    <button class="on" data-v="app">In-app · Billing page</button>
+    <button data-v="pub">Public · Pricing page</button>
+  </div>
+
+  <!-- ══════════ VIEW 1: Billing ══════════ -->
+  <section class="view on" id="v-app">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap">
+      <div>
+        <h1>Billing</h1>
+        <div class="sub">Revenue share on sweep interest · Professional Plan · blended rate 44.0%</div>
+      </div>
+      <button class="btn pri">Change plan</button>
+    </div>
+
+    <div class="grid4">
+      <div class="stat"><div class="l">Blended Share Rate</div><div class="v">44.0<small>%</small></div><div class="s">of interest earned · MTD</div></div>
+      <div class="stat"><div class="l">Interest Earned (MTD)</div><div class="v">$12,480</div><div class="s">across 44 settled sweeps</div></div>
+      <div class="stat"><div class="l">SweepPro Fee (MTD)</div><div class="v">$5,491</div><div class="s">debited at settlement</div></div>
+      <div class="stat"><div class="l">Interest You Kept</div><div class="v pos">$6,989</div><div class="s">56% of what your cash earned</div></div>
+    </div>
+
+    <div class="card mt-6" style="margin-top:14px">
+      <div class="card-h">Sweep interest statement <span class="mut" style="font-weight:500;font-size:11px">our share is set by each sweep's size</span></div>
+      <table>
+        <thead><tr><th>Date</th><th>Sweep</th><th>Swept amount</th><th>Share tier</th><th>Interest earned</th><th>Our share</th><th>You keep</th></tr></thead>
+        <tbody>
+          <tr><td class="mut">Dec 2</td><td class="mono">sw-9f2c41</td><td>$8,500,000</td><td><span class="share-pill" style="background:var(--warnbg);color:var(--warn)">40%</span></td><td>$30,458</td><td class="fee">−$12,183</td><td class="pos">$18,275</td></tr>
+          <tr><td class="mut">Dec 1</td><td class="mono">sw-8e1b77</td><td>$1,400,000</td><td><span class="share-pill" style="background:var(--warnbg);color:var(--warn)">40%</span></td><td>$5,510</td><td class="fee">−$2,204</td><td class="pos">$3,306</td></tr>
+          <tr><td class="mut">Nov 30</td><td class="mono">sw-7d04aa</td><td>$620,000</td><td><span class="share-pill" style="background:var(--badbg);color:var(--bad)">50%</span></td><td>$2,247</td><td class="fee">−$1,124</td><td class="pos">$1,123</td></tr>
+          <tr><td class="mut">Nov 29</td><td class="mono">sw-6c88f0</td><td>$180,000</td><td><span class="share-pill" style="background:var(--badbg);color:var(--bad)">50%</span></td><td>$767</td><td class="fee">−$384</td><td class="pos">$383</td></tr>
+          <tr><td class="mut">Nov 28</td><td class="mono">sw-5b31c9</td><td>$120,000</td><td><span class="share-pill" style="background:var(--badbg);color:var(--bad)">50%</span></td><td>$411</td><td class="fee">−$206</td><td class="pos">$205</td></tr>
+          <tr class="total"><td colspan="4">Month to date — 44 sweeps</td><td>$12,480</td><td class="fee">−$5,491</td><td class="pos">$6,989</td></tr>
+        </tbody>
+      </table>
+      <div class="card-b" style="padding-top:12px;border-top:1px solid var(--border)">
+        <span class="mut" style="font-size:11px">Share is charged only on interest actually credited at settlement. A sweep that returns principal with no interest earns us nothing — and costs you nothing.</span>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="card">
+        <div class="card-h">Your share by sweep size</div>
+        <div class="card-b" style="padding:6px 20px 14px">
+          <div class="tier-row"><div class="sz">$100k – $999k</div><div class="bar"><i style="width:100%"></i></div><div class="pc">50%</div></div>
+          <div class="tier-row"><div class="sz">$1M – $10M</div><div class="bar"><i style="width:80%"></i></div><div class="pc">40%</div></div>
+          <div class="tier-row"><div class="sz">$10M+</div><div class="bar"><i style="width:60%"></i></div><div class="pc">30%</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h">Where the interest went <span class="mut" style="font-weight:500;font-size:11px">MTD</span></div>
+        <div class="card-b">
+          <div class="donut-num">$12,480 <span style="font-size:13px;font-weight:600;color:var(--muted)">interest earned</span></div>
+          <div style="margin-top:12px;display:flex;height:14px;border-radius:8px;overflow:hidden">
+            <div style="width:44%;background:var(--bad)"></div><div style="width:56%;background:var(--ok)"></div>
+          </div>
+          <div style="display:flex;gap:18px;margin-top:10px;font-size:12px">
+            <span><span style="color:var(--bad);font-weight:800">■</span> SweepPro $5,491 (44%)</span>
+            <span><span style="color:var(--ok);font-weight:800">■</span> You $6,989 (56%)</span>
+          </div>
+          <div class="mut" style="margin-top:12px;font-size:11.5px">Bigger sweeps get a smaller share — your largest deployments keep 70¢ of every interest dollar.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt-6" style="margin-top:14px">
+      <div class="card-b">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px"><h2 style="font-weight:700">Professional Plan</h2><span class="badge green">Active</span></div>
+            <div class="mut" style="margin-top:4px;font-size:12.5px">No subscription, no minimums — we earn only when your swept cash earns</div>
+            <ul class="feat" style="columns:2;column-gap:32px;margin-top:10px">
+              <li><span class="check">✓</span>Everything in Core</li>
+              <li><span class="check">✓</span>Repo trading (BNY, Clearstream, TMX, DTCC)</li>
+              <li><span class="check">✓</span>Multi-portfolio allocation &amp; bonds</li>
+              <li><span class="check">✓</span>Wallet operations &amp; escrow holds</li>
+              <li><span class="check">✓</span>Forecasting &amp; anomaly alerts</li>
+              <li><span class="check">✓</span>Developer API, webhooks &amp; sandbox</li>
+              <li><span class="check">✓</span>Executive reports &amp; CSV exports</li>
+              <li><span class="check">✓</span>Priority support</li>
+            </ul>
+          </div>
+          <div style="max-width:330px;background:var(--raised);border-radius:10px;padding:14px;font-size:11.5px;color:var(--muted)">
+            <div style="font-weight:700;color:var(--text);margin-bottom:6px">How the share works</div>
+            When a sweep settles, we take our percentage of the interest it earned — 50% up to $999k, 40% to $10M, 30% above. The percentage is locked at sweep time, so a market move can't change your rate mid-flight. Zero interest means zero fee.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ VIEW 2: Public pricing ══════════ -->
+  <section class="view" id="v-pub">
+    <div style="text-align:center;max-width:620px;margin:0 auto 8px">
+      <h1>We only get paid when your cash does</h1>
+      <div class="sub" style="margin-top:8px">No subscription. No fee on balances. We take a share of the interest each sweep earns — and bigger sweeps get a smaller share.</div>
+    </div>
+
+    <div class="card" style="margin-top:26px">
+      <div class="card-h">Our share of interest earned, by sweep size</div>
+      <div class="card-b" style="padding:6px 20px 16px">
+        <div class="tier-row"><div class="sz">$100k – $999k</div><div class="bar"><i style="width:100%"></i></div><div class="pc">50%</div></div>
+        <div class="tier-row"><div class="sz">$1M – $10M</div><div class="bar"><i style="width:80%"></i></div><div class="pc">40%</div></div>
+        <div class="tier-row"><div class="sz">$10M+</div><div class="bar"><i style="width:60%"></i></div><div class="pc">30%</div></div>
+      </div>
+    </div>
+
+    <div class="exgrid">
+      <div class="ex">
+        <div class="amt">$500k</div>
+        <div class="lbl">sweep · ~4% yield · 30 days</div>
+        <table>
+          <tr><td class="mut">Interest earned</td><td style="text-align:right">$1,644</td></tr>
+          <tr><td class="mut">Our share (50%)</td><td class="fee" style="text-align:right">−$822</td></tr>
+          <tr><td class="mut">You keep</td><td class="net" style="text-align:right">$822</td></tr>
+        </table>
+      </div>
+      <div class="ex">
+        <div class="amt">$5M</div>
+        <div class="lbl">sweep · ~4% yield · 30 days</div>
+        <table>
+          <tr><td class="mut">Interest earned</td><td style="text-align:right">$16,438</td></tr>
+          <tr><td class="mut">Our share (40%)</td><td class="fee" style="text-align:right">−$6,575</td></tr>
+          <tr><td class="mut">You keep</td><td class="net" style="text-align:right">$9,863</td></tr>
+        </table>
+      </div>
+      <div class="ex">
+        <div class="amt">$25M</div>
+        <div class="lbl">sweep · ~4% yield · 30 days</div>
+        <table>
+          <tr><td class="mut">Interest earned</td><td style="text-align:right">$82,192</td></tr>
+          <tr><td class="mut">Our share (30%)</td><td class="fee" style="text-align:right">−$24,658</td></tr>
+          <tr><td class="mut">You keep</td><td class="net" style="text-align:right">$57,534</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:26px">
+      <div class="card">
+        <div class="card-b">
+          <div style="font-weight:800;font-size:15px">Core</div>
+          <div class="mut" style="font-size:12px;margin-top:4px">For teams sweeping operational cash</div>
+          <ul class="feat">
+            <li><span class="check">✓</span>Unlimited sweep rules</li>
+            <li><span class="check">✓</span>Money-market portfolios</li>
+            <li><span class="check">✓</span>Bank links (Plaid, Salt Edge, Mono)</li>
+            <li><span class="check">✓</span>Real-time monitoring</li>
+            <li><span class="check">✓</span>Email support</li>
+          </ul>
+          <button class="btn" style="width:100%;margin-top:14px">Start sweeping</button>
+        </div>
+      </div>
+      <div class="card" style="border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)">
+        <div style="background:var(--brand);color:#fff;text-align:center;font-size:10px;font-weight:800;letter-spacing:.08em;padding:5px;text-transform:uppercase">Most popular</div>
+        <div class="card-b">
+          <div style="font-weight:800;font-size:15px">Professional</div>
+          <div class="mut" style="font-size:12px;margin-top:4px">For treasuries running repo &amp; multi-venue programs</div>
+          <ul class="feat">
+            <li><span class="check">✓</span>Everything in Core</li>
+            <li><span class="check">✓</span>Repo trading — BNY, Clearstream, TMX, DTCC</li>
+            <li><span class="check">✓</span>Wallets, escrow &amp; FX quotes</li>
+            <li><span class="check">✓</span>Forecasting &amp; anomaly alerts</li>
+            <li><span class="check">✓</span>Developer API &amp; webhooks</li>
+            <li><span class="check">✓</span>Priority support</li>
+          </ul>
+          <button class="btn pri" style="width:100%;margin-top:14px">Choose Professional</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-b">
+          <div style="font-weight:800;font-size:15px">Enterprise</div>
+          <div class="mut" style="font-size:12px;margin-top:4px">For institutions with mandates &amp; scale</div>
+          <ul class="feat">
+            <li><span class="check">✓</span>Everything in Professional</li>
+            <li><span class="check">✓</span>Custom share floor below 30%</li>
+            <li><span class="check">✓</span>Custom portfolio mandates</li>
+            <li><span class="check">✓</span>SSO / SCIM, roles &amp; dual-auth</li>
+            <li><span class="check">✓</span>Dedicated liquidity manager</li>
+            <li><span class="check">✓</span>SLA &amp; white-glove onboarding</li>
+          </ul>
+          <button class="btn" style="width:100%;margin-top:14px">Talk to sales</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>The fine print, plainly.</b> Sweeps start at $100,000 — smaller amounts stay in your bank account. The share applies to interest actually credited when a sweep settles — principal is never touched. Your share percentage is locked at sweep time. If rates fall and a sweep earns little, we earn little; if a sweep earns nothing, the fee is zero. Feature plans (Core / Professional / Enterprise) still gate repo trading, API access and SSO — Enterprise can negotiate a share floor below 30%.
+    </div>
+  </section>
+</div>
+
+<script>
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + b.dataset.v));
+  }));
+</script>
+</body>
+</html>

@@ -1239,7 +1239,7 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
     '/api/billing': {
       get: {
         tags: ['Payments'], operationId: 'getBilling',
-        summary: 'Current plan, fees and billing status',
+        summary: 'Current plan, interest-share statement and billing status',
         responses: { 200: { description: 'Billing state' } },
       },
     },

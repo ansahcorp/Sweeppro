@@ -81,10 +81,9 @@ export function adminActorLabel(actor: { name?: string | null; email?: string | 
  * without a database.
  */
 export function planChangeNotice(plan: { name: string; feePct: number }, actorLabel: string) {
-  const rate = `${plan.feePct.toFixed(2)}% per swept transaction`;
   return {
     title: `Plan changed to ${plan.name}`,
-    detail: `${actorLabel} changed your plan to ${plan.name} — ${rate}, effective immediately. Contact support if you did not expect this.`,
-    emailText: `${actorLabel} changed your plan to ${plan.name}.\n\nNew rate: ${rate}, effective immediately.\n\nContact support if you did not expect this change.`,
+    detail: `${actorLabel} changed your plan to ${plan.name} — feature access updated, effective immediately. Sweep pricing is a share of interest earned and is unaffected by plan changes. Contact support if you did not expect this.`,
+    emailText: `${actorLabel} changed your plan to ${plan.name}.\n\nFeature access updated, effective immediately. Sweep pricing (a share of interest earned) is unaffected by plan changes.\n\nContact support if you did not expect this change.`,
   };
 }

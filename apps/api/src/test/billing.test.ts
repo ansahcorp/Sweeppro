@@ -1,8 +1,9 @@
-// Billing fee statement: a fee is charged per executed sweep, so it may only
-// ever be computed over sweeps whose principal actually settled (`returned`,
-// or the legacy `earned`). The statement used to sum every sweep row in the
-// month — pending, in-flight, cancelled and failed rows were all billed as if
-// they had executed.
+// Billing interest statement: SweepPro's fee is a share of the interest each
+// settled sweep earned (band-tiered by swept amount, locked at placement), so
+// it may only ever be computed over sweeps whose principal actually settled
+// (`returned`, or the legacy `earned`). The statement used to sum every sweep
+// row in the month — pending, in-flight, cancelled and failed rows were all
+// billed as if they had executed.
 //
 // Hermetic: the Prisma module is mocked (same pattern as
 // providerIntegrity.boot.test.ts), so no database is needed.
@@ -44,8 +45,6 @@ vi.mock('../prisma.js', () => {
 });
 
 import { app } from '../index.js';
-import { PLANS, billing } from '../store.js';
-import { CONFIG } from '../config.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 let token = '';
@@ -60,52 +59,66 @@ beforeAll(async () => {
 
   const now = new Date();
   const thisMonth = new Date(now.getFullYear(), now.getMonth(), 2, 12, 0, 0);
-  const row = (id: string, status: string, amount: number) => ({
+  const row = (id: string, status: string, amount: number, interestAmount = 0) => ({
     id, userId, ruleId: 'r1', accountId: 'a1', portfolioId: 'p1',
-    amount, interestAmount: 0, status, sweptOutAt: thisMonth, returnedAt: null,
+    amount, interestAmount, status, sweptOutAt: thisMonth, returnedAt: null,
   });
   rows.push(
-    row('sw-settled', 'returned', 100_000),
-    row('sw-legacy', 'earned', 50_000),
-    row('sw-pending', 'pending', 500_000),
-    row('sw-inflight', 'swept_out', 400_000),
-    row('sw-cancelled', 'cancelled', 250_000),
-    row('sw-failed', 'failed', 300_000),
+    row('sw-settled', 'returned', 100_000, 100),   // $100k band → 50% share → fee 50
+    row('sw-legacy', 'earned', 50_000, 40),        // sub-band floor → 50% → fee 20
+    row('sw-pending', 'pending', 500_000, 999),
+    row('sw-inflight', 'swept_out', 400_000, 888),
+    row('sw-cancelled', 'cancelled', 250_000, 777),
+    row('sw-failed', 'failed', 300_000, 666),
   );
 });
 
-const feePct = () => (PLANS.find(p => p.id === billing.planId)?.feePct ?? CONFIG.platform.reportPlanFeeFallbackPct) / 100;
+// Band lookup fallback: these rows carry no locked sharePct, so the statement
+// resolves the tier from the swept amount (both land in the 50% band).
+const shareOf = (amount: number) => (amount >= 10_000_000 ? 30 : amount >= 1_000_000 ? 40 : 50);
 
-describe('billing fee statement', () => {
-  it('charges the plan fee only on settled sweeps', async () => {
+describe('billing interest statement', () => {
+  it('charges the interest share only on settled sweeps', async () => {
     const res = await request(app).get('/api/billing').set(auth());
     expect(res.status).toBe(200);
     const body = res.body as BillingInfo;
 
     // Settled principal only: returned 100k + legacy earned 50k.
     expect(body.volumeThisMonth).toBe(150_000);
-    expect(body.feesThisMonth).toBe(r2(150_000 * feePct()));
+    // Interest: 100 + 40 = 140; share 50% → fee 70, kept 70.
+    expect(body.interestThisMonth).toBe(140);
+    expect(body.feesThisMonth).toBe(70);
+    expect(body.keptThisMonth).toBe(70);
+    expect(body.blendedSharePct).toBe(50);
 
     // The statement lists charged fees only — never a pending/in-flight row.
     expect(body.recentFees.map(f => f.sweepId).sort()).toEqual(['sw-legacy', 'sw-settled']);
     for (const f of body.recentFees) {
-      expect(f.fee).toBe(r2(f.volume * feePct()));
-      expect(f.feePct).toBe(PLANS.find(p => p.id === billing.planId)?.feePct ?? CONFIG.platform.reportPlanFeeFallbackPct);
+      const interest = f.sweepId === 'sw-settled' ? 100 : 40;
+      const volume = f.sweepId === 'sw-settled' ? 100_000 : 50_000;
+      expect(f.interest).toBe(interest);
+      expect(f.volume).toBe(volume);
+      expect(f.sharePct).toBe(shareOf(volume));
+      expect(f.fee).toBe(r2(interest * f.sharePct / 100));
+      expect(f.net).toBe(r2(interest - f.fee));
     }
   });
 
   it('bills nothing when no sweep has settled', async () => {
     const snapshot = rows.splice(0, rows.length);
     rows.push(
-      { id: 'sw-only-pending', userId, accountId: 'a1', portfolioId: 'p1', amount: 900_000, interestAmount: 0, status: 'pending', sweptOutAt: new Date(), returnedAt: null },
-      { id: 'sw-only-cancelled', userId, accountId: 'a1', portfolioId: 'p1', amount: 700_000, interestAmount: 0, status: 'cancelled', sweptOutAt: new Date(), returnedAt: null },
+      { id: 'sw-only-pending', userId, accountId: 'a1', portfolioId: 'p1', amount: 900_000, interestAmount: 500, status: 'pending', sweptOutAt: new Date(), returnedAt: null },
+      { id: 'sw-only-cancelled', userId, accountId: 'a1', portfolioId: 'p1', amount: 700_000, interestAmount: 400, status: 'cancelled', sweptOutAt: new Date(), returnedAt: null },
     );
     try {
       const res = await request(app).get('/api/billing').set(auth());
       expect(res.status).toBe(200);
       const body = res.body as BillingInfo;
       expect(body.feesThisMonth).toBe(0);
+      expect(body.interestThisMonth).toBe(0);
+      expect(body.keptThisMonth).toBe(0);
       expect(body.volumeThisMonth).toBe(0);
+      expect(body.blendedSharePct).toBe(0);
       expect(body.recentFees).toHaveLength(0);
     } finally {
       rows.splice(0, rows.length, ...snapshot);

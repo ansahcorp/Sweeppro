@@ -195,7 +195,7 @@ export default function AdminUsers() {
                     value={planDraft ?? detail.planId}
                     onChange={setPlanDraft}
                     ariaLabel={`Plan for ${detail.email}`}
-                    options={planOptions.map(p => ({ value: p.id, label: p.name, hint: `${p.feePct}% per swept transaction` }))}
+                    options={planOptions.map(p => ({ value: p.id, label: p.name, hint: 'share of interest earned' }))}
                   />
                 </div>
                 <button

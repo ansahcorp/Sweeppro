@@ -5,8 +5,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import type { DailySettlementReport, SettlementLineItem } from '@sweeppro/shared';
 import { app } from '../index.js';
-import { db, billing, PLANS } from '../store.js';
-import { CONFIG } from '../config.js';
+import { db } from '../store.js';
 import { repoTrades } from '../repoBroker.js';
 
 let token: string;
@@ -44,10 +43,10 @@ describe('daily settlements', () => {
         expect(i.fxRate).toBe(1);
         expect(i.fxImpact).toBe(0);
       }
-      // Fees apply only to sweep principal settlements, matching billing.
+      // Fees are SweepPro's share of interest — they appear only on interest
+      // lines (sweep_interest, repo_interest, rolled repo settlements).
       if (i.fees !== 0) {
-        expect(i.source).toBe('sweep');
-        expect(i.type).toBe('sweep_settlement');
+        expect(['sweep_interest', 'repo_interest', 'repo_settlement_rolled']).toContain(i.type);
       }
       // Every item belongs to the settlement day
       expect(i.at.slice(0, 10)).toBe(body.date);
@@ -473,7 +472,8 @@ describe('settlements reconcile with the return job', () => {
   // money the user actually got back.
   const date = '2049-04-12';
   const stamp = Date.now();
-  const planFee = () => (PLANS.find(p => p.id === billing.planId)?.feePct ?? CONFIG.platform.reportPlanFeeFallbackPct) / 100;
+  // $1,000 is below the lowest share band → 50% of interest.
+  const sharePct = 50;
 
   const principal = 1_000;
   const interest = 12.5;
@@ -498,7 +498,7 @@ describe('settlements reconcile with the return job', () => {
     }
   });
 
-  it('books deployment, principal credit at the plan fee, and interest for a `returned` sweep', async () => {
+  it('books deployment, free principal credit, and shared interest for a `returned` sweep', async () => {
     const res = await request(app).get(`/api/settlements/daily?date=${date}&limit=2000`).set(auth());
     expect(res.status).toBe(200);
     const body = res.body as DailySettlementReport;
@@ -509,15 +509,17 @@ describe('settlements reconcile with the return job', () => {
     const payout = mine.find(i => i.type === 'sweep_interest');
 
     expect(deploy).toMatchObject({ direction: 'debit', gross: principal, fees: 0 });
-    expect(settle).toMatchObject({ direction: 'credit', gross: principal });
-    expect(settle!.fees).toBe(r2(principal * planFee()));
-    expect(settle!.net).toBe(r2(principal - settle!.fees));
-    expect(payout).toMatchObject({ direction: 'credit', gross: interest, fees: 0 });
+    // Principal is never shared — the settlement credit carries no fee.
+    expect(settle).toMatchObject({ direction: 'credit', gross: principal, fees: 0 });
+    expect(settle!.net).toBe(principal);
+    // The interest line carries SweepPro's share of the interest earned.
+    expect(payout).toMatchObject({ direction: 'credit', gross: interest });
+    expect(payout!.fees).toBe(r2(interest * sharePct / 100));
 
     // The summary agrees with the legs it was built from.
     expect(body.summary.credits).toBe(r2(principal + interest));
     expect(body.summary.debits).toBe(principal);
-    expect(body.summary.fees).toBe(r2(principal * planFee()));
+    expect(body.summary.fees).toBe(r2(interest * sharePct / 100));
   });
 
   it('never books a cancelled sweep as money moved', async () => {

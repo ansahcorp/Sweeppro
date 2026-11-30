@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import {
   CashPositionSnapshot, ApprovalRequest, Beneficiary, FxQuote,
   RepoSettlementCalendar, RepoSettlementItem,
-  Goal, GoalProgress,
+  Goal, GoalProgress, sweepInterestSharePct,
 } from '@sweeppro/shared';
 import { prisma } from './prisma.js';
 import { db, sha, PLANS, brandName } from './store.js';
@@ -878,7 +878,7 @@ export async function executeApprovedRequest(approval: ExecutableApproval): Prom
     const sweepTxId = `sw${Date.now()}`;
     const sweepTx = {
       id: sweepTxId, userId: requesterId, accountId, portfolioId: portfolio.id,
-      amount, interestAmount: interest, status: 'swept_out' as const, sweptOutAt: now,
+      amount, interestAmount: interest, sharePct: sweepInterestSharePct(amount), status: 'swept_out' as const, sweptOutAt: now,
       hash: sha(`sweep:${amount}:${sweepTxId}`),
     };
     // Persist through the unified layer (MySQL + memory mirror in sync).
@@ -1305,6 +1305,15 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 // ── API changelog ───────────────────────────────────────────────────────────
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
+  {
+    version: '2026-11.9', date: '2026-12-03', title: 'Revenue-share pricing — SweepPro takes a tiered share of sweep interest',
+    changes: [
+      { type: 'changed', text: 'Sweep pricing moved from fee-per-transaction to share-of-interest: SweepPro earns 50% of interest on $100k–$999k sweeps, 40% on $1M–$10M, and 30% on $10M+. The share % is locked onto each sweep at placement (SweepTransaction.sharePct) and applied only to interest actually credited at settlement — principal is never charged, and a sweep earning no interest costs nothing. Sweep-rule placements into repo venues carry the same locked share through the order → trade → rollover chain; manual repo orders bear no share.' },
+      { type: 'changed', text: 'GET /api/billing now returns the interest statement: feesThisMonth/interestThisMonth/keptThisMonth/blendedSharePct plus recentFees rows shaped { volume, interest, sharePct, fee, net }. Plan feePct is deprecated — plans now gate feature access only and no longer change pricing.' },
+      { type: 'changed', text: 'Daily settlement reports and executive/PDF reports charge fees on the interest line (sweep_interest, repo_interest, rolled repo settlements) instead of swept principal; report fee figures are the share of settled interest with a blended-share disclosure.' },
+      { type: 'deprecated', text: 'Plan.feePct, PricingSettings.largeVolumeThreshold/largeVolumeFeePct and CONFIG.platform.reportPlanFeeFallbackPct are retained for API compatibility but no longer drive billing math.' },
+    ],
+  },
   {
     version: '2026-11.8', date: '2026-12-02', title: 'API docs reorganized by service + system-settings endpoints undocumented',
     changes: [

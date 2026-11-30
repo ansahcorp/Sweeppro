@@ -3,8 +3,9 @@
 // A settlement day groups every money event that cleared for a user on that
 // UTC date:
 //   • sweeps     — sweeps deployed out that day (debit) and principal returned
-//                  the same day (credit, charged once at the plan fee, matching
-//                  the fee-per-transaction billing), plus interest payouts. A
+//                  the same day (credit — principal is never shared under
+//                  revenue-share pricing), plus interest payouts carrying
+//                  SweepPro's share of the interest earned. A
 //                  sweep that returns the same day reports BOTH legs; nothing
 //                  disappears from a past day when the status later moves on.
 //   • wallet txs — ledger operations across all settlement wallets.
@@ -26,12 +27,12 @@
 //                         omitted) + range totals, one entry per day inclusive,
 //                         for charting.
 
-import { db, billing, PLANS } from './store.js';
-import { CONFIG } from './config.js';
+import { db } from './store.js';
 import { repoTrades } from './repoBroker.js';
 import { fxMid, fxStatus } from './fx.js';
+import { sweepInterestSharePct } from '@sweeppro/shared';
 import type {
-  DailySettlementReport, DailySettlementSummary, SettlementLineItem, Plan,
+  DailySettlementReport, DailySettlementSummary, SettlementLineItem,
   SettlementRangeDay, SettlementRangeReport, SweepStatus,
 } from '@sweeppro/shared';
 
@@ -43,12 +44,14 @@ export const MAX_RANGE_DAYS = 120;
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const fin = (n: number, fallback = 0): number => (Number.isFinite(n) ? n : fallback);
-/** Fee rate for the plan in play. Callers pass the user's own plan; without
- *  one (jobs, CSV export, tests) the platform default applies. */
-const planFeePct = (plan?: Plan) => {
-  const resolved = plan ?? PLANS.find(p => p.id === billing.planId);
-  return (resolved?.feePct ?? CONFIG.platform.reportPlanFeeFallbackPct) / 100;
-};
+/** SweepPro's revenue share on a sweep's interest: the share % locked onto
+ *  the transaction at placement, with a band-table fallback for legacy rows
+ *  that predate the sharePct column. */
+const sweepSharePct = (s: { amount: number; sharePct?: number }): number =>
+  s.sharePct ?? sweepInterestSharePct(s.amount);
+/** Repo trades placed by sweep rules carry sharePct; manual repo orders do
+ *  not — the repo-trading product bears no sweep revenue share. */
+const repoSharePct = (tr: { sharePct?: number }): number => tr.sharePct ?? 0;
 
 interface ItemDraft {
   id: string;
@@ -135,8 +138,7 @@ const DEPLOYED: ReadonlySet<SweepStatus> = new Set<SweepStatus>(['swept_out', 'r
 export const SETTLED_SWEEP_STATUSES: ReadonlySet<SweepStatus> = new Set<SweepStatus>(['returned', 'earned']);
 
 /** Every money event of `date` (UTC) for the user across the three sources. */
-function collectDrafts(userId: string, date: string, plan?: Plan): ItemDraft[] {
-  const fee = planFeePct(plan);
+function collectDrafts(userId: string, date: string): ItemDraft[] {
   const drafts: ItemDraft[] = [];
 
   // ── Sweeps ──────────────────────────────────────────────────────────────────
@@ -154,21 +156,23 @@ function collectDrafts(userId: string, date: string, plan?: Plan): ItemDraft[] {
         currency: ccy, at: s.sweptOutAt, refs: { sweepId: s.id, accountId: s.accountId, portfolioId: s.portfolioId },
       });
     }
-    // Principal returned that day: settlement credit charged once at the plan fee.
+    // Principal returned that day: settlement credit. Under revenue-share
+    // pricing the principal is never charged — only interest is shared.
     if (s.returnedAt?.slice(0, 10) === date && SETTLED_SWEEP_STATUSES.has(s.status)) {
       drafts.push({
         id: `st-${s.id}-in`, source: 'sweep', type: 'sweep_settlement',
         description: 'Sweep principal settled back',
-        direction: 'credit', gross: s.amount, fees: r2(s.amount * fee),
+        direction: 'credit', gross: s.amount, fees: 0,
         currency: ccy, at: s.returnedAt, refs: { sweepId: s.id, accountId: s.accountId, portfolioId: s.portfolioId },
       });
     }
-    // Interest payout that day (separate line: fees apply only to swept principal).
+    // Interest payout that day — SweepPro's share of the interest earned is
+    // the only fee on a sweep.
     if (s.returnedAt?.slice(0, 10) === date && SETTLED_SWEEP_STATUSES.has(s.status) && s.interestAmount !== 0) {
       drafts.push({
         id: `st-${s.id}-int`, source: 'sweep', type: 'sweep_interest',
         description: 'Sweep interest credited',
-        direction: 'credit', gross: s.interestAmount, fees: 0,
+        direction: 'credit', gross: s.interestAmount, fees: r2(s.interestAmount * sweepSharePct(s) / 100),
         currency: ccy, at: s.returnedAt, refs: { sweepId: s.id, accountId: s.accountId },
       });
     }
@@ -203,14 +207,17 @@ function collectDrafts(userId: string, date: string, plan?: Plan): ItemDraft[] {
       drafts.push({
         id: `st-${tr.id}-mature`, source: 'repo', type: rolled ? 'repo_settlement_rolled' : 'repo_principal_return',
         description: `Repo ${tr.providerId} matured @ ${tr.ratePct}%${rolled ? ' — auto-rolled' : ''}`,
-        direction: 'credit', gross: rolled ? tr.amount + tr.interestAmount : tr.amount, fees: 0,
+        // Rolled positions redeploy principal + interest together — the share
+        // still applies to the interest portion of that gross.
+        direction: 'credit', gross: rolled ? tr.amount + tr.interestAmount : tr.amount,
+        fees: rolled ? r2(tr.interestAmount * repoSharePct(tr) / 100) : 0,
         currency: tr.currency, at: `${date}T00:00:00.000Z`, refs: { repoTradeId: tr.id },
       });
       if (!rolled && tr.interestAmount !== 0) {
         drafts.push({
           id: `st-${tr.id}-int`, source: 'repo', type: 'repo_interest',
           description: `Repo interest credited @ ${tr.ratePct}%`,
-          direction: 'credit', gross: tr.interestAmount, fees: 0,
+          direction: 'credit', gross: tr.interestAmount, fees: r2(tr.interestAmount * repoSharePct(tr) / 100),
           currency: tr.currency, at: `${date}T00:00:00.000Z`, refs: { repoTradeId: tr.id },
         });
       }
@@ -252,14 +259,13 @@ export function dailySettlements(
   userId: string,
   dateParam?: string,
   pagination?: SettlementPagination,
-  plan?: Plan,
 ): DailySettlementReport {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateParam ?? '')
     ? (dateParam as string)
     : new Date().toISOString().slice(0, 10);
   const limit = pagination?.limit ?? ITEM_CAP;
 
-  const drafts = collectDrafts(userId, date, plan);
+  const drafts = collectDrafts(userId, date);
   // Newest first, with a deterministic tiebreak (same-moment events order by
   // item id) so cursor paging is stable across re-requests.
   const sorted = drafts.sort((a, b) => sortKeyOf(b).localeCompare(sortKeyOf(a)));
@@ -347,8 +353,7 @@ function addSummaries(a: DailySettlementSummary, b: DailySettlementSummary): Dai
 // them as real settlements once the engine flips status).
 /** Projected settlement drafts keyed by expected UTC settlement date
  *  (dates strictly after `afterDate`, ascending). */
-function collectProjectedDrafts(userId: string, afterDate: string, plan?: Plan): Map<string, ItemDraft[]> {
-  const fee = planFeePct(plan);
+function collectProjectedDrafts(userId: string, afterDate: string): Map<string, ItemDraft[]> {
   const byDate = new Map<string, ItemDraft[]>();
   const add = (date: string, d: ItemDraft): void => {
     if (date <= afterDate) return;
@@ -368,14 +373,14 @@ function collectProjectedDrafts(userId: string, afterDate: string, plan?: Plan):
     add(date, {
       id: `st-${s.id}-out-proj`, source: 'sweep', type: 'sweep_settlement',
       description: 'Sweep principal expected back',
-      direction: 'credit', gross: s.amount, fees: r2(s.amount * fee),
+      direction: 'credit', gross: s.amount, fees: 0,
       currency: ccy, at: `${date}T00:00:00.000Z`, refs: { sweepId: s.id, accountId: s.accountId, portfolioId: s.portfolioId },
     });
     if (s.interestAmount !== 0) {
       add(date, {
         id: `st-${s.id}-int-proj`, source: 'sweep', type: 'sweep_interest',
         description: 'Sweep interest expected',
-        direction: 'credit', gross: s.interestAmount, fees: 0,
+        direction: 'credit', gross: s.interestAmount, fees: r2(s.interestAmount * sweepSharePct(s) / 100),
         currency: ccy, at: `${date}T00:00:00.000Z`, refs: { sweepId: s.id, accountId: s.accountId },
       });
     }
@@ -389,14 +394,15 @@ function collectProjectedDrafts(userId: string, afterDate: string, plan?: Plan):
     add(tr.maturityDate, {
       id: `st-${tr.id}-mature-proj`, source: 'repo', type: rolled ? 'repo_settlement_rolled' : 'repo_principal_return',
       description: `Repo ${tr.providerId} matures @ ${tr.ratePct}%${rolled ? ' — auto-rollover' : ''}`,
-      direction: 'credit', gross: rolled ? tr.amount + tr.interestAmount : tr.amount, fees: 0,
+      direction: 'credit', gross: rolled ? tr.amount + tr.interestAmount : tr.amount,
+      fees: rolled ? r2(tr.interestAmount * repoSharePct(tr) / 100) : 0,
       currency: tr.currency, at: `${tr.maturityDate}T00:00:00.000Z`, refs: { repoTradeId: tr.id },
     });
     if (!rolled && tr.interestAmount !== 0) {
       add(tr.maturityDate, {
         id: `st-${tr.id}-int-proj`, source: 'repo', type: 'repo_interest',
         description: `Repo interest expected @ ${tr.ratePct}%`,
-        direction: 'credit', gross: tr.interestAmount, fees: 0,
+        direction: 'credit', gross: tr.interestAmount, fees: r2(tr.interestAmount * repoSharePct(tr) / 100),
         currency: tr.currency, at: `${tr.maturityDate}T00:00:00.000Z`, refs: { repoTradeId: tr.id },
       });
     }
@@ -424,7 +430,7 @@ export function dailySettlementRange(
   userId: string,
   fromParam: string,
   toParam: string,
-  opts?: { projectDays?: boolean; plan?: Plan },
+  opts?: { projectDays?: boolean },
 ): SettlementRangeReport {
   const from = (fromParam as string).slice(0, 10);
   const to = (toParam as string).slice(0, 10);
@@ -439,7 +445,7 @@ export function dailySettlementRange(
   for (let ms = fromMs; ms <= toMs; ms += 86_400_000) {
     const date = new Date(ms).toISOString().slice(0, 10);
     // DST-free zone: UTC calendar days step by exactly 86,400,000 ms.
-    const daySummary = summarize(collectDrafts(userId, date, opts?.plan));
+    const daySummary = summarize(collectDrafts(userId, date));
     days.push({ date, summary: daySummary });
     totals = addSummaries(totals, daySummary);
   }
@@ -447,7 +453,7 @@ export function dailySettlementRange(
   // Forward-looking: pending sweeps + open repo maturities after `to`.
   let projectedTotals: DailySettlementSummary | undefined;
   if (projectDays) {
-    for (const [date, drafts] of [...collectProjectedDrafts(userId, to, opts?.plan).entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [date, drafts] of [...collectProjectedDrafts(userId, to).entries()].sort(([a], [b]) => a.localeCompare(b))) {
       const summary = summarize(drafts);
       days.push({ date, summary, projected: true });
       projectedTotals = addSummaries(projectedTotals ?? emptySummaryFull(), summary);
@@ -481,11 +487,11 @@ const csvCell = (v: string | number): string => {
 
 /** RFC 4180 CSV of every settlement line item on `date` (whole day, no caps
  *  worth respecting: dataset downloads page nothing). */
-export function dailySettlementCsv(userId: string, dateParam?: string, plan?: Plan): string {
+export function dailySettlementCsv(userId: string, dateParam?: string): string {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateParam ?? '')
     ? (dateParam as string)
     : new Date().toISOString().slice(0, 10);
-  const drafts = collectDrafts(userId, date, plan)
+  const drafts = collectDrafts(userId, date)
     .sort((a, b) => sortKeyOf(a).localeCompare(sortKeyOf(b))); // oldest → newest
   const rows: string[] = [
     'date,at,source,type,description,direction,currency,gross,fees,net,fx_rate,net_usd',

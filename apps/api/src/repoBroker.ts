@@ -356,6 +356,8 @@ export interface PlaceOrderInput {
   side: RepoOrderSide;
   amount: number;
   idempotencyKey?: string;
+  /** Interest-share % for sweep-rule placements; undefined on manual orders. */
+  sharePct?: number;
 }
 
 function transition(order: RepoOrder, status: RepoOrderStatus, rejectionReason?: string): RepoOrder {
@@ -427,7 +429,7 @@ function schedulePaperFill(order: RepoOrder, result: PaperFillResult): void {
  * return pending until the venue confirms. Then books trade + ledger entries.
  */
 export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: RepoOrder; error?: string }> {
-  const { userId, repoPortfolioId, side, amount, idempotencyKey } = input;
+  const { userId, repoPortfolioId, side, amount, idempotencyKey, sharePct } = input;
   const existing = idempotencyKey ? repoOrders.find(o => o.idempotencyKey === idempotencyKey && o.userId === userId) : undefined;
   if (existing) return { order: existing };   // idempotent replay
 
@@ -472,7 +474,7 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
     id, userId, repoPortfolioId: portfolio.id, portfolioId: portfolio.id, providerId: conn.provider,
     providerOrderId: undefined, side, amount, currency: portfolio.currency,
     termDays, expectedRatePct: expectedRate,
-    status: 'drafted', idempotencyKey,
+    status: 'drafted', idempotencyKey, sharePct,
     createdAt: nowIso(), updatedAt: nowIso(), hash: 'pending',
   };
   repoOrders.push(order);
@@ -558,6 +560,7 @@ function bookTrade(order: RepoOrder): RepoTrade {
     counterparty: undefined, side: order.side,
     openDate: nowIso().slice(0, 10), maturityDate,
     amount: order.amount, currency: order.currency, ratePct: order.expectedRatePct, interestAmount: interest,
+    sharePct: order.sharePct,
     collateralValue: order.amount, marginCallAmount: 0, status: 'open', createdAt: nowIso(), hash: sha(`${order.id}|${order.amount}|${order.expectedRatePct}|${maturityDate}`),
   };
   repoTrades.push(trade);
@@ -621,6 +624,7 @@ function bookRolloverTrade(userId: string, prev: RepoTrade, rolledAmount: number
     side: prev.side,
     openDate: nowIso().slice(0, 10), maturityDate,
     amount: rolledAmount, currency: prev.currency, ratePct: rate, interestAmount: interest,
+    sharePct: prev.sharePct,
     collateralValue: rolledAmount, marginCallAmount: 0, status: 'open', createdAt: nowIso(),
     autoRollover: true, rolledIntoTradeId: undefined, rolloverCount: (prev.rolloverCount ?? 0) + 1,
     previousTradeId: prev.id,

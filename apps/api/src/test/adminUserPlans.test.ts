@@ -73,12 +73,12 @@ describe('adminPlanChange', () => {
 });
 
 describe('planChangeNotice', () => {
-  it('names the new plan, its rate and the administrator who acted', () => {
+  it('names the new plan, the acting administrator, and the pricing note', () => {
     const n = planChangeNotice({ name: 'Enterprise', feePct: 0.05 }, 'Ada Lovelace');
     expect(n.title).toBe('Plan changed to Enterprise');
     expect(n.detail).toContain('Ada Lovelace');
     expect(n.detail).toContain('Enterprise');
-    expect(n.detail).toContain('0.05% per swept transaction');
+    expect(n.detail).toContain('share of interest');
     expect(n.detail).toMatch(/effective immediately/);
     expect(n.emailText).toContain('Ada Lovelace');
   });

@@ -214,6 +214,9 @@ model SweepTransaction {
   portfolioId    String
   amount         Decimal         @db.Decimal(18, 2)
   interestAmount Decimal         @default(0) @db.Decimal(10, 4)
+  // Interest-share % locked at placement (SWEEP_INTEREST_SHARE_TIERS);
+  // null on legacy rows — settlement falls back to the band lookup.
+  sharePct       Decimal?        @db.Decimal(6, 4)
   status         SweepStatus     @default(pending)
   sweptOutAt     DateTime        @default(now())
   returnedAt     DateTime?
