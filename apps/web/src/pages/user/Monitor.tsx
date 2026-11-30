@@ -218,7 +218,7 @@ export default function Monitor() {
                   </div>
                   <div className="mt-1 font-heading text-lg font-bold tabular-nums">{fmtMoney(p.repoOutstanding, p.currency)}</div>
                   <div className="text-[11px] text-muted">
-                    {p.openTrades} open · accruing {fmtMoney(p.accruedInterest, p.currency)}
+                    {p.openTrades} open · accruing {fmtMoney(p.accruedInterest, p.currency, 2)}
                     {p.nextMaturityAt && <> · next {new Date(p.nextMaturityAt).toLocaleDateString()}</>}
                   </div>
                 </div>
@@ -367,7 +367,7 @@ export default function Monitor() {
               {[
                 ['Transaction ID', detail.transaction.id],
                 ['Amount', fmtMoney(detail.transaction.amount)],
-                ['Interest', fmtMoney(detail.transaction.interestAmount)],
+                ['Interest', fmtMoney(detail.transaction.interestAmount, 'USD', 2)],
                 ['Source', accounts?.find(a => a.id === detail.transaction.accountId)
                   ? `${accounts.find(a => a.id === detail.transaction.accountId)!.institutionName} ••${accounts.find(a => a.id === detail.transaction.accountId)!.mask}` : '—'],
                 ['Destination', portfolios?.find(p => p.id === detail.transaction.portfolioId)?.name ?? '—'],

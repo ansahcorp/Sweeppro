@@ -331,8 +331,8 @@ export default function Wallets() {
                     {m.note && <span className="block text-xs text-muted">{m.note}</span>}
                   </Td>
                   <Td className="font-semibold tabular-nums">
-                    {fmtMoney(m.amount + (m.interestAmount ?? 0), m.currency)}
-                    {(m.feeAmount ?? 0) > 0 && <span className="block text-[11px] font-normal text-muted">incl. {fmtMoney(m.feeAmount, m.feeCurrency)} bank fee</span>}
+                    {fmtMoney(m.amount + (m.interestAmount ?? 0), m.currency, 2)}
+                    {(m.feeAmount ?? 0) > 0 && <span className="block text-[11px] font-normal text-muted">incl. {fmtMoney(m.feeAmount, m.feeCurrency, 2)} bank fee</span>}
                   </Td>
                   <Td>
                     <Badge tone={m.status === 'settled' ? 'green' : m.status === 'instructed' ? 'gold' : 'red'}>{m.status}</Badge>

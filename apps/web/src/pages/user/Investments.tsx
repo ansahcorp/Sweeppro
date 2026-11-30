@@ -117,7 +117,7 @@ export default function Investments() {
               )}
             </div>
             <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="font-heading text-lg font-bold tabular-nums">{fmtMoney(q.price, q.currency ?? 'USD')}</span>
+              <span className="font-heading text-lg font-bold tabular-nums">{fmtMoney(q.price, q.currency ?? 'USD', 2)}</span>
               <span className="text-[10px] text-muted">{q.currency ?? ''}{q.assetClass ? ` · ${q.assetClass}` : ''}</span>
             </div>
           </div>
@@ -182,8 +182,8 @@ export default function Investments() {
                     <Td className="font-bold">{p.symbol}</Td>
                     <Td className="text-muted">{p.exchange ?? '—'}</Td>
                     <Td className="text-right tabular-nums">{p.quantity}</Td>
-                    <Td className="text-right tabular-nums">{fmtMoney(p.price, p.currency)}</Td>
-                    <Td className="text-right font-semibold tabular-nums">{fmtMoney(p.value, p.currency)}</Td>
+                    <Td className="text-right tabular-nums">{fmtMoney(p.price, p.currency, 2)}</Td>
+                    <Td className="text-right font-semibold tabular-nums">{fmtMoney(p.value, p.currency, 2)}</Td>
                     <Td className={`text-right font-bold tabular-nums ${((p.changePct ?? 0) >= 0 ? 'text-ok' : 'text-bad')}`}>
                       {p.changePct != null ? `${(p.changePct ?? 0) >= 0 ? '+' : ''}${p.changePct}%` : '—'}
                     </Td>

@@ -92,7 +92,7 @@ export default function CashPosition() {
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Accrued interest</div>
-              <div className="mt-1 font-heading text-xl font-bold tabular-nums text-accent">{fmtMoney(snap.repo.accruedInterest)}</div>
+              <div className="mt-1 font-heading text-xl font-bold tabular-nums text-accent">{fmtMoney(snap.repo.accruedInterest, 'USD', 2)}</div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted">Open trades</div>

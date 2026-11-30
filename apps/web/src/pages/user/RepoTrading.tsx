@@ -170,7 +170,7 @@ export default function RepoTrading() {
       <div className="mb-6 grid gap-4 md:grid-cols-3">
         <StatCard label="Repo principal outstanding" value={fmtMoney(summary.outstanding)} sub={`${(positions.data ?? []).filter(p => p.openTrades > 0).length} venue(s) with open trades`} />
         <StatCard label="Deployable cash (idle USD)" value={fmtMoney(summary.cash)} sub="Uninvested USD balances · per-venue caps apply" />
-        <StatCard label="Accrued interest (open trades)" value={fmtMoney(summary.accrued, 'USD')} sub={risk.data ? `effective ${risk.data.effectiveRatePct}% vs market ${risk.data.marketRatePct}% (${risk.data.deltaBps >= 0 ? '+' : ''}${risk.data.deltaBps} bps)` : undefined} />
+        <StatCard label="Accrued interest (open trades)" value={fmtMoney(summary.accrued, 'USD', 2)} sub={risk.data ? `effective ${risk.data.effectiveRatePct}% vs market ${risk.data.marketRatePct}% (${risk.data.deltaBps >= 0 ? '+' : ''}${risk.data.deltaBps} bps)` : undefined} />
       </div>
 
       {/* Tabs */}
@@ -338,7 +338,7 @@ export default function RepoTrading() {
                   {risk.data.upcomingMaturities.map((m, i) => (
                     <li key={i} className="flex justify-between">
                       <span className="text-muted">{fmtDate(m.at)} · {m.providerId.toUpperCase()}</span>
-                      <span className="tabular-nums">{fmtMoney(m.amount)}</span>
+                      <span className="tabular-nums">{fmtMoney(m.amount, 'USD', 2)}</span>
                     </li>
                   ))}
                 </ul>

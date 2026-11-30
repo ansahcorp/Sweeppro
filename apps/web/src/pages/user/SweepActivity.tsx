@@ -95,7 +95,7 @@ export default function SweepActivity() {
                   <Td className="tabular-nums text-xs">{t.id}</Td>
                   <Td className="font-semibold">{fmtMoney(t.amount)}</Td>
                   <Td>{direction(t.status)}</Td>
-                  <Td className="text-muted">{t.interestAmount ? fmtMoney(t.interestAmount) : '—'}</Td>
+                  <Td className="text-muted">{t.interestAmount ? fmtMoney(t.interestAmount, 'USD', 2) : '—'}</Td>
                   <Td className="text-muted">{accountLabel(t.accountId)}</Td>
                   <Td className="text-muted">{portfolioLabel(t.portfolioId)}</Td>
                   <Td className="text-muted">{ruleLabel(t.ruleId)}</Td>
@@ -126,7 +126,7 @@ export default function SweepActivity() {
               {[
                 ['Amount', fmtMoney(detail.amount)],
                 ['Direction', dirText(detail.status)],
-                ['Interest', detail.interestAmount ? fmtMoney(detail.interestAmount) : '—'],
+                ['Interest', detail.interestAmount ? fmtMoney(detail.interestAmount, 'USD', 2) : '—'],
                 ['Account', accountLabel(detail.accountId)],
                 ['Portfolio', portfolioLabel(detail.portfolioId)],
                 ['Rule', ruleLabel(detail.ruleId)],

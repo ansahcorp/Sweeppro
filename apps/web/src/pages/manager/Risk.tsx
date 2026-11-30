@@ -126,7 +126,7 @@ export default function Risk() {
             </div>
             <div className="flex gap-4 text-sm">
               <span className="text-muted">Outstanding <b className="tabular-nums">{fmtMoney(repoRisk.totals.outstanding)}</b></span>
-              <span className="text-muted">Accrued <b className="tabular-nums">{fmtMoney(repoRisk.totals.accrued)}</b></span>
+              <span className="text-muted">Accrued <b className="tabular-nums">{fmtMoney(repoRisk.totals.accrued, 'USD', 2)}</b></span>
               <Badge tone={repoRisk.totals.simulatedSharePct === 100 ? 'blue' : repoRisk.totals.simulatedSharePct > 0 ? 'gold' : 'green'}>
                 {repoRisk.totals.simulatedSharePct === 0 ? 'all live venues' : `${repoRisk.totals.simulatedSharePct}% simulated books`}
               </Badge>
@@ -154,7 +154,7 @@ export default function Risk() {
                     <td className={`px-3 py-3 tabular-nums text-sm ${c.risk.deltaBps >= 0 ? 'text-ok' : 'text-bad'}`}>{c.risk.deltaBps >= 0 ? '+' : ''}{c.risk.deltaBps} bps</td>
                     <td className="px-3 py-3 text-sm text-muted">
                       {c.risk.upcomingMaturities[0]
-                        ? `${new Date(c.risk.upcomingMaturities[0].at).toLocaleDateString()} · ${fmtMoney(c.risk.upcomingMaturities[0].amount)}`
+                        ? `${new Date(c.risk.upcomingMaturities[0].at).toLocaleDateString()} · ${fmtMoney(c.risk.upcomingMaturities[0].amount, 'USD', 2)}`
                         : '—'}
                     </td>
                   </tr>

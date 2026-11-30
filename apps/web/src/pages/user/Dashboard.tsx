@@ -140,7 +140,7 @@ export default function Dashboard() {
           <StatCard label="Total Funds Swept" value={fmtMoney(summary.totalSwept)} sub="Current cycle" icon="⇄" spark={<Sparkline data={earningsSpark} />} />
         </Reveal>
         <Reveal variant="scale-in" delay={100}>
-          <StatCard label="Interest Earned (MTD)" value={fmtMoney(summary.interestMtd)} sub={`YTD ${fmtMoney(summary.ytdEarnings)}`} icon="✦" />
+          <StatCard label="Interest Earned (MTD)" value={fmtMoney(summary.interestMtd, 'USD', 2)} sub={`YTD ${fmtMoney(summary.ytdEarnings, 'USD', 2)}`} icon="✦" />
         </Reveal>
         <Reveal variant="scale-in" delay={200}>
           <StatCard label="Active Portfolios" value={String(summary.activePortfolios)} sub={`${summary.activeRules} active rules`} icon="❖" />
@@ -380,7 +380,7 @@ export default function Dashboard() {
                     </Td>
                     <Td className="font-semibold">
                       {fmtMoney(s.amount)}
-                      {s.interestAmount > 0 && <span className="block text-xs text-accent">+{fmtMoney(s.interestAmount)} interest</span>}
+                      {s.interestAmount > 0 && <span className="block text-xs text-accent">+{fmtMoney(s.interestAmount, 'USD', 2)} interest</span>}
                     </Td>
                     <Td className="text-muted">{portfolios?.find(p => p.id === s.portfolioId)?.name ?? '—'}</Td>
                     <Td><StateBadge lifecycle="sweep" state={s.status} /></Td>
@@ -448,8 +448,8 @@ export default function Dashboard() {
           <ul className="space-y-2">
             {[
               ['Total swept (current cycle)', fmtMoney(summary.totalSwept)],
-              ['Interest earned MTD', fmtMoney(summary.interestMtd)],
-              ['Interest earned YTD', fmtMoney(summary.ytdEarnings)],
+              ['Interest earned MTD', fmtMoney(summary.interestMtd, 'USD', 2)],
+              ['Interest earned YTD', fmtMoney(summary.ytdEarnings, 'USD', 2)],
               ['Projected annual yield', fmtMoney(summary.projectedAnnualYield)],
               ['Active portfolios', String(summary.activePortfolios)],
             ].map(([k, v]) => (
@@ -468,8 +468,8 @@ export default function Dashboard() {
                   `Generated: ${new Date().toLocaleString()}`,
                   '',
                   `Total swept (current cycle): ${fmtMoney(summary.totalSwept)}`,
-                  `Interest MTD: ${fmtMoney(summary.interestMtd)}`,
-                  `Interest YTD: ${fmtMoney(summary.ytdEarnings)}`,
+                  `Interest MTD: ${fmtMoney(summary.interestMtd, 'USD', 2)}`,
+                  `Interest YTD: ${fmtMoney(summary.ytdEarnings, 'USD', 2)}`,
                   `Projected annual yield: ${fmtMoney(summary.projectedAnnualYield)}`,
                   `Active portfolios: ${summary.activePortfolios}`,
                 ];

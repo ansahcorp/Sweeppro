@@ -2,8 +2,8 @@ import { ReactNode, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { GlyphIcon } from './icons';
 
-export function fmtMoney(n: number, currency = 'USD'): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+export function fmtMoney(n: number, currency = 'USD', decimals = 0): string {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: decimals }).format(n);
 }
 
 /** Short money shorthand for tight card layouts: 700.85K, 98.19M, 4.58B, $1,250.

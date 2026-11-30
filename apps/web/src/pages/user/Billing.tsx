@@ -60,9 +60,9 @@ export default function Billing() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Blended Share Rate" value={`${billing.blendedSharePct.toFixed(2)}%`} sub="Of interest earned, MTD" icon="◫" />
-        <StatCard label="Interest Earned (MTD)" value={fmtMoney(billing.interestThisMonth)} sub="Across settled sweeps" icon="⇄" />
-        <StatCard label="SweepPro Fee (MTD)" value={fmtMoney(billing.feesThisMonth)} sub="Our share of that interest" icon="◈" />
-        <StatCard label="Interest You Kept" value={fmtMoney(billing.keptThisMonth)} sub="Yours after our share" icon="≑" />
+        <StatCard label="Interest Earned (MTD)" value={fmtMoney(billing.interestThisMonth, 'USD', 2)} sub="Across settled sweeps" icon="⇄" />
+        <StatCard label="SweepPro Fee (MTD)" value={fmtMoney(billing.feesThisMonth, 'USD', 2)} sub="Our share of that interest" icon="◈" />
+        <StatCard label="Interest You Kept" value={fmtMoney(billing.keptThisMonth, 'USD', 2)} sub="Yours after our share" icon="≑" />
       </div>
 
       {/* Share tiers */}
@@ -165,9 +165,9 @@ export default function Billing() {
                   <Td className="tabular-nums text-xs">{f.sweepId}</Td>
                   <Td className="font-semibold">{fmtMoney(f.volume)}</Td>
                   <Td className="text-muted">{f.sharePct.toFixed(0)}%</Td>
-                  <Td>{fmtMoney(f.interest)}</Td>
-                  <Td className="font-semibold text-accent2">{fmtMoney(f.fee)}</Td>
-                  <Td className="font-semibold text-accent">{fmtMoney(f.net)}</Td>
+                  <Td>{fmtMoney(f.interest, 'USD', 2)}</Td>
+                  <Td className="font-semibold text-accent2">{fmtMoney(f.fee, 'USD', 2)}</Td>
+                  <Td className="font-semibold text-accent">{fmtMoney(f.net, 'USD', 2)}</Td>
                 </tr>
               ))}
             </tbody>

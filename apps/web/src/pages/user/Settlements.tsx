@@ -333,13 +333,13 @@ export default function Settlements() {
                         : <span className="inline-flex items-center gap-0.5"><ArrowDown className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />out</span>}
                     </Badge>
                   </Td>
-                  <Td className="text-right tabular-nums">{fmtMoney(i.gross, i.currency)}</Td>
-                  <Td className="tabular-nums text-muted">{i.fees ? fmtMoney(i.fees, i.currency) : '—'}</Td>
-                  <Td className="text-right font-semibold tabular-nums">{fmtMoney(i.net, i.currency)}</Td>
+                  <Td className="text-right tabular-nums">{fmtMoney(i.gross, i.currency, 2)}</Td>
+                  <Td className="tabular-nums text-muted">{i.fees ? fmtMoney(i.fees, i.currency, 2) : '—'}</Td>
+                  <Td className="text-right font-semibold tabular-nums">{fmtMoney(i.net, i.currency, 2)}</Td>
                   <Td className="text-right tabular-nums text-muted">
                     {i.currency === 'USD'
-                      ? fmtMoney(i.netUsd)
-                      : `${fmtMoney(i.netUsd)} · @${i.fxRate}`}
+                      ? fmtMoney(i.netUsd, 'USD', 2)
+                      : `${fmtMoney(i.netUsd, 'USD', 2)} · @${i.fxRate}`}
                   </Td>
                 </tr>
               ))}
