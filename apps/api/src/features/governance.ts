@@ -24,6 +24,7 @@ import { logger } from '../logger.js';
 // All platformSetting reads/writes go through kv helpers: they carry the dead-DB
 // circuit breaker + timeout, so a down database degrades instead of hanging.
 import { kvGet, kvSet, withDbTimeout } from '../kv.js';
+import { fmtMoney } from '../moneyFmt.js';
 
 type Aug = Request & { userId?: string; role?: string };
 
@@ -186,7 +187,7 @@ governanceRouter.post('/api/escrow/holds', authOf, async (req: Aug, res: Respons
   }
   await syncWalletEscrowMirror(walletId);
   appendAuditGovernance(req.userId!, 'escrow.hold.created', 'escrow_hold', r.id);
-  notifyGovernance(req.userId!, 'Escrow hold created', `${amount.toLocaleString()} ${wallet.currency} held${milestones.length ? ` against ${milestones.length} milestone(s)` : ''}.`);
+  notifyGovernance(req.userId!, 'Escrow hold created', `${fmtMoney(amount, wallet.currency)} held${milestones.length ? ` against ${milestones.length} milestone(s)` : ''}.`);
   res.status(201).json(plain(r));
 });
 
@@ -230,7 +231,7 @@ governanceRouter.post('/api/escrow/holds/:id/release', authOf, async (req: Aug, 
           userId: hold.userId, kind: 'escrow_release_variance', source: 'governance_ledger',
           entity: 'wallet', entityId: hold.walletId,
           expected: books, actual: wallet0.escrowBalance, currency: hold.currency || 'USD',
-          detail: `Escrow release pre-check: mirror shows ${wallet0.escrowBalance.toLocaleString('en-US')} but active holds sum to ${books.toLocaleString('en-US')} (drift ${drift >= 0 ? '+' : ''}${drift.toLocaleString('en-US')}) on hold ${hold.id}`,
+          detail: `Escrow release pre-check: mirror shows ${fmtMoney(wallet0.escrowBalance, hold.currency, 2)} but active holds sum to ${fmtMoney(books, hold.currency, 2)} (drift ${drift >= 0 ? '+' : '−'}${fmtMoney(Math.abs(drift), hold.currency, 2)}) on hold ${hold.id}`,
         });
       }
     }
@@ -287,7 +288,7 @@ governanceRouter.post('/api/escrow/holds/:id/release', authOf, async (req: Aug, 
   }), 'escrow release update');
   await syncWalletEscrowMirror(hold.walletId);
   appendAuditGovernance(req.userId!, 'escrow.hold.released', 'escrow_hold', hold.id);
-  notifyGovernance(req.userId!, 'Escrow released', `${release.toLocaleString()} ${hold.currency} released${nextState === 'released' ? ' — hold fully closed.' : ` — ${remaining.toLocaleString()} still held.`}`);
+  notifyGovernance(req.userId!, 'Escrow released', `${fmtMoney(release, hold.currency)} released${nextState === 'released' ? ' — hold fully closed.' : ` — ${fmtMoney(remaining, hold.currency)} still held.`}`);
   pushSseGovernance(req.userId!, 'escrow', { id: hold.id, state: nextState, released: release });
   res.json({ ok: true, released: release, remaining, state: nextState });
 });
@@ -313,7 +314,7 @@ export async function expireEscrowHolds(): Promise<number> {
       const holdMi = holdInstructionFor(hold.id);
       if (holdMi) reverseInstruction(holdMi, 'escrow hold expired');
       appendAuditGovernance(hold.userId, 'escrow.hold.expired', 'escrow_hold', hold.id);
-      notifyGovernance(hold.userId, 'Escrow hold expired', `${remaining.toLocaleString()} ${hold.currency} reservation released — funds remain in your bank account (expiry policy).`);
+      notifyGovernance(hold.userId, 'Escrow hold expired', `${fmtMoney(remaining, hold.currency)} reservation released — funds remain in your bank account (expiry policy).`);
     }
     await prisma.escrowHold.update({ where: { id: hold.id }, data: { state: 'expired', amount: 0 } }).catch(() => {});
     await syncWalletEscrowMirror(hold.walletId);

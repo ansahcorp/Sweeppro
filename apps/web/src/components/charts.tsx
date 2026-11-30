@@ -4,11 +4,12 @@ import { fmtMoney } from './ui';
 
 /* ---------- Shared chart theme: flat, axis-free, mock-style ---------- */
 
-export function GlassTooltip({ active, payload, label, money }: {
+export function GlassTooltip({ active, payload, label, money, moneyDecimals = 2 }: {
   active?: boolean;
   payload?: { name?: string; value?: number | string; color?: string }[];
   label?: string | number;
   money?: boolean;
+  moneyDecimals?: number;
 }) {
   if (!active || !payload?.length) return null;
   return (
@@ -19,7 +20,7 @@ export function GlassTooltip({ active, payload, label, money }: {
           <span className="h-2 w-2 rounded-full" style={{ background: p.color ?? 'rgb(var(--c-accent))' }} />
           <span className="text-muted">{p.name}</span>
           <span className="ml-auto font-semibold">
-            {typeof p.value === 'number' && money ? fmtMoney(p.value) : p.value}
+            {typeof p.value === 'number' && money ? fmtMoney(p.value, 'USD', moneyDecimals) : p.value}
           </span>
         </div>
       ))}

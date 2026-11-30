@@ -229,7 +229,7 @@ export default function Wallets() {
               {msWallet.data.fund && (
                 <span className="text-right">
                   <span className="block tabular-nums text-xs">{msWallet.data.fund.symbol}</span>
-                  {msWallet.data.fund.price != null && <span className="block text-xs text-muted">NAV {fmtMoney(msWallet.data.fund.price, 'USD')}</span>}
+                  {msWallet.data.fund.price != null && <span className="block text-xs text-muted">NAV {fmtMoney(msWallet.data.fund.price, 'USD', 2)}</span>}
                 </span>
               )}
             </div>
@@ -413,7 +413,7 @@ export default function Wallets() {
               <p className="rounded-[10px] bg-raised px-3 py-2.5 text-xs text-muted">
                 Basket: <span className="tabular-nums">{msWallet.data.fund.symbol}</span>
                 {msWallet.data.fund.name ? ` — ${msWallet.data.fund.name}` : ''}
-                {msWallet.data.fund.price != null ? ` · NAV ${fmtMoney(msWallet.data.fund.price, 'USD')}` : ''}
+                {msWallet.data.fund.price != null ? ` · NAV ${fmtMoney(msWallet.data.fund.price, 'USD', 2)}` : ''}
                 {msWallet.data.fund.tradable ? ' · OMS-tradable' : ' · NAV subscription'}
               </p>
             )}

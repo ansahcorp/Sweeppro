@@ -21,7 +21,7 @@ export function fmtMoneyShort(n: number | string, currency = 'USD', digits = 2):
   if (abs >= 1e9) return `${sign}${prefix}${(abs / 1e9).toFixed(digits)}B`;
   if (abs >= 1e6) return `${sign}${prefix}${(abs / 1e6).toFixed(digits)}M`;
   if (abs >= 1e3) return `${sign}${prefix}${(abs / 1e3).toFixed(digits)}K`;
-  return `${sign}${prefix}${Math.round(abs).toLocaleString('en-US')}`;
+  return `${sign}${prefix}${abs.toLocaleString('en-US', { maximumFractionDigits: digits })}`;
 }
 
 export function fmtDate(iso: string): string {

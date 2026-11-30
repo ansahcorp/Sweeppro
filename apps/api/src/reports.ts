@@ -343,7 +343,7 @@ function buildRecommendations(d: ReportData): Recommendation[] {
     out.push({
       priority: 'high',
       title: `Deploy idle cash — ${usd(d.idleCash)} earning nothing`,
-      detail: `USD balances exceed currently deployed funds by ${usd(d.idleCash)}. At the blended portfolio APY of ${pct(d.byPortfolio.reduce((s, x) => s + x.apy * x.share, 0) || 0.05)}, each 30 idle days forgoes roughly ${usd(d.idleCash * 0.05 * 30 / 365)}. Consider lowering sweep thresholds or adding a rule for the affected account.`,
+      detail: `USD balances exceed currently deployed funds by ${usd(d.idleCash)}. At the blended portfolio APY of ${pct(d.byPortfolio.reduce((s, x) => s + x.apy * x.share, 0) || 0.05)}, each 30 idle days forgoes roughly ${usd(d.idleCash * 0.05 * 30 / 365, 2)}. Consider lowering sweep thresholds or adding a rule for the affected account.`,
     });
   }
   if (d.riskFlag?.startsWith('Concentration')) {
@@ -382,7 +382,7 @@ function buildRecommendations(d: ReportData): Recommendation[] {
     out.push({
       priority: 'low',
       title: 'Fee drag exceeds 15% of interest earned',
-      detail: `Fees of ${usd(d.fees)} consumed ${pct(effectiveFeeDrag)} of gross interest (${usd(d.interest)}). Larger sweeps qualify for a lower share tier — consolidating deployments into bigger sweeps reduces the blended rate.`,
+      detail: `Fees of ${usd(d.fees, 2)} consumed ${pct(effectiveFeeDrag)} of gross interest (${usd(d.interest, 2)}). Larger sweeps qualify for a lower share tier — consolidating deployments into bigger sweeps reduces the blended rate.`,
     });
   }
   if (!out.length) {
@@ -456,11 +456,11 @@ function execNarrative(input: ReportWindowInput, d: ReportData): string[] {
   const unsettled = d.exceptions.length;
   const bottom = d.idleCash > 250_000
     ? `Bottom line: ${usd(d.idleCash)} of USD cash remains idle and is the largest immediate opportunity; ` +
-      `${usd(d.interest, 2)} of interest was earned on deployed funds after ${usd(d.fees)} in fees.`
+      `${usd(d.interest, 2)} of interest was earned on deployed funds after ${usd(d.fees, 2)} in fees.`
     : unsettled > 0
-      ? `Bottom line: ${usd(d.interest, 2)} earned on deployed funds after ${usd(d.fees)} in fees; ` +
+      ? `Bottom line: ${usd(d.interest, 2)} earned on deployed funds after ${usd(d.fees, 2)} in fees; ` +
         `${unsettled} sweep${unsettled === 1 ? '' : 's'} remain${unsettled === 1 ? 's' : ''} unsettled and warrant monitoring${failedCount ? `, including ${failedCount} failure${failedCount === 1 ? '' : 's'}` : ''}.`
-      : `Bottom line: ${usd(d.interest, 2)} earned on deployed funds after ${usd(d.fees)} in fees; ` +
+      : `Bottom line: ${usd(d.interest, 2)} earned on deployed funds after ${usd(d.fees, 2)} in fees; ` +
         `deployment is efficient and no outliers were detected in this window.`;
   paras.push(bottom);
 
@@ -485,7 +485,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     `  Total volume swept:       ${usd(d.volume)}`,
     `  Interest earned:          ${usd(d.interest, 2)}`,
     `  Annualized yield (net):   ${pct(d.annualizedYield, 2)}`,
-    `  Fees charged:             ${usd(d.fees)} (${d.sharePct.toFixed(2)}% blended share of settled interest)`,
+    `  Fees charged:             ${usd(d.fees, 2)} (${d.sharePct.toFixed(2)}% blended share of settled interest)`,
     `  Idle USD cash (current):  ${usd(d.idleCash)}`,
     `  Non-USD balances (excl.): ${d.nonUsd.map(n => `${n.currency} ${Math.round(n.balance).toLocaleString()}`).join(', ') || 'none'}`,
   );
@@ -520,10 +520,10 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     lines.push(`  ${pad('Portfolio', 30)}${padL('Volume', 14)}${padL('Interest', 12)}${padL('Earned APY*', 11)}${padL('Target APY', 12)}`);
     for (const p of d.byPortfolio) {
       const earned = p.amount > 0 ? (p.interest / p.amount) * (annualDays / winDays) : 0;
-      lines.push(`  ${pad(p.name.slice(0, 28), 30)}${padL(usd(p.amount), 14)}${padL(usd(p.interest, 0), 12)}${padL(pct(earned, 2), 11)}${padL(pct(p.apy, 2), 12)}`);
+      lines.push(`  ${pad(p.name.slice(0, 28), 30)}${padL(usd(p.amount), 14)}${padL(usd(p.interest, 2), 12)}${padL(pct(earned, 2), 11)}${padL(pct(p.apy, 2), 12)}`);
     }
     const blended = d.volume > 0 ? d.interest / d.volume * (annualDays / winDays) : 0;
-    lines.push(`  ${pad('BLENDED', 30)}${padL(usd(d.volume), 14)}${padL(usd(d.interest, 0), 12)}${padL(pct(blended, 2), 11)}${padL(pct(d.byPortfolio.reduce((s, x) => s + x.apy * x.share, 0), 2), 12)}`);
+    lines.push(`  ${pad('BLENDED', 30)}${padL(usd(d.volume), 14)}${padL(usd(d.interest, 2), 12)}${padL(pct(blended, 2), 11)}${padL(pct(d.byPortfolio.reduce((s, x) => s + x.apy * x.share, 0), 2), 12)}`);
     lines.push(`  * Earned APY annualizes window interest over ${winDays} days at ${annualDays} days/year. SOFR-backed MMFs averaged ~4.8–5.3% during 2025–2026; compare against your policy benchmark.`);
 
     lines.push('', '3. PORTFOLIO ALLOCATION & CAPACITY');
@@ -547,7 +547,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
 
     lines.push('', '6. FEES & COSTS');
     lines.push(`  Blended interest share:  ${d.sharePct.toFixed(2)}%`);
-    lines.push(`  Fees charged in window:   ${usd(d.fees)}`);
+    lines.push(`  Fees charged in window:   ${usd(d.fees, 2)}`);
     lines.push(`  Effective fee drag:       ${d.interest > 0 ? pct(d.fees / d.interest) + ' of gross interest' : 'n/a (no interest earned)'}`);
     lines.push(`  Net interest after fees:  ${usd(Math.max(0, d.interest - d.fees), 2)}`);
 
@@ -576,7 +576,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     lines.push(`  Payer:                  ${brandName()} Capital (interest payer of record)`);
     lines.push(`  Interest income:        ${usd(d.interest, 2)}`);
     lines.push(`  Federal withholding:    $0.00 (not withheld — provide W-9 to your advisor)`);
-    lines.push(`  Fees paid:              ${usd(d.fees)} (deductible where applicable)`);
+    lines.push(`  Fees paid:              ${usd(d.fees, 2)} (deductible where applicable)`);
     lines.push(`  Reportable accounts:    ${new Set(d.mine.map(s => s.accountId)).size}`);
     lines.push('', '  INTEREST BY PORTFOLIO');
     for (const p of d.byPortfolio) {
@@ -672,7 +672,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     lines.push(`  ${pad('Sweeps executed', 26)}${padL(String(d.mine.length), 16)}${padL(String(prevMine.length), 16)}${padL(wow(d.mine.length, prevMine.length), 14)}`);
     lines.push(`  ${pad('Volume swept', 26)}${padL(usd(d.volume), 16)}${padL(usd(prevVolume), 16)}${padL(wow(d.volume, prevVolume), 14)}`);
     lines.push(`  ${pad('Interest earned', 26)}${padL(usd(d.interest, 2), 16)}${padL(usd(prevInterest, 2), 16)}${padL(wow(d.interest, prevInterest), 14)}`);
-    lines.push(`  ${pad('Fees charged', 26)}${padL(usd(d.fees), 16)}${padL(usd(prevFees), 16)}${padL(wow(d.fees, prevFees), 14)}`);
+    lines.push(`  ${pad('Fees charged', 26)}${padL(usd(d.fees, 2), 16)}${padL(usd(prevFees, 2), 16)}${padL(wow(d.fees, prevFees), 14)}`);
     const curAccounts = new Set(d.mine.map(s => s.accountId)).size;
     const prevAccounts = new Set(prevMine.map(s => s.accountId)).size;
     lines.push(`  ${pad('Accounts swept', 26)}${padL(String(curAccounts), 16)}${padL(String(prevAccounts), 16)}${padL(wow(curAccounts, prevAccounts), 14)}`);
@@ -1284,7 +1284,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
       { label: 'Settled volume', value: usd(d.settledVolume) },
       { label: 'Interest earned', value: usd(d.interest, 2) },
       { label: 'Annualized yield', value: pct(d.annualizedYield, 2) },
-      { label: 'Fees charged', value: usd(d.fees) },
+      { label: 'Fees charged', value: usd(d.fees, 2) },
       { label: 'Idle USD cash', value: usd(d.idleCash), warn: d.idleCash > 250_000 },
       ...(d.prevVolume > 0 || d.prevInterest > 0 ? [
         { label: 'Volume vs prior period', value: deltaPct(d.volume, d.prevVolume) },
@@ -1346,9 +1346,9 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
       sectionHeading(ctx, nextSec(), 'Performance & benchmark');
       const perfRows = d.byPortfolio.map(p => {
         const earned = p.amount > 0 ? (p.interest / p.amount) * (CONFIG.jobs.daysPerYear / d.windowDays) : 0;
-        return [p.name, usd(p.amount), usd(p.interest, 0), pct(earned, 2), pct(p.apy, 2)];
+        return [p.name, usd(p.amount), usd(p.interest, 2), pct(earned, 2), pct(p.apy, 2)];
       });
-      perfRows.push(['BLENDED', usd(d.volume), usd(d.interest, 0), pct(d.volume > 0 ? d.interest / d.volume * (CONFIG.jobs.daysPerYear / d.windowDays) : 0, 2), pct(d.byPortfolio.reduce((s, x) => s + x.apy * x.share, 0), 2)]);
+      perfRows.push(['BLENDED', usd(d.volume), usd(d.interest, 2), pct(d.volume > 0 ? d.interest / d.volume * (CONFIG.jobs.daysPerYear / d.windowDays) : 0, 2), pct(d.byPortfolio.reduce((s, x) => s + x.apy * x.share, 0), 2)]);
       dataTable(ctx,
         [
           { label: 'Portfolio', frac: 0.40 },
@@ -1409,7 +1409,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
     sectionHeading(ctx, nextSec(), 'Fees & costs');
     kvTable(ctx, [
       ['Blended interest share', `${d.sharePct.toFixed(2)}% of interest`],
-      ['Fees charged in window', usd(d.fees)],
+      ['Fees charged in window', usd(d.fees, 2)],
       ['Effective fee drag', d.interest > 0 ? pct(d.fees / d.interest) + ' of gross interest' : 'n/a (no interest earned)'],
       ['Net interest after fees', usd(Math.max(0, d.interest - d.fees), 2)],
     ]);
@@ -1515,7 +1515,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
           ['Sweeps executed', String(d.mine.length), String(prevMine.length), wow(d.mine.length, prevMine.length)],
           ['Volume swept', usd(d.volume), usd(prevVolume), wow(d.volume, prevVolume)],
           ['Interest earned', usd(d.interest, 2), usd(prevInterest, 2), wow(d.interest, prevInterest)],
-          ['Fees charged', usd(d.fees), usd(prevFees), wow(d.fees, prevFees)],
+          ['Fees charged', usd(d.fees, 2), usd(prevFees, 2), wow(d.fees, prevFees)],
           ['Accounts swept', String(curAccounts), String(prevAccounts), wow(curAccounts, prevAccounts)],
         ],
       );
@@ -1555,7 +1555,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
         ['Payer', `${brandName()} Capital (interest payer of record)`],
         ['Interest income', usd(d.interest, 2)],
         ['Federal withholding', '$0.00 (not withheld — provide W-9 to your advisor)'],
-        ['Fees paid', `${usd(d.fees)} (deductible where applicable)`],
+        ['Fees paid', `${usd(d.fees, 2)} (deductible where applicable)`],
         ['Reportable accounts', String(new Set(d.mine.map(s => s.accountId)).size)],
       ]);
       if (d.byPortfolio.length) {

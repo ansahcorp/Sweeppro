@@ -78,6 +78,7 @@ import { availableBalance, expireStaleInstructions, flushRailWrites, instructMon
 import { kvGet, kvSet, kvPatch } from './kv.js';
 import { generateReport } from './reports.js';
 import { dailySettlements, dailySettlementCsv, dailySettlementRange, MAX_PAGE_ITEMS, MAX_RANGE_DAYS , SETTLED_SWEEP_STATUSES } from './settlements.js';
+import { fmtMoney, fmtMoneyShort } from './moneyFmt.js';
 import {
   listReconciliationExceptions, transitionReconciliationException,
   wireReconciliationSink, EXCEPTION_TRANSITIONS,
@@ -1135,7 +1136,7 @@ function kycRestrictedBlock(req: Request, res: Response, amount: number): boolea
   if (!(req as Request & { kycRestricted?: boolean }).kycRestricted) return false;
   const L = NON_APPROVED_LIMITS;
   if (amount > L.single) {
-    res.status(403).json({ error: `KYC-restricted account: single-transaction limit is ${L.single.toLocaleString()}` });
+    res.status(403).json({ error: `KYC-restricted account: single-transaction limit is ${fmtMoney(L.single)}` });
     return true;
   }
   const now = Date.now();
@@ -1155,11 +1156,11 @@ function kycRestrictedBlock(req: Request, res: Response, amount: number): boolea
     return sum;
   };
   if (outflowSince(dayStart.getTime()) + amount > L.daily) {
-    res.status(403).json({ error: `KYC-restricted account: daily limit of ${L.daily.toLocaleString()} reached` });
+    res.status(403).json({ error: `KYC-restricted account: daily limit of ${fmtMoney(L.daily)} reached` });
     return true;
   }
   if (outflowSince(monthStart.getTime()) + amount > L.monthly) {
-    res.status(403).json({ error: `KYC-restricted account: monthly limit of ${L.monthly.toLocaleString()} reached` });
+    res.status(403).json({ error: `KYC-restricted account: monthly limit of ${fmtMoney(L.monthly)} reached` });
     return true;
   }
   return false;
@@ -1633,7 +1634,7 @@ function buildUserAlerts(
   }
   // Real interest milestone (only when there is actual interest to show)
   if (stats.totalInterest > 0) {
-    alerts.push({ id: 'al-interest', severity: 'green', title: 'Interest earned to date', detail: `You have earned $${Math.round(stats.totalInterest).toLocaleString()} in sweep interest${interestMtd > 0 ? ` — $${Math.round(interestMtd).toLocaleString()} of it this month` : ''}.`, at: stats.latestSweepAt ?? new Date().toISOString() });
+    alerts.push({ id: 'al-interest', severity: 'green', title: 'Interest earned to date', detail: `You have earned ${fmtMoney(stats.totalInterest, 'USD', 2)} in sweep interest${interestMtd > 0 ? ` — ${fmtMoney(interestMtd, 'USD', 2)} of it this month` : ''}.`, at: stats.latestSweepAt ?? new Date().toISOString() });
   }
   // Real portfolio rate context — highest live target APY among open portfolios
   const open = portfolios.filter(p => p.status === 'open');
@@ -1648,7 +1649,7 @@ function buildUserAlerts(
     .filter(a => (a.currency || 'USD') === 'USD')
     .reduce((a, x) => a + (parseFloat(String(x.balance ?? 0)) || 0), 0);
   if (usdIdle > 10_000) {
-    alerts.push({ id: 'al-idle', severity: 'yellow', title: 'Idle cash detected', detail: `$${Math.round(usdIdle).toLocaleString()} USD is sitting un-invested. Create or run a sweep rule to put it to work.`, at: new Date().toISOString() });
+    alerts.push({ id: 'al-idle', severity: 'yellow', title: 'Idle cash detected', detail: `${fmtMoney(usdIdle, 'USD', 2)} is sitting un-invested. Create or run a sweep rule to put it to work.`, at: new Date().toISOString() });
   }
   // Alerts actually fired by the user's own alert rules (real engine)
   const ruleAlerts = notifications
@@ -1864,16 +1865,16 @@ app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotenc
     userId: req.userId!, sweepId: tx.id, accountId, portfolioId,
     amount, currency: account.currency, scheduled: false,
   });
-  notify(req.userId!, 'sweep', 'Sweep initiated', `$${amount.toLocaleString()} swept to ${portfolio.name}. Expected interest: $${interest.toFixed(2)}.`);
+  notify(req.userId!, 'sweep', 'Sweep initiated', `${fmtMoney(amount)} swept to ${portfolio.name}. Expected interest: ${fmtMoney(interest, 'USD', 2)}.`);
   prisma.user.findUnique({ where: { id: req.userId! } }).then(u => {
-    if (u?.email) sendNotificationEmail(u.email, 'Sweep initiated', `Your manual sweep of $${amount.toLocaleString()} to ${portfolio.name} is underway. Expected interest return: $${interest.toFixed(2)}.`).catch(() => {});
+    if (u?.email) sendNotificationEmail(u.email, 'Sweep initiated', `Your manual sweep of ${fmtMoney(amount)} to ${portfolio.name} is underway. Expected interest return: ${fmtMoney(interest, 'USD', 2)}.`).catch(() => {});
   }).catch(() => {});
   // FinCEN CTR threshold — auto-create SAR draft for sweeps >= $10,000
   if (amount >= 10_000) {
     prisma.suspiciousActivityReport.create({
       data: {
         userId: req.userId!, triggeredBy: 'auto',
-        reason: `Sweep of $${amount.toLocaleString()} meets or exceeds the $10,000 FinCEN reporting threshold.`,
+        reason: `Sweep of ${fmtMoney(amount)} meets or exceeds the ${fmtMoney(10000)} FinCEN reporting threshold.`,
         relatedTxId: tx.id, amount,
         status: 'draft',
       },
@@ -2721,12 +2722,12 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
           id: `ap${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
           orgOwnerId: approvalOwnerId, requesterId: req.userId!,
           kind: approvalKind, amount, currency: wallet.currency,
-          summary: `${type === 'send' ? 'Send' : 'Convert'} ${amount.toLocaleString()} ${wallet.currency}${counterparty ? ` to ${counterparty}` : ''} (over ${settings.threshold.toLocaleString()} threshold)`,
+          summary: `${type === 'send' ? 'Send' : 'Convert'} ${fmtMoney(amount, wallet.currency, 2)}${counterparty ? ` to ${counterparty}` : ''} (over ${fmtMoney(settings.threshold)} threshold)`,
           payload: { walletId: wallet.id, amount, counterparty, memo },
           walletId: wallet.id, status: 'pending',
         },
       });
-      notify(req.userId!, 'team', 'Approval required', `Your ${type} of ${amount.toLocaleString()} ${wallet.currency} is queued for dual authorization (threshold ${settings.threshold.toLocaleString()}).`);
+      notify(req.userId!, 'team', 'Approval required', `Your ${type} of ${fmtMoney(amount, wallet.currency, 2)} is queued for dual authorization (threshold ${fmtMoney(settings.threshold)}).`);
       appendAudit(req.userId!, 'approval.requested', 'approval_request', r.id);
       return res.status(202).json({ approvalRequired: true, approvalId: r.id, message: 'Amount exceeds the dual-authorization threshold — queued for approval.' });
     }
@@ -2997,9 +2998,9 @@ app.get('/api/ai/recommendation', auth, async (req: Request, res) => {
   res.json({
     ...result,
     headline: result.optimalThreshold !== result.currentThreshold
-      ? `${result.optimalThreshold > result.currentThreshold ? 'Raise' : 'Lower'} your sweep threshold to ${(result.optimalThreshold / 1000).toFixed(0)}K`
+      ? `${result.optimalThreshold > result.currentThreshold ? 'Raise' : 'Lower'} your sweep threshold to ${fmtMoneyShort(result.optimalThreshold)}`
       : 'Your current threshold is already optimal',
-    detail: `Grid-search simulation over ${series.length} days of your actual sweep history: a ${(result.optimalThreshold / 1000).toFixed(0)}K threshold (${pct.toFixed(0)}% ${result.optimalThreshold > result.currentThreshold ? 'higher' : 'lower'} than today) would have earned ${result.optimalInterest.toLocaleString()} in interest versus ${result.currentInterest.toLocaleString()} at your current setting — a ${Math.max(0, result.optimalInterest - result.currentInterest).toLocaleString()} improvement.`,
+    detail: `Grid-search simulation over ${series.length} days of your actual sweep history: a ${fmtMoneyShort(result.optimalThreshold)} threshold (${pct.toFixed(0)}% ${result.optimalThreshold > result.currentThreshold ? 'higher' : 'lower'} than today) would have earned ${fmtMoney(result.optimalInterest, 'USD', 2)} in interest versus ${fmtMoney(result.currentInterest, 'USD', 2)} at your current setting — a ${fmtMoney(Math.max(0, result.optimalInterest - result.currentInterest), 'USD', 2)} improvement.`,
     suggestedPortfolioId: bestPortfolio?.id ?? 'p1',
     confidence: 0.87,
   } satisfies import('@sweeppro/shared').EngineOptimization);
@@ -3552,7 +3553,7 @@ app.get('/api/repo/rollovers/upcoming', auth, requireApiScope('read:repo'), (req
 function emitRepoRolloverEvent(userId: string, trade: typeof repoTrades[number]): void {
   dispatchWebhook(allHooksFor(userId), trade.autoRollover ? 'repo.rollover.enabled' : 'repo.rollover.disabled', { userId, tradeId: trade.id, amount: trade.amount, currency: trade.currency });
   notify(userId, 'repo', trade.autoRollover ? 'Auto-rollover enabled' : 'Auto-rollover disabled',
-    `${trade.amount.toLocaleString()} ${trade.currency} ${trade.autoRollover ? 'will roll into a fresh trade' : 'will return'} at maturity (${trade.maturityDate}).`);
+    `${fmtMoney(trade.amount, trade.currency)} ${trade.autoRollover ? 'will roll into a fresh trade' : 'will return'} at maturity (${trade.maturityDate}).`);
 }
 
 app.get('/api/admin/settings', auth, requireRole('admin'), (_req, res) => {
@@ -3640,10 +3641,7 @@ app.get('/api/portfolios/analytics/all', auth, (req: Request, res) => {
 
 type StoredSuggestion = import('@sweeppro/shared').AiSuggestion;
 
-/** Server-side currency formatter (mirrors web fmtMoney). */
-function fmtMoney(n: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
-}
+/** Server-side currency formatter — shared moneyFmt.fmtMoney (imported above). */
 
 async function computeSuggestions(userId: string): Promise<StoredSuggestion[]> {
   const num = (d: unknown) => parseFloat(String(d ?? 0));
@@ -7000,15 +6998,15 @@ wireRepoEventSink(e => {
       // The settled trade had auto-rollover on: this settlement IS a roll.
       // Dedicated notification so the treasurer sees the chain continue.
       const rollNo = (e.data.rolloverCount as number) ?? 1;
-      notify(userId, 'repo', `Auto-rollover #${rollNo} executed — ${currency} ${Math.round(amount).toLocaleString()} redeployed`,
+      notify(userId, 'repo', `Auto-rollover #${rollNo} executed — ${fmtMoney(amount, currency, 2)} redeployed`,
         `${provider}: principal + interest from trade ${e.data.ofTradeId ?? '—'} rolled into ${e.trade?.id ?? 'a new trade'} @ ${e.trade?.ratePct ?? '?'}% · matures ${e.trade?.maturityDate ?? '—'}.`);
     } else {
-      notify(userId, 'repo', `Repo order settled — ${currency} ${Math.round(amount).toLocaleString()}`, `${provider} · ${e.order?.side ?? 'repo'} @ ${e.order?.expectedRatePct ?? e.trade?.ratePct}% · matures ${e.trade?.maturityDate ?? '—'}`);
+      notify(userId, 'repo', `Repo order settled — ${fmtMoney(amount, currency, 2)}`, `${provider} · ${e.order?.side ?? 'repo'} @ ${e.order?.expectedRatePct ?? e.trade?.ratePct}% · matures ${e.trade?.maturityDate ?? '—'}`);
     }
   } else if (e.event === 'repo.order.failed') {
     notify(userId, 'repo', 'Repo order failed', `${provider} · ${(e.data.reason as string) ?? 'venue rejected the instruction'}`);
   } else if (e.event === 'repo.order.cancelled') {
-    notify(userId, 'repo', `Repo order cancelled — ${currency} ${Math.round(amount).toLocaleString()}`, provider);
+    notify(userId, 'repo', `Repo order cancelled — ${fmtMoney(amount, currency, 2)}`, provider);
   } else if (e.event === 'repo.interest.credited') {
     notify(userId, 'repo', `Repo interest credited — ${(e.data.interestAmount as number)?.toFixed(2) ?? '0.00'} ${currency}`, `${provider} · matured ${e.trade?.maturityDate ?? '—'}`);
   }
@@ -7022,10 +7020,10 @@ wireRepoEventSink(e => {
 // HMAC-signed 'reconciliation.exception' webhook dispatch and audit ledger.
 wireReconciliationSink(e => {
   const ex = e.exception;
-  const absVariance = `${Math.abs(ex.variance).toLocaleString('en-US')} ${ex.currency}`;
+  const absVariance = fmtMoney(Math.abs(ex.variance), ex.currency, 2);
   if (e.action === 'created') {
     notify(ex.userId, 'compliance', `Reconciliation exception (${ex.kind.replace(/_/g, ' ')}) — off by ${absVariance}`,
-      `${ex.source} · ${ex.entity}${ex.entityId ? `:${ex.entityId}` : ''} · expected ${ex.expected.toLocaleString()} vs actual ${ex.actual.toLocaleString()}${ex.detail ? ` · ${ex.detail}` : ''}`);
+      `${ex.source} · ${ex.entity}${ex.entityId ? `:${ex.entityId}` : ''} · expected ${fmtMoney(ex.expected, ex.currency, 2)} vs actual ${fmtMoney(ex.actual, ex.currency, 2)}${ex.detail ? ` · ${ex.detail}` : ''}`);
   } else {
     notify(ex.userId, 'compliance', `Reconciliation exception ${e.data.previous as string} → ${e.data.status as string}`,
       `${ex.kind.replace(/_/g, ' ')} · ${ex.id}${ex.detail ? ` · ${ex.detail}` : ''}`);

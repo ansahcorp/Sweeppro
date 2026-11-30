@@ -26,7 +26,7 @@ export default function AdminDashboard() {
         stats={[
           { label: 'Active users', value: String(d.activeUsers) },
           { label: 'New (30d)', value: String(d.newUsers30d) },
-          { label: 'Revenue MTD', value: fmtMoney(d.revenue.thisMonth) },
+          { label: 'Revenue MTD', value: fmtMoney(d.revenue.thisMonth, 'USD', 2) },
           { label: 'Suspended', value: String(d.suspendedUsers) },
         ]}
       />
@@ -65,9 +65,9 @@ export default function AdminDashboard() {
       )}
 
       <Reveal variant="fade-up" delay={200} className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Revenue — This Month" value={fmtMoney(d.revenue.thisMonth)} sub="Transaction fees" icon="◈" />
-        <StatCard label="Total Fees Collected" value={fmtMoney(d.revenue.totalFees)} icon="▤" />
-        <StatCard label="Projected Annual" value={fmtMoney(d.revenue.projectedAnnual)} icon="↗" />
+        <StatCard label="Revenue — This Month" value={fmtMoney(d.revenue.thisMonth, 'USD', 2)} sub="Transaction fees" icon="◈" />
+        <StatCard label="Total Fees Collected" value={fmtMoney(d.revenue.totalFees, 'USD', 2)} icon="▤" />
+        <StatCard label="Projected Annual" value={fmtMoney(d.revenue.projectedAnnual, 'USD', 2)} icon="↗" />
       </Reveal>
 
       <Reveal variant="fade-up" delay={300}>
@@ -75,7 +75,7 @@ export default function AdminDashboard() {
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={d.txVolume}>
-                <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoney(v)} />
+                <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmtMoney(v, 'USD', 2)} />
                 <Bar dataKey="volume" fill="rgb(var(--c-chart))" radius={[4, 4, 0, 0]} name="Swept volume" />
               </BarChart>
             </ResponsiveContainer>

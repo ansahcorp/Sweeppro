@@ -292,8 +292,8 @@ export default function Reports() {
                   <div className="mt-3 flex flex-wrap gap-2 text-xs">
                     <span className="rounded-full bg-raised px-2.5 py-1">{r.meta.sweeps} sweeps</span>
                     <span className="rounded-full bg-raised px-2.5 py-1">{fmtMoney(r.meta.volume)} volume</span>
-                    <span className="rounded-full bg-raised px-2.5 py-1 text-accent">{fmtMoney(r.meta.interest)} interest</span>
-                    <span className="rounded-full bg-raised px-2.5 py-1">{fmtMoney(r.meta.fees)} fees</span>
+                    <span className="rounded-full bg-raised px-2.5 py-1 text-accent">{fmtMoney(r.meta.interest, 'USD', 2)} interest</span>
+                    <span className="rounded-full bg-raised px-2.5 py-1">{fmtMoney(r.meta.fees, 'USD', 2)} fees</span>
                   </div>
                 )}
               </div>
@@ -314,8 +314,8 @@ export default function Reports() {
                 {[
                   ['Sweeps', String(preview.meta.sweeps)],
                   ['Volume', fmtMoney(preview.meta.volume)],
-                  ['Interest', fmtMoney(preview.meta.interest)],
-                  ['Fees', fmtMoney(preview.meta.fees)],
+                  ['Interest', fmtMoney(preview.meta.interest, 'USD', 2)],
+                  ['Fees', fmtMoney(preview.meta.fees, 'USD', 2)],
                 ].map(([k, v]) => (
                   <div key={k} className="rounded-[10px] bg-raised px-3 py-2">
                     <div className="text-[10px] uppercase tracking-wide text-muted">{k}</div>

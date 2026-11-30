@@ -13,6 +13,7 @@
 
 import type { SweepTransaction } from '@sweeppro/shared';
 import { CONFIG } from './config.js';
+import { fmtMoney } from './moneyFmt.js';
 
 export interface DailyPoint { date: string; value: number }
 
@@ -339,9 +340,9 @@ export function detectAnomalies(txs: SweepTransaction[]): ComputedAnomaly[] {
         severity: Math.abs(z) >= anomalyRedZThreshold ? 'red' : 'yellow',
         title:    `Sweep amount ${Math.abs(z).toFixed(1)}σ ${z > 0 ? 'above' : 'below'} 60-day average`,
         explanation:
-          `Transaction ${t.id} swept ${t.amount.toLocaleString()} vs the ` +
-          `preceding ${window.length}-transaction mean of ${Math.round(mean).toLocaleString()} ` +
-          `(σ=${Math.round(sd).toLocaleString()}).`,
+          `Transaction ${t.id} swept ${fmtMoney(t.amount)} vs the ` +
+          `preceding ${window.length}-transaction mean of ${fmtMoney(mean)} ` +
+          `(σ=${fmtMoney(sd)}).`,
         suggestedAction: z > 0
           ? 'Verify the triggering deposit and confirm the rule threshold is intended.'
           : 'Low sweep volume — check whether the threshold should be lowered to capture more excess cash.',

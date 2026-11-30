@@ -28,6 +28,7 @@ import { availableBalance, flushRailWrites, instructMoneyMovement, settleInstruc
 import { validate, validateQuery, PaginationSchema, GoalCreateSchema, GoalPatchSchema, PushSubscriptionSchema, SWEEP_RULE_PATCH_FIELDS, sweepRuleBandError, sweepRuleTypeError } from './validate.js';
 import { webPushConfigured, publicKey } from './push.js';
 import type { AppNotification } from '@sweeppro/shared';
+import { fmtMoney } from './moneyFmt.js';
 
 /** Fire-and-forget notification email (branded HTML, graceful on failure). */
 async function notifyEmail(to: string, subject: string, text: string): Promise<void> {
@@ -309,10 +310,10 @@ export async function evaluateAlertRules(userId: string): Promise<number> {
     let detail = '';
     switch (rule.type) {
       case 'balance_below':
-        if (threshold > 0 && usdTotal < threshold) { hit = true; title = `Balance below ${(threshold).toLocaleString()}`; detail = `Total available balance is ${Math.round(usdTotal).toLocaleString()} USD — below your ${(threshold).toLocaleString()} alert threshold.`; }
+        if (threshold > 0 && usdTotal < threshold) { hit = true; title = `Balance below ${fmtMoney(threshold)}`; detail = `Total available balance is ${fmtMoney(usdTotal, 'USD', 2)} — below your ${fmtMoney(threshold)} alert threshold.`; }
         break;
       case 'balance_above':
-        if (threshold > 0 && usdTotal > threshold) { hit = true; title = `Balance above ${(threshold).toLocaleString()}`; detail = `Total available balance is ${Math.round(usdTotal).toLocaleString()} USD — idle cash above your ${(threshold).toLocaleString()} threshold. Consider sweeping.`; }
+        if (threshold > 0 && usdTotal > threshold) { hit = true; title = `Balance above ${fmtMoney(threshold)}`; detail = `Total available balance is ${fmtMoney(usdTotal, 'USD', 2)} — idle cash above your ${fmtMoney(threshold)} threshold. Consider sweeping.`; }
         break;
       case 'sweep_failed': {
         const recent = sweeps.filter(s => s.status === 'failed' && Date.now() - new Date(s.sweptOutAt).getTime() < 24 * 3600_000);
@@ -339,7 +340,7 @@ export async function evaluateAlertRules(userId: string): Promise<number> {
           && (t.type === 'send' || t.type === 'receive' || t.type === 'deposit' || t.type === 'withdraw')
           && num(t.amount) >= threshold
           && Date.now() - new Date(t.createdAt).getTime() < 24 * 3600_000);
-        if (recent.length > 0) { hit = true; title = `${recent.length} large transaction${recent.length > 1 ? 's' : ''} in 24h`; detail = `Transactions at or above ${threshold.toLocaleString()} ${recent[0].currency} were recorded.`; }
+        if (recent.length > 0) { hit = true; title = `${recent.length} large transaction${recent.length > 1 ? 's' : ''} in 24h`; detail = `Transactions at or above ${fmtMoney(threshold, recent[0].currency)} were recorded.`; }
         break;
       }
     }
@@ -468,7 +469,7 @@ featureRouter.post('/api/approvals', authOf, requireFeature('dual_auth_approvals
   const settings = await dualAuthSettingsFor(orgOwnerId);
   const amount = num(b.amount);
   if (settings.enabled && amount < settings.threshold) {
-    return res.status(400).json({ error: `Amount below the dual-auth threshold (${settings.threshold.toLocaleString()}). Execute directly.` });
+    return res.status(400).json({ error: `Amount below the dual-auth threshold (${fmtMoney(settings.threshold)}). Execute directly.` });
   }
   const r = await prisma.approvalRequest.create({
     data: {
@@ -1715,6 +1716,4 @@ function pctChange(series: number[]): number {
   return Math.round(((last - first) / first) * 1000) / 10;
 }
 
-function fmtMoneyFixed(n: number): string {
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-}
+const fmtMoneyFixed = (n: number): string => fmtMoney(n);

@@ -245,7 +245,7 @@ export default function Dashboard() {
                 <span className="font-semibold">
                   <CountUp value={(idleCash * 0.051) / 365} format={n => fmtMoney(n)} />
                 </span>{' '}
-                per night ({fmtMoney((idleCash * 0.051))}/yr).
+                per night ({fmtMoney(idleCash * 0.051, 'USD', 2)}/yr).
               </div>
             </div>
             <div className="space-y-3">
@@ -347,7 +347,7 @@ export default function Dashboard() {
               ))}
               <div className="pt-1 text-right text-xs text-muted">
                 Next roll {rollovers.totals.nextMaturityDate ? fmtDate(rollovers.totals.nextMaturityDate) : '—'}
-                {rollovers.totals.nextMaturityAmount != null && <> · {fmtMoney(rollovers.totals.nextMaturityAmount)} redeployed</>}
+                {rollovers.totals.nextMaturityAmount != null && <> · {fmtMoney(rollovers.totals.nextMaturityAmount, 'USD', 2)} redeployed</>}
                 {' · '}<Link to="/app/repo" className="inline-flex items-center gap-0.5 text-accent hover:underline">manage in Repo Trading <ArrowRight className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" /></Link>
               </div>
             </div>
@@ -450,7 +450,7 @@ export default function Dashboard() {
               ['Total swept (current cycle)', fmtMoney(summary.totalSwept)],
               ['Interest earned MTD', fmtMoney(summary.interestMtd, 'USD', 2)],
               ['Interest earned YTD', fmtMoney(summary.ytdEarnings, 'USD', 2)],
-              ['Projected annual yield', fmtMoney(summary.projectedAnnualYield)],
+              ['Projected annual yield', fmtMoney(summary.projectedAnnualYield, 'USD', 2)],
               ['Active portfolios', String(summary.activePortfolios)],
             ].map(([k, v]) => (
               <li key={k} className="flex justify-between rounded-[10px] bg-raised px-3 py-2">
@@ -470,7 +470,7 @@ export default function Dashboard() {
                   `Total swept (current cycle): ${fmtMoney(summary.totalSwept)}`,
                   `Interest MTD: ${fmtMoney(summary.interestMtd, 'USD', 2)}`,
                   `Interest YTD: ${fmtMoney(summary.ytdEarnings, 'USD', 2)}`,
-                  `Projected annual yield: ${fmtMoney(summary.projectedAnnualYield)}`,
+                  `Projected annual yield: ${fmtMoney(summary.projectedAnnualYield, 'USD', 2)}`,
                   `Active portfolios: ${summary.activePortfolios}`,
                 ];
                 const blob = new Blob([lines.join('\n')], { type: 'text/plain' });

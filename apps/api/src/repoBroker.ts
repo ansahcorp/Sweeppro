@@ -37,6 +37,7 @@ import {
   RepoConnectionStatus, RepoLedgerEntry, RepoOrder, RepoOrderSide, RepoOrderStatus,
   RepoPortfolio, RepoPosition, RepoProviderConnection, RepoProviderId, RepoTrade,
 } from '@sweeppro/shared';
+import { fmtMoney } from './moneyFmt.js';
 
 // ── Event sink (wired once by index.ts) ──────────────────────────────────────
 export interface RepoEvent {
@@ -425,7 +426,7 @@ function paperDeskExecute(order: RepoOrder): PaperFillResult {
   const depthCap = CONFIG.repo.paperDepthSharePct;
   const portfolio = repoPortfolios.find(p => p.id === order.repoPortfolioId);
   if (portfolio && order.amount > portfolio.maxAmount * depthCap) {
-    return { fillRatePct: 0, matchedAtMs: auctionMs, rejectionReason: `Size request: ${Math.round(order.amount).toLocaleString()} ${order.currency} exceeds displayed depth (${Math.round(portfolio.maxAmount * depthCap).toLocaleString()}) — reduce size or call the desk` };
+    return { fillRatePct: 0, matchedAtMs: auctionMs, rejectionReason: `Size request: ${fmtMoney(order.amount, order.currency, 2)} exceeds displayed depth (${fmtMoney(portfolio.maxAmount * depthCap, order.currency, 2)}) — reduce size or call the desk` };
   }
   return { fillRatePct: 100, matchedAtMs: auctionMs };
 }
@@ -471,14 +472,14 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
   }
 
   // Order-size guards (mirror the sweep engine's checks).
-  if (amount < portfolio.minAmount) return { order: emptyOrder(userId), error: `Amount below minimum ${portfolio.currency} ${portfolio.minAmount.toLocaleString()}` };
-  if (amount > portfolio.maxAmount) return { order: emptyOrder(userId), error: `Amount above maximum ${portfolio.currency} ${portfolio.maxAmount.toLocaleString()}` };
+  if (amount < portfolio.minAmount) return { order: emptyOrder(userId), error: `Amount below minimum ${fmtMoney(portfolio.minAmount, portfolio.currency)}` };
+  if (amount > portfolio.maxAmount) return { order: emptyOrder(userId), error: `Amount above maximum ${fmtMoney(portfolio.maxAmount, portfolio.currency)}` };
   let fundingAccountId: string | undefined;
   if (side === 'sweep_in' || side === 'term_open') {
     const open = repoTrades.filter(t => t.userId === userId && t.status === 'open' && t.currency === portfolio.currency)
       .reduce((a, t) => a + t.amount, 0);
     const cash = Math.max(0, portfolio.maxAmount - open);
-    if (amount > cash) return { order: emptyOrder(userId), error: `Insufficient capacity on this portfolio (${portfolio.currency} ${open.toLocaleString()} already deployed of ${portfolio.maxAmount.toLocaleString()})` };
+    if (amount > cash) return { order: emptyOrder(userId), error: `Insufficient capacity on this portfolio (${fmtMoney(open, portfolio.currency, 2)} already deployed of ${fmtMoney(portfolio.maxAmount, portfolio.currency)})` };
     // Real funding check: repo orders are cash-borrowed against YOUR idle
     // balances, not against the venue's listed maximum. Idle = UNRESERVED bank
     // balances in the portfolio's currency (wallets mirror those same accounts
@@ -498,7 +499,7 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
       .reduce((s, t) => s + t.amount, 0);
     const idle = Math.max(0, totalIdle - deployed);
     if (amount > idle || !funding || amount > funding.avail) {
-      return { order: emptyOrder(userId), error: `Insufficient idle cash: you have ${portfolio.currency} ${Math.round(idle).toLocaleString()} uninvested (orders are funded from your ${portfolio.currency} bank balances, not venue capacity)` };
+      return { order: emptyOrder(userId), error: `Insufficient idle cash: you have ${fmtMoney(idle, portfolio.currency, 2)} uninvested (orders are funded from your ${portfolio.currency} bank balances, not venue capacity)` };
     }
     fundingAccountId = funding.a.id;
   }
@@ -727,7 +728,7 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
       pushLedger({
         userId, tradeId: trade.id, orderId: trade.orderId, providerId: trade.providerId,
         type: 'interest_credited', amount: trade.interestAmount, currency: trade.currency,
-        detail: `Interest on ${trade.amount.toLocaleString()} ${trade.currency} @ ${trade.ratePct}%`,
+        detail: `Interest on ${fmtMoney(trade.amount, trade.currency)} @ ${trade.ratePct}%`,
         at: now.toISOString(),
       });
     }
@@ -750,7 +751,7 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
             userId, kind: 'repo_maturity_rollup', source: 'repo_ledger',
             entity: 'repo_trade', entityId: next.id,
             expected: rolledAmount, actual: next.amount, currency: trade.currency || 'USD',
-            detail: `Rollup audit: successor of ${trade.id} redeployed ${next.amount.toLocaleString('en-US')} but the matured position rolled ${rolledAmount.toLocaleString('en-US')} (drift ${successorDrift >= 0 ? '+' : ''}${successorDrift.toLocaleString('en-US')})`,
+            detail: `Rollup audit: successor of ${trade.id} redeployed ${fmtMoney(next.amount, next.currency ?? trade.currency, 2)} but the matured position rolled ${fmtMoney(rolledAmount, trade.currency, 2)} (drift ${successorDrift >= 0 ? '+' : '−'}${fmtMoney(Math.abs(successorDrift), trade.currency, 2)})`,
           });
         }
         trade.rolledIntoTradeId = next.id;
@@ -758,7 +759,7 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
         pushLedger({
           userId, tradeId: next.id, orderId: trade.orderId, providerId: next.providerId,
           type: 'principal_out', amount: next.amount, currency: next.currency,
-          detail: `Auto-rollover #${next.rolloverCount} — ${next.amount.toLocaleString()} ${next.currency} redeployed @ ${next.ratePct}% (matures ${next.maturityDate})`,
+          detail: `Auto-rollover #${next.rolloverCount} — ${fmtMoney(next.amount, next.currency, 2)} redeployed @ ${next.ratePct}% (matures ${next.maturityDate})`,
           at: now.toISOString(),
         });
         recordMoneyEvent({ userId, type: 'repo_out', amount: next.amount, currency: next.currency, counterparty: `Repo auto-rollover — ${next.providerId}`, memo: `Redeployed @ ${next.ratePct}%` });
@@ -773,7 +774,7 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
           userId, kind: 'repo_maturity_rollup', source: 'repo_ledger',
           entity: 'repo_trade', entityId: trade.id,
           expected: rolledAmount, actual: 0, currency: trade.currency || 'USD',
-          detail: `Rollup audit: autoRollover trade ${trade.id} matured but no successor could be booked (venue/portfolio unavailable) — ${rolledAmount.toLocaleString('en-US')} ${trade.currency} returned instead of rolling`,
+          detail: `Rollup audit: autoRollover trade ${trade.id} matured but no successor could be booked (venue/portfolio unavailable) — ${fmtMoney(rolledAmount, trade.currency, 2)} returned instead of rolling`,
         });
         trade.autoRollover = false;
         interestCredited += trade.interestAmount;
@@ -781,7 +782,7 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
           pushLedger({
             userId, tradeId: trade.id, orderId: trade.orderId, providerId: trade.providerId,
             type: 'interest_credited', amount: trade.interestAmount, currency: trade.currency,
-            detail: `Interest on ${trade.amount.toLocaleString()} ${trade.currency} @ ${trade.ratePct}% (rollover unavailable — funds returned)`,
+            detail: `Interest on ${fmtMoney(trade.amount, trade.currency)} @ ${trade.ratePct}% (rollover unavailable — funds returned)`,
             at: now.toISOString(),
           });
         }

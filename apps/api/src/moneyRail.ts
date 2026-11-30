@@ -19,6 +19,7 @@ import { db, sha } from './store.js';
 import { mirrorAccountPatch, mirrorInstructionInsert, mirrorInstructionUpdate } from './dataLayer.js';
 import { recordMoneyEvent } from './walletLedger.js';
 import type { BankAccount, MoneyInstruction, WalletTxType } from '@sweeppro/shared';
+import { fmtMoney } from './moneyFmt.js';
 
 export const INSTRUCTION_TTL_MS = 5 * 24 * 3600_000; // 5 days — reservation expiry
 
@@ -93,7 +94,7 @@ export function instructMoneyMovement(input: InstructInput): { instruction?: Mon
       const need = amount + (input.feeAmount ?? 0);
       const avail = availableBalance(account);
       if (need > avail) {
-        return { error: `Insufficient available balance: ${avail.toLocaleString()} ${ccy} unreserved (balance ${account.balance.toLocaleString()}, ${reservedForAccount(account.id).toLocaleString()} already committed to pending transfers)` };
+        return { error: `Insufficient available balance: ${fmtMoney(avail, ccy, 2)} unreserved (balance ${fmtMoney(account.balance, ccy, 2)}, ${fmtMoney(reservedForAccount(account.id), ccy, 2)} already committed to pending transfers)` };
       }
     }
   } else if (direction === 'out') {

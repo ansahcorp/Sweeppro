@@ -16,6 +16,7 @@ import { CONFIG } from './config.js';
 import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
 import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorRulePatch } from './dataLayer.js';
 import type { DeliverySettings, Plan, ReportDeliveryRecord } from '@sweeppro/shared';
+import { fmtMoney } from './moneyFmt.js';
 
 // ── Job event sink ────────────────────────────────────────────────────────────
 // The scheduler can't import index.ts's webhook dispatcher (circular — index
@@ -783,7 +784,7 @@ export async function runNightlyReconciliation(now: Date = new Date()): Promise<
         userId: acct.userId, kind: 'balance_drift', source: 'scheduled_reconciliation',
         entity: 'bank_account', entityId: acct.id,
         expected, actual: acct.balance, currency: acct.currency || 'USD',
-        detail: `Nightly reconciliation: ledger-implied ${expected.toLocaleString('en-US')} vs observed ${acct.balance.toLocaleString('en-US')} (drift ${drift >= 0 ? '+' : ''}${drift.toLocaleString('en-US')}) · baseline ${baseline.at}`,
+        detail: `Nightly reconciliation: ledger-implied ${fmtMoney(expected, acct.currency, 2)} vs observed ${fmtMoney(acct.balance, acct.currency, 2)} (drift ${drift >= 0 ? '+' : '−'}${fmtMoney(Math.abs(drift), acct.currency, 2)}) · baseline ${baseline.at}`,
       });
       if (ex) report.exceptionsEnqueued++;
     }
@@ -804,7 +805,7 @@ export async function runNightlyReconciliation(now: Date = new Date()): Promise<
         userId: wallet.userId, kind: 'wallet_custody_violation', source: 'scheduled_reconciliation',
         entity: 'wallet', entityId: wallet.id,
         expected: 0, actual: custody, currency: wallet.currency,
-        detail: `Custody invariant breach: wallet ${wallet.id} holds ${custody.toLocaleString('en-US')} ${wallet.currency} — the app must never custody funds (pass-through rail).`,
+        detail: `Custody invariant breach: wallet ${wallet.id} holds ${fmtMoney(custody, wallet.currency, 2)} — the app must never custody funds (pass-through rail).`,
       });
       if (ex) report.exceptionsEnqueued++;
     }
