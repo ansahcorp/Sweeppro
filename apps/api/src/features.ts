@@ -1307,6 +1307,13 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
   {
+    version: '2026-11.12', date: '2026-12-03', title: 'Multi-currency wallets + local-currency repo investing',
+    changes: [
+      { type: 'added', text: 'POST /api/wallets — open a wallet in any ISO 4217 currency ({ currency, label? }); idempotent per (user, currency). The shared package now exports the full CURRENCIES list (code + name) used by wallet creation and the FX convert picker.' },
+      { type: 'fixed', text: 'Repo funding is now per-currency: order placement and position capacity check idle cash in the portfolio\'s own currency (bank accounts + wallets of that currency) instead of hardcoded USD — EUR (Clearstream) and CAD (CDS·CCMS) venues now fund from local-currency balances. Venue capacity checks are likewise scoped per currency.' },
+    ],
+  },
+  {
     version: '2026-11.11', date: '2026-12-03', title: 'Per-plan interest-share bands + public pricing projection',
     changes: [
       { type: 'added', text: 'GET /api/public/pricing — unauthenticated plan names + resolved share bands per plan, feeding the landing-page pricing cards. Admin → Global Settings → Pricing now carries a band table inside each plan card; resolution order is plan bands → platform pricing.shareTiers → published defaults (empty plan table inherits).' },

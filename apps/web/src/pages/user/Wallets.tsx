@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Circle, X } from 'lucide-react';
 import type { BankAccount, FxQuote, Wallet, WalletTransaction } from '@sweeppro/shared';
+import { CURRENCIES } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { Badge, Modal, PageHeader, Spinner, TablePager, Td, Th, fmtDate, fmtMoney, usePagedRows } from '../../components/ui';
@@ -50,6 +51,29 @@ export default function Wallets() {
   const [form, setForm] = useState({ amount: 10000, counterparty: '', memo: '', bankAccountId: '' });
   const [error, setError] = useState('');
 
+  // ── Add-currency wallet: users hold one wallet per currency ──
+  const [addOpen, setAddOpen] = useState(false);
+  const [addForm, setAddForm] = useState({ currency: '', label: '' });
+  const [addError, setAddError] = useState('');
+  const addWallet = useMutation({
+    mutationFn: () => api.post<Wallet>('/wallets', {
+      currency: addForm.currency,
+      ...(addForm.label.trim() ? { label: addForm.label.trim() } : {}),
+    }),
+    onSuccess: () => {
+      setAddOpen(false); setAddError('');
+      setAddForm({ currency: '', label: '' });
+      qc.invalidateQueries({ queryKey: ['wallets'] });
+    },
+    onError: (e: Error) => setAddError(e.message),
+  });
+  const addCurrencyOptions = useMemo(() => {
+    const held = new Set((wallets ?? []).map(w => w.currency));
+    return CURRENCIES
+      .filter(c => !held.has(c.code))
+      .map(c => ({ value: c.code, label: `${c.code} — ${c.name}${c.fund ? ' ★' : ''}` }));
+  }, [wallets]);
+
   // ── MyStocks wallet (partner rails): balance + USD Basket sweep actions ──
   // Hidden entirely when there is no linked MyStocks wallet (404) — the card
   // must never render invented balances. Deposit/withdraw/invest are REAL
@@ -77,7 +101,9 @@ export default function Wallets() {
   });
 
   // ── FX quote widget (convert modal): transparent locked-rate disclosure ──
-  const FX_TO = ['USD', 'EUR', 'GBP', 'CAD', 'NGN', 'SGD'];
+  // Full ISO 4217 list — any currency can be a conversion target; pairs the
+  // rate provider doesn't cover surface a quote error in the modal.
+  const FX_TO = CURRENCIES.map(c => c.code);
   const [fxTo, setFxTo] = useState('USD');
   const [quote, setQuote] = useState<FxQuote | null>(null);
   const [quoteErr, setQuoteErr] = useState('');
@@ -154,7 +180,15 @@ export default function Wallets() {
 
   return (
     <div>
-      <PageHeader title="Wallets" subtitle="Deposit, send, convert, and escrow funds across currencies." />
+      <PageHeader
+        title="Wallets"
+        subtitle="Deposit, send, convert, and escrow funds across currencies."
+        action={
+          <button className="btn-primary" onClick={() => { setAddForm({ currency: '', label: '' }); setAddError(''); setAddOpen(true); }}>
+            Add currency
+          </button>
+        }
+      />
 
       <div className="grid gap-4 md:grid-cols-3">
         {wallets?.map(w => (
@@ -424,6 +458,32 @@ export default function Wallets() {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Add-currency wallet modal — full ISO 4217 picker */}
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add currency wallet">
+        <form onSubmit={(e) => { e.preventDefault(); if (addForm.currency) addWallet.mutate(); }} className="space-y-4">
+          <div>
+            <label className="label">Currency</label>
+            <Combobox
+              value={addForm.currency}
+              onChange={(v) => setAddForm({ ...addForm, currency: v })}
+              options={addCurrencyOptions}
+              placeholder="Select a currency…"
+              ariaLabel="Currency"
+            />
+            <p className="mt-1 text-xs text-muted">★ marks currencies commonly used for cash management. You can hold one wallet per currency.</p>
+          </div>
+          <div>
+            <label className="label">Label (optional)</label>
+            <input className="input" value={addForm.label} onChange={e => setAddForm({ ...addForm, label: e.target.value })} placeholder="e.g. Lagos Operations" maxLength={60} />
+          </div>
+          {addError && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{addError}</div>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-ghost" onClick={() => setAddOpen(false)}>Cancel</button>
+            <button className="btn-primary" disabled={addWallet.isPending || !addForm.currency}>{addWallet.isPending ? 'Creating…' : 'Create wallet'}</button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   Role, User, WebhookInfo,
   type AccountSettings, type ActiveSession, type DeliverySettings, type PublicBranding, type ReportDeliveryRecord,
   type OnboardingRiskAnswers, type OnboardingScreening, type AuditEvent,
+  CURRENCY_CODES,
 } from '@sweeppro/shared';
 import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
@@ -116,7 +117,7 @@ function plain<T>(obj: T): any {
   PaginationSchema, ApiKeyCreateSchema,
   LinkBankAccountSchema, ChangePasswordSchema,
   ManualSweepSchema, ChatMessageSchema, TeamInviteSchema, TeamMemberEmailSchema,
-  RoleCreateSchema, BulkUserImportSchema, ReportGenerateSchema, WalletOpSchema,
+  RoleCreateSchema, BulkUserImportSchema, ReportGenerateSchema, WalletOpSchema, WalletCreateSchema,
   ContactLogSchema, PrescreenSchema, BankVerificationSchema, OnboardingDraftSchema, PlaidTokenSchema,
   ClientKycInitiateSchema, ClientKycCompleteSchema, ClientAmlScreenSchema,
   SaltEdgeSessionSchema, MonoTokenSchema, OAuthCallbackSchema, AiScenarioSchema,
@@ -2500,6 +2501,21 @@ app.get('/api/wallets', auth, (req: Request, res) => {
   // the single ledger of that user's money movements.
   if (!db.wallets.some(w => w.userId === req.userId)) walletForCurrency(req.userId!, 'USD');
   res.json(db.wallets.filter(w => w.userId === req.userId));
+});
+
+// Add a wallet in another currency — users can hold multiple currency wallets
+// and invest in local-currency repo markets from them. Idempotent per
+// (user, currency): returns the existing wallet instead of duplicating.
+app.post('/api/wallets', auth, requireVerifiedOrRestricted, requireFeature('wallet_operations'), async (req: Request, res) => {
+  const body = validate(req, res, WalletCreateSchema); if (!body) return;
+  const currency = body.currency.toUpperCase();
+  if (!CURRENCY_CODES.has(currency)) return res.status(400).json({ error: `Unsupported currency: ${body.currency}` });
+  let wallet = db.wallets.find(w => w.userId === req.userId && w.currency === currency);
+  if (!wallet) {
+    wallet = walletForCurrency(req.userId!, currency);
+    if (body.label) wallet.label = body.label;
+  }
+  res.status(201).json(wallet);
 });
 
 app.get('/api/wallet-transactions', auth, (req: Request, res) => {

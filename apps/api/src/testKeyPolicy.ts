@@ -62,6 +62,7 @@ const TEST_KEY_SAFE_PATTERNS: RegExp[] = [
   /^\/api\/sandbox-keys(\/[^/]+)?$/,
   /^\/api\/support$/,
   /^\/api\/waitlist$/,
+  /^\/api\/wallets$/,                // opens an empty currency wallet — no balance moves
   /^\/api\/webhooks(\/|$)/,
 ];
 

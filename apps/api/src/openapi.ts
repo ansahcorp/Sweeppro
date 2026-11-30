@@ -1137,6 +1137,19 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
           } } } } } },
         },
       },
+      post: {
+        tags: ['Wallets'], operationId: 'createWallet',
+        summary: 'Open a wallet in another currency',
+        description: 'Creates (or returns the existing) wallet for an ISO 4217 currency — users can hold one wallet per currency and fund local-currency repo markets from them. `currency` must be a valid ISO 4217 code (see the shared CURRENCIES list). Idempotent per (user, currency).',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['currency'], properties: {
+          currency: { type: 'string', minLength: 3, maxLength: 3, description: 'ISO 4217 code, e.g. EUR, NGN, JPY' },
+          label: { type: 'string', maxLength: 60, description: 'Optional display label' },
+        } } } } },
+        responses: {
+          201: { description: 'Wallet', content: { 'application/json': { schema: { type: 'object' } } } },
+          400: { description: 'Unsupported currency or invalid body' },
+        },
+      },
     },
     '/api/wallet-transactions': {
       get: {

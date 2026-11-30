@@ -374,6 +374,11 @@ export const ReportGenerateSchema = z.object({
 
 // ── Wallet operation schema ───────────────────────────────────────────────────
 
+export const WalletCreateSchema = z.object({
+  currency: z.string().trim().min(3).max(3),
+  label: z.string().trim().min(1).max(60).optional(),
+});
+
 export const WalletOpSchema = z.object({
   // 'receive' is intentionally absent: crediting a wallet requires a real
   // inbound settlement (BNY credit / MyStocks deposit), which only

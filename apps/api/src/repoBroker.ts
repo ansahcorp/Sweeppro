@@ -447,21 +447,25 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
   if (amount < portfolio.minAmount) return { order: emptyOrder(userId), error: `Amount below minimum ${portfolio.currency} ${portfolio.minAmount.toLocaleString()}` };
   if (amount > portfolio.maxAmount) return { order: emptyOrder(userId), error: `Amount above maximum ${portfolio.currency} ${portfolio.maxAmount.toLocaleString()}` };
   if (side === 'sweep_in' || side === 'term_open') {
-    const open = repoTrades.filter(t => t.userId === userId && t.status === 'open')
+    const open = repoTrades.filter(t => t.userId === userId && t.status === 'open' && t.currency === portfolio.currency)
       .reduce((a, t) => a + t.amount, 0);
     const cash = Math.max(0, portfolio.maxAmount - open);
     if (amount > cash) return { order: emptyOrder(userId), error: `Insufficient capacity on this portfolio (${portfolio.currency} ${open.toLocaleString()} already deployed of ${portfolio.maxAmount.toLocaleString()})` };
     // Real funding check: repo orders are cash-borrowed against YOUR idle
-    // balances, not against the venue's listed maximum. Idle = USD bank
-    // balances − cash currently deployed in open repo trades.
-    const usdBalance = db.bankAccounts
-      .filter(a => a.userId === userId && (a.currency || 'USD') === 'USD')
-      .reduce((s, a) => s + a.balance, 0);
-    const deployed = repoTrades.filter(t => t.userId === userId && t.status === 'open')
+    // balances, not against the venue's listed maximum. Idle = bank balances
+    // IN THE PORTFOLIO'S CURRENCY − cash currently deployed in open repo
+    // trades of that currency (local-currency markets fund from local cash).
+    const ccyBalance = db.bankAccounts
+      .filter(a => a.userId === userId && (a.currency || 'USD') === portfolio.currency)
+      .reduce((s, a) => s + a.balance, 0)
+      + db.wallets
+        .filter(w => w.userId === userId && w.currency === portfolio.currency)
+        .reduce((s, w) => s + w.balance, 0);
+    const deployed = repoTrades.filter(t => t.userId === userId && t.status === 'open' && t.currency === portfolio.currency)
       .reduce((s, t) => s + t.amount, 0);
-    const idle = Math.max(0, usdBalance - deployed);
+    const idle = Math.max(0, ccyBalance - deployed);
     if (amount > idle) {
-      return { order: emptyOrder(userId), error: `Insufficient idle cash: you have ${portfolio.currency} ${Math.round(idle).toLocaleString()} uninvested (orders are funded from your balances, not venue capacity)` };
+      return { order: emptyOrder(userId), error: `Insufficient idle cash: you have ${portfolio.currency} ${Math.round(idle).toLocaleString()} uninvested (orders are funded from your ${portfolio.currency} balances, not venue capacity)` };
     }
   }
 
@@ -741,31 +745,42 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
 // ── Positions + risk ──────────────────────────────────────────────────────────
 export function repoPositionsFor(userId: string): RepoPosition[] {
   const conns = repoProviderConnections;
-  // Idle cash is a USER-level number: their USD balances minus everything
-  // already deployed in open repo. Venue listed maxima are order-size caps,
-  // not funding — summing them produced absurd 'deployable cash' figures.
-  const usdBalance = db.bankAccounts
-    .filter(a => a.userId === userId && (a.currency || 'USD') === 'USD')
-    .reduce((s, a) => s + a.balance, 0);
-  const totalDeployed = repoTrades
-    .filter(t => t.userId === userId && t.status === 'open')
-    .reduce((s, t) => s + t.amount, 0);
-  const userIdleUsd = Math.max(0, usdBalance - totalDeployed);
+  // Idle cash is a PER-CURRENCY user-level number: bank balances in that
+  // currency minus everything already deployed in open repo of that currency.
+  // Local-currency markets (EUR Clearstream, CAD CCMS) fund from local cash.
+  const idleByCurrency = new Map<string, number>();
+  const idleFor = (ccy: string) => {
+    if (!idleByCurrency.has(ccy)) {
+      const balance = db.bankAccounts
+        .filter(a => a.userId === userId && (a.currency || 'USD') === ccy)
+        .reduce((s, a) => s + a.balance, 0)
+        + db.wallets
+          .filter(w => w.userId === userId && w.currency === ccy)
+          .reduce((s, w) => s + w.balance, 0);
+      const deployed = repoTrades
+        .filter(t => t.userId === userId && t.status === 'open' && t.currency === ccy)
+        .reduce((s, t) => s + t.amount, 0);
+      idleByCurrency.set(ccy, Math.max(0, balance - deployed));
+    }
+    return idleByCurrency.get(ccy)!;
+  };
 
   return conns.map(conn => {
     const trades = repoTrades.filter(t => t.userId === userId && t.providerId === conn.provider && t.status === 'open');
     const portfolio = repoPortfolios.find(p => p.userId === userId && p.providerId === conn.provider && p.status === 'open');
+    const ccy = portfolio?.currency ?? 'USD';
     const cap = portfolio?.maxAmount ?? 0;
     const outstanding = trades.reduce((a, t) => a + t.amount, 0);
     const accruing = trades.reduce((a, t) => a + t.interestAmount, 0);
     const next = trades.length > 0 ? [...trades].sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))[0] : undefined;
+    const userIdle = idleFor(ccy);
     return {
       providerId: conn.provider,
       providerConnectionId: conn.id,
-      currency: portfolio?.currency ?? 'USD',
-      // Real deployable cash: the user's idle USD, further capped by the
-      // venue's remaining listed capacity (both constraints bind).
-      cashAvailable: Math.min(userIdleUsd, Math.max(0, cap - outstanding)),
+      currency: ccy,
+      // Real deployable cash: the user's idle balance in this currency, further
+      // capped by the venue's remaining listed capacity (both constraints bind).
+      cashAvailable: Math.min(userIdle, Math.max(0, cap - outstanding)),
       repoOutstanding: outstanding,
       accruedInterest: Math.round(accruing * 100) / 100,
       collateralPosted: outstanding,          // cash lender receives collateral = deployed principal

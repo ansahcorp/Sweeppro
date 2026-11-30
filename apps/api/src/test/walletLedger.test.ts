@@ -3,8 +3,7 @@ import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { app } from '../index.js';
 import { db, passwords } from '../store.js';
-import { repoTrades } from '../repoBroker.js';
-import { settleMaturedRepo } from '../repoBroker.js';
+import { repoTrades, repoOrders, repoPortfolios, repoProviderConnections, seedRepoPortfoliosFor, placeRepoOrder, settleMaturedRepo } from '../repoBroker.js';
 import type { RepoTrade } from '@sweeppro/shared';
 
 // ── Wallet ledger: per-user isolation, provisioning, money-event coverage ────
@@ -59,6 +58,12 @@ afterAll(() => {
   for (let i = repoTrades.length - 1; i >= 0; i--) {
     if (repoTrades[i].userId === SYNTH_ID) repoTrades.splice(i, 1);
   }
+  for (let i = repoOrders.length - 1; i >= 0; i--) {
+    if (repoOrders[i].userId === SYNTH_ID) repoOrders.splice(i, 1);
+  }
+  for (let i = repoPortfolios.length - 1; i >= 0; i--) {
+    if (repoPortfolios[i].userId === SYNTH_ID) repoPortfolios.splice(i, 1);
+  }
 });
 
 describe('wallet isolation — every account sees only its own wallets', () => {
@@ -96,6 +101,24 @@ describe('wallet provisioning', () => {
     // Second call must not duplicate
     const res2 = await request(app).get('/api/wallets').set(auth(synthToken));
     expect(res2.body).toHaveLength(1);
+  });
+
+  it('POST /api/wallets opens a wallet in any ISO 4217 currency, idempotently', async () => {
+    const res = await request(app).post('/api/wallets').set(auth(synthToken)).send({ currency: 'ngn', label: 'Lagos Ops' });
+    expect(res.status).toBe(201);
+    expect(res.body.currency).toBe('NGN');
+    expect(res.body.label).toBe('Lagos Ops');
+    // Same currency again returns the existing wallet — no duplicate.
+    const again = await request(app).post('/api/wallets').set(auth(synthToken)).send({ currency: 'NGN' });
+    expect(again.status).toBe(201);
+    expect(again.body.id).toBe(res.body.id);
+    expect(walletsOf(SYNTH_ID).filter(w => w.currency === 'NGN')).toHaveLength(1);
+  });
+
+  it('POST /api/wallets rejects non-ISO currencies', async () => {
+    const res = await request(app).post('/api/wallets').set(auth(synthToken)).send({ currency: 'ZZZ' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/Unsupported currency/);
   });
 });
 
@@ -143,5 +166,41 @@ describe('unified money ledger', () => {
     expect(types).toContain('income_in');
     const repoIn = txsOf(SYNTH_ID).find(t => t.type === 'repo_in' && t.amount === 40_000);
     expect(repoIn?.counterparty).toContain('Repo maturity');
+  });
+});
+
+describe('local-currency repo funding', () => {
+  it('funds a repo order from same-currency wallet cash, not USD balances', async () => {
+    await seedRepoPortfoliosFor(SYNTH_ID);
+    const simConn = repoProviderConnections.find(c => c.provider === 'simulated');
+    expect(simConn).toBeTruthy();
+    const mkPortfolio = (ccy: string) => ({
+      id: `rp-${ccy.toLowerCase()}-${Date.now()}`, userId: SYNTH_ID,
+      providerId: 'simulated', providerConnectionId: simConn!.id,
+      externalRef: `TEST-${ccy}`, name: `Paper Overnight (${ccy})`,
+      currency: ccy, termDays: 1, minAmount: 1_000, maxAmount: 1_000_000,
+      rateBasis: 'test', collateralBaskets: [], status: 'open', mode: 'simulated',
+    }) as never;
+    const eurPortfolio = mkPortfolio('EUR');
+    repoPortfolios.push(eurPortfolio);
+    // EUR wallet exists (created by the lazy ledger test above) — seed balance.
+    const eurWallet = walletsOf(SYNTH_ID).find(w => w.currency === 'EUR')!;
+    eurWallet.balance = 50_000;
+
+    const { order, error } = await placeRepoOrder({
+      userId: SYNTH_ID, repoPortfolioId: (eurPortfolio as { id: string }).id,
+      side: 'sweep_in', amount: 10_000, idempotencyKey: `eur-${Date.now()}`,
+    });
+    expect(error).toBeUndefined();
+    expect(order.currency).toBe('EUR');
+
+    // A GBP order with zero GBP cash must be rejected even though EUR/USD exist.
+    const gbpPortfolio = mkPortfolio('GBP');
+    repoPortfolios.push(gbpPortfolio);
+    const rejected = await placeRepoOrder({
+      userId: SYNTH_ID, repoPortfolioId: (gbpPortfolio as { id: string }).id,
+      side: 'sweep_in', amount: 10_000, idempotencyKey: `gbp-${Date.now()}`,
+    });
+    expect(rejected.error).toMatch(/Insufficient idle cash/);
   });
 });
