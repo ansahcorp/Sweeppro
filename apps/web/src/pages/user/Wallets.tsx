@@ -1,7 +1,7 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, Circle, X } from 'lucide-react';
-import type { BankAccount, FxQuote, Wallet, WalletTransaction } from '@sweeppro/shared';
+import { Check, Circle, X } from 'lucide-react';
+import type { MoneyInstruction, Wallet, WalletTransaction } from '@sweeppro/shared';
 import { CURRENCIES } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
@@ -17,9 +17,10 @@ const OUTFLOW_TYPES = new Set(['send', 'escrow_lock', 'withdraw', 'sweep_out', '
 
 const BAR_COLORS = ['rgb(var(--c-chart))', 'rgb(var(--c-brand))', 'rgb(var(--c-info))', 'rgb(var(--c-warn))', 'rgb(var(--c-brandink))', 'rgb(var(--c-faint))'];
 
-// 'receive' is not an operation — inbound funds arrive via deposits, partner
-// settlements and ledger events, never a client-initiated credit.
-type OpType = 'send' | 'convert' | 'escrow_lock' | 'escrow_release' | 'deposit' | 'withdraw';
+// 'receive'/'deposit'/'withdraw'/'convert' are not operations — inbound funds
+// arrive via bank feeds and sweep/repo settlements, outbound money moves at
+// the user's own bank. The app never holds funds.
+type OpType = 'send' | 'escrow_lock' | 'escrow_release';
 
 type MsOpType = 'deposit' | 'withdraw' | 'invest';
 
@@ -41,12 +42,8 @@ export default function Wallets() {
   const qc = useQueryClient();
   const { data: wallets, isLoading } = useQuery({ queryKey: ['wallets'], queryFn: () => api.get<Wallet[]>('/wallets') });
   const { data: txs } = useQuery({ queryKey: ['wallet-tx'], queryFn: () => api.get<WalletTransaction[]>('/wallet-transactions') });
-  // Linked bank accounts for the deposit/withdraw "add to wallet" picker.
-  const { data: accountsPage } = useQuery({
-    queryKey: ['accounts', 'picker'],
-    queryFn: () => api.get<{ data: BankAccount[]; nextCursor?: string; total: number }>('/accounts?limit=100'),
-  });
-
+  // Money instructions — the traced rail every movement goes through.
+  const { data: instructions } = useQuery({ queryKey: ['money-instructions'], queryFn: () => api.get<MoneyInstruction[]>('/money-instructions') });
   const [op, setOp] = useState<{ wallet: Wallet; type: OpType } | null>(null);
   const [form, setForm] = useState({ amount: 10000, counterparty: '', memo: '', bankAccountId: '' });
   const [error, setError] = useState('');
@@ -100,49 +97,25 @@ export default function Wallets() {
     onError: (e: Error) => setMsMessage({ ok: false, text: e.message }),
   });
 
-  // ── FX quote widget (convert modal): transparent locked-rate disclosure ──
-  // Full ISO 4217 list — any currency can be a conversion target; pairs the
-  // rate provider doesn't cover surface a quote error in the modal.
-  const FX_TO = CURRENCIES.map(c => c.code);
-  const [fxTo, setFxTo] = useState('USD');
-  const [quote, setQuote] = useState<FxQuote | null>(null);
-  const [quoteErr, setQuoteErr] = useState('');
-  const [quoteTick, setQuoteTick] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setQuote(null); setQuoteErr('');
-    if (op?.type !== 'convert' || !(form.amount > 0)) return;
-    const from = op.wallet.currency;
-    if (from === fxTo) { setQuoteErr('Choose a different target currency'); return; }
-    const t = setTimeout(async () => {
-      try {
-        const q = await api.get<FxQuote>(`/fx/quote?from=${from}&to=${fxTo}&amount=${form.amount}`);
-        if (!cancelled) setQuote(q);
-      } catch (e) { if (!cancelled) setQuoteErr(e instanceof Error ? e.message : 'Quote failed'); }
-    }, 250);
-    return () => { cancelled = true; clearTimeout(t); };
-  }, [op?.type, op?.wallet.currency, fxTo, form.amount, quoteTick]);
-
   const submitOp = useMutation({
     mutationFn: (o: { wallet: Wallet; type: OpType }) =>
       api.post(`/wallets/${o.wallet.id}/operations`, {
         type: o.type, amount: form.amount, counterparty: form.counterparty, memo: form.memo,
-        ...(form.bankAccountId ? { bankAccountId: form.bankAccountId } : {}),
       }),
     onSuccess: () => {
       setOp(null); setError('');
       qc.invalidateQueries({ queryKey: ['wallets'] });
       qc.invalidateQueries({ queryKey: ['wallet-tx'] });
+      qc.invalidateQueries({ queryKey: ['money-instructions'] });
     },
     onError: (e: Error) => setError(e.message),
   });
 
   const start = (wallet: Wallet, type: OpType) => {
     setOp({ wallet, type }); setError('');
-    setForm({ amount: 10000, counterparty: '', memo: '', bankAccountId: '' });
-    setQuote(null); setQuoteErr('');
-    setFxTo(wallet.currency === 'USD' ? 'EUR' : 'USD');
+    // escrow_release cancels the whole hold — the API ignores amount, but the
+    // schema still requires a positive value; prefill with the held sum.
+    setForm({ amount: type === 'escrow_release' ? Math.max(1, wallet.escrowBalance) : 10000, counterparty: '', memo: '', bankAccountId: '' });
   };
 
   const submit = (e: FormEvent) => { e.preventDefault(); if (op) submitOp.mutate(op); };
@@ -165,25 +138,19 @@ export default function Wallets() {
     return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-30);
   }, [txs]);
   const txCount = txs?.length ?? 0;
-  const bankOptions = useMemo(() => {
-    const ccy = op?.wallet.currency;
-    return (accountsPage?.data ?? [])
-      .filter(a => a.currency === ccy)
-      .map(a => ({ value: a.id, label: `${a.institutionName} ••${a.mask} — ${fmtMoney(a.balance, a.currency)}` }));
-  }, [accountsPage, op?.wallet.currency]);
 
   const txRows = usePagedRows(txs ?? [], [txs]);
+  const instrRows = usePagedRows((instructions ?? []).slice(0, 100), [instructions]);
 
   if (isLoading) return <Spinner />;
 
-  const needsCounterparty = op && ['send', 'escrow_lock', 'escrow_release'].includes(op.type);
-  const needsBankAccount = op && (op.type === 'deposit' || op.type === 'withdraw');
+  const needsCounterparty = op && op.type !== 'escrow_release';
 
   return (
     <div>
       <PageHeader
         title="Wallets"
-        subtitle="Deposit, send, convert, and escrow funds across currencies."
+        subtitle="Wallets mirror your linked bank accounts — the app never holds funds. Send and escrow create bank instructions you can track below."
         action={
           <button className="btn-primary" onClick={() => { setAddForm({ currency: '', label: '' }); setAddError(''); setAddOpen(true); }}>
             Add currency
@@ -199,15 +166,26 @@ export default function Wallets() {
               <Badge tone="blue">{w.currency}</Badge>
             </div>
             <div className="mt-2 font-heading text-[22px] font-bold tracking-[-0.01em] tabular-nums tracking-tight">{fmtMoney(w.balance, w.currency)}</div>
-            {w.escrowBalance > 0 && (
+            {(w.pendingOut ?? 0) > 0 && (
+              <div className="mt-1 text-xs text-warn">Pending: {fmtMoney(w.pendingOut ?? 0, w.currency)}</div>
+            )}
+            {(w.escrowBalance ?? 0) > 0 && (
               <div className="mt-1 text-xs text-accent2">In escrow: {fmtMoney(w.escrowBalance, w.currency)}</div>
             )}
+            {(w.accounts?.length ?? 0) > 0 && (
+              <div className="mt-2 space-y-0.5">
+                {w.accounts!.slice(0, 3).map(a => (
+                  <div key={a.id} className="flex items-center justify-between text-[11px] text-muted">
+                    <span className="truncate">{a.label}</span>
+                    <span className="tabular-nums">{fmtMoney(a.balance, a.currency)}</span>
+                  </div>
+                ))}
+                {(w.accounts!.length > 3) && <div className="text-[11px] text-muted">+{w.accounts!.length - 3} more</div>}
+              </div>
+            )}
             <div className="mt-4 flex flex-wrap gap-2">
-              <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20" onClick={() => start(w, 'deposit')}>Add funds</button>
-              <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'send')}>Send</button>
-              <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'withdraw')}>Withdraw</button>
-              <button className="rounded-lg bg-raised px-3 py-1.5 text-xs font-semibold hover:border-accent/40" onClick={() => start(w, 'convert')}>Convert</button>
-              {w.escrowBalance > 0
+              <button className="rounded-lg bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20" onClick={() => start(w, 'send')}>Send</button>
+              {(w.escrowBalance ?? 0) > 0
                 ? <button className="rounded-lg bg-accent2/10 px-3 py-1.5 text-xs font-semibold text-accent2" onClick={() => start(w, 'escrow_release')}>Release escrow</button>
                 : <button className="rounded-lg bg-accent2/10 px-3 py-1.5 text-xs font-semibold text-accent2" onClick={() => start(w, 'escrow_lock')}>Escrow</button>
               }
@@ -330,38 +308,68 @@ export default function Wallets() {
         <TablePager page={txRows.page} pageCount={txRows.pageCount} total={txRows.total} setPage={txRows.setPage} label="transactions" />
       </div>
 
+      {/* Money instructions — every movement's two-phase trail: instructed →
+          feed-confirmed (settled) or reversed/failed/expired. Reservations on
+          'instructed' rows reduce available balance until the bank feed lands. */}
+      <div className="card mt-6 overflow-hidden">
+        <div className="border-b border-border px-5 py-4 font-bold">Money instructions</div>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-raised">
+              <tr><Th>Type</Th><Th>Direction</Th><Th>Destination / reference</Th><Th>Amount</Th><Th>Status</Th><Th>Instructed</Th><Th>Confirmed</Th></tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {instrRows.pageRows.length === 0 && (
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-muted">No money instructions yet — sweeps, repo orders, sends and escrow holds will appear here.</td></tr>
+              )}
+              {instrRows.pageRows.map(m => (
+                <tr key={m.id}>
+                  <Td><Badge tone={m.type === 'sweep' || m.type === 'return' ? 'blue' : m.type === 'repo' ? 'gold' : m.type === 'hold' ? 'gold' : 'blue'}>{m.type}</Badge></Td>
+                  <Td className="text-muted">{m.direction === 'out' ? 'out' : 'in'}</Td>
+                  <Td className="font-medium">
+                    {m.refLabel ?? '—'}
+                    {m.note && <span className="block text-xs text-muted">{m.note}</span>}
+                  </Td>
+                  <Td className="font-semibold tabular-nums">
+                    {fmtMoney(m.amount + (m.interestAmount ?? 0), m.currency)}
+                    {(m.feeAmount ?? 0) > 0 && <span className="block text-[11px] font-normal text-muted">incl. {fmtMoney(m.feeAmount, m.feeCurrency)} bank fee</span>}
+                  </Td>
+                  <Td>
+                    <Badge tone={m.status === 'settled' ? 'green' : m.status === 'instructed' ? 'gold' : 'red'}>{m.status}</Badge>
+                  </Td>
+                  <Td className="text-muted">{fmtDate(m.instructedAt)}</Td>
+                  <Td className="text-muted">{m.feedConfirmedAt ? fmtDate(m.feedConfirmedAt) : '—'}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <TablePager page={instrRows.page} pageCount={instrRows.pageCount} total={instrRows.total} setPage={instrRows.setPage} label="instructions" />
+      </div>
+
       <Modal open={!!op} onClose={() => setOp(null)} title={op ? `${TX_LABEL[op.type as keyof typeof TX_LABEL] ?? op.type} — ${op.wallet.label}` : ''}>
         {op && (
           <form onSubmit={submit} className="space-y-4">
-            <div>
-              <label className="label">Amount ({op.wallet.currency})</label>
-              <input className="input" type="number" min={1} step="any" value={form.amount}
-                onChange={e => setForm({ ...form, amount: Number(e.target.value) })} required />
-              <div className="mt-1 text-xs text-muted">
-                {op.type === 'deposit' || op.type === 'withdraw'
-                  ? `${op.type === 'deposit' ? 'Moves funds from a linked bank account into' : 'Moves funds from this wallet back to a linked bank account — from'} this wallet. Bank accounts must be ${op.wallet.currency}.`
-                  : <>Available: {fmtMoney(op.type === 'escrow_release' ? op.wallet.escrowBalance : op.wallet.balance, op.wallet.currency)}
-                    {op.type === 'convert' && ' · 2% FX spread applied'}</>}
-              </div>
-            </div>
-            {needsBankAccount && (
+            {op.type !== 'escrow_release' && (
               <div>
-                <label className="label">{op.type === 'deposit' ? 'From bank account' : 'To bank account'}</label>
-                <Combobox
-                  value={form.bankAccountId}
-                  onChange={(v) => setForm({ ...form, bankAccountId: v })}
-                  options={bankOptions}
-                  placeholder={bankOptions.length ? 'Select account…' : `No linked ${op.wallet.currency} bank accounts`}
-                  ariaLabel="Bank account"
-                />
-                {bankOptions.length === 0 && (
-                  <p className="mt-1 text-xs text-muted">Link a {op.wallet.currency} account under Bank Links first.</p>
-                )}
+                <label className="label">Amount ({op.wallet.currency})</label>
+                <input className="input" type="number" min={1} step="any" value={form.amount}
+                  onChange={e => setForm({ ...form, amount: Number(e.target.value) })} required />
+                <div className="mt-1 text-xs text-muted">
+                  {op.type === 'escrow_lock'
+                    ? <>Reserves {fmtMoney(op.wallet.balance, op.wallet.currency)} of available bank funds — nothing moves until release. Available: {fmtMoney(op.wallet.balance, op.wallet.currency)}</>
+                    : <>Sends a bank transfer instruction from your linked {op.wallet.currency} account — the app never holds the funds. Available: {fmtMoney(op.wallet.balance, op.wallet.currency)}</>}
+                </div>
               </div>
             )}
-            {needsCounterparty && (
+            {op.type === 'escrow_release' && (
+              <p className="rounded-[10px] bg-raised px-3 py-2.5 text-sm text-muted">
+                Releases the escrow reservation of {fmtMoney(op.wallet.escrowBalance, op.wallet.currency)} — the hold is cancelled and the funds stay in your bank account.
+              </p>
+            )}
+            {needsCounterparty && op.type !== 'escrow_release' && (
               <div>
-                <label className="label">Counterparty</label>
+                <label className="label">{op.type === 'send' ? 'Recipient' : 'Counterparty'}</label>
                 <input className="input" value={form.counterparty} onChange={e => setForm({ ...form, counterparty: e.target.value })} placeholder="e.g. Vendor, payroll, client" required />
               </div>
             )}
@@ -369,54 +377,10 @@ export default function Wallets() {
               <label className="label">Memo (optional)</label>
               <input className="input" value={form.memo} onChange={e => setForm({ ...form, memo: e.target.value })} />
             </div>
-            {op.type === 'convert' && (
-              <div className="rounded-[10px] bg-raised p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <label className="label !mb-0 inline-flex items-center gap-1">Live quote <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" /></label>
-                  <div className="flex items-center gap-2">
-                    <span className="block w-24">
-                      <Combobox dense
-                        value={fxTo}
-                        onChange={setFxTo}
-                        ariaLabel="Target currency"
-                        options={FX_TO.filter(c => c !== op.wallet.currency).map(c => ({ value: c, label: c }))}
-                      />
-                    </span>
-                    <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => setQuoteTick(t => t + 1)}>Refresh</button>
-                  </div>
-                </div>
-                {quoteErr && <div className="mt-2 text-xs text-bad">{quoteErr}</div>}
-                {quote && (
-                  <div className="mt-3 space-y-1.5 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted">You receive</span>
-                      <span className="font-bold text-accent">{fmtMoney(quote.toAmount, quote.toCurrency)}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted">Client rate (locked)</span>
-                      <span className="tabular-nums">{quote.clientRate}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted">Mid-market rate</span>
-                      <span className="tabular-nums">{quote.midRate}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted">Spread</span>
-                      <Badge tone="gold">{quote.spreadPct}% disclosed</Badge>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted">Quote locks until</span>
-                      <span className="tabular-nums">{new Date(quote.expiresAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
-                    </div>
-                  </div>
-                )}
-                {!quote && !quoteErr && <div className="mt-2 text-xs text-muted">Fetching locked quote…</div>}
-              </div>
-            )}
             {error && <div className="rounded-xl bg-badbg px-3 py-2 text-sm text-bad">{error}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="btn-ghost" onClick={() => setOp(null)}>Cancel</button>
-              <button className="btn-primary" disabled={submitOp.isPending || (!!needsBankAccount && !form.bankAccountId)}>{submitOp.isPending ? 'Processing…' : 'Confirm'}</button>
+              <button className="btn-primary" disabled={submitOp.isPending}>{submitOp.isPending ? 'Processing…' : 'Confirm'}</button>
             </div>
           </form>
         )}

@@ -151,6 +151,12 @@ export function sweepRuleTypeError(input: { triggerType?: unknown; threshold?: u
 
 export const PatchSweepRuleSchema = SweepRuleSchema.partial();
 
+/** Fields a PATCH may change on a sweep rule — shared by the route and the
+ *  approval-execution replay so both apply exactly the same surface. */
+export const SWEEP_RULE_PATCH_FIELDS = ['name', 'accountId', 'portfolioId', 'allocations', 'triggerType', 'threshold',
+  'minBalance', 'maxSweepAmount', 'retainBuffer', 'schedule', 'timeOfDay', 'weekdaysOnly',
+  'riskTolerance', 'active', 'targetBalance', 'maxBalance'] as const;
+
 /**
  * Cross-field checks for target-band rules, reusable by the create + patch
  * routes against the EFFECTIVE row (existing values merged with a patch).

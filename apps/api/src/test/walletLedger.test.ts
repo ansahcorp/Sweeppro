@@ -55,6 +55,12 @@ afterAll(() => {
   for (let i = db.walletTransactions.length - 1; i >= 0; i--) {
     if (db.walletTransactions[i].userId === SYNTH_ID) db.walletTransactions.splice(i, 1);
   }
+  for (let i = db.moneyInstructions.length - 1; i >= 0; i--) {
+    if (db.moneyInstructions[i].userId === SYNTH_ID) db.moneyInstructions.splice(i, 1);
+  }
+  for (let i = db.bankAccounts.length - 1; i >= 0; i--) {
+    if (db.bankAccounts[i].userId === SYNTH_ID) db.bankAccounts.splice(i, 1);
+  }
   for (let i = repoTrades.length - 1; i >= 0; i--) {
     if (repoTrades[i].userId === SYNTH_ID) repoTrades.splice(i, 1);
   }
@@ -183,9 +189,16 @@ describe('local-currency repo funding', () => {
     }) as never;
     const eurPortfolio = mkPortfolio('EUR');
     repoPortfolios.push(eurPortfolio);
-    // EUR wallet exists (created by the lazy ledger test above) — seed balance.
-    const eurWallet = walletsOf(SYNTH_ID).find(w => w.currency === 'EUR')!;
-    eurWallet.balance = 50_000;
+    // Pass-through rail: repo orders fund from BANK ACCOUNTS in the order
+    // currency — a EUR wallet balance is a mirror, never spendable cash.
+    db.bankAccounts.push({
+      id: `ba-eur-${Date.now()}`, userId: SYNTH_ID, provider: 'manual',
+      institutionName: 'Test EUR Bank', accountName: 'EUR Current', mask: '0001',
+      currency: 'EUR', balance: 50_000, linkedAt: new Date().toISOString(),
+      mode: 'simulated', health: 'healthy', lastSyncAt: new Date().toISOString(),
+      purpose: ['source'], verified: true,
+      dailyTransferLimit: 0, monthlyTransferLimit: 0, singleTransferLimit: 0,
+    } as never);
 
     const { order, error } = await placeRepoOrder({
       userId: SYNTH_ID, repoPortfolioId: (eurPortfolio as { id: string }).id,

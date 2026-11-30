@@ -10,13 +10,18 @@ import type { ReconciliationException } from '@sweeppro/shared';
 import { app } from '../index.js';
 import { db, reconciliationExceptions } from '../store.js';
 import { kvGet, kvSet } from '../kv.js';
+import { prisma } from '../prisma.js';
 import { runNightlyReconciliation } from '../jobs.js';
 
 let token: string;
 const auth = () => ({ Authorization: `Bearer ${token}` });
 
-/** kvSet(key, null) reads back as kvGet → null — the KV layer's "delete". */
+/** kvSet(key, null) reads back as kvGet → null — the KV layer's "delete".
+ *  Baselines persist in PlatformSetting across runs AND parallel workers
+ *  hydrate accounts after beforeAll — clear the whole prefix, not just the
+ *  entities visible right now. */
 async function clearAllBaselines(): Promise<void> {
+  await prisma.platformSetting.deleteMany({ where: { key: { startsWith: 'recon-baseline:' } } }).catch(() => {});
   for (const a of db.bankAccounts) await kvSet(`recon-baseline:${a.id}`, null);
   for (const w of db.wallets) await kvSet(`recon-baseline:w:${w.id}`, null);
 }
@@ -34,7 +39,9 @@ describe('nightly balance-drift reconciliation', () => {
     const report = await runNightlyReconciliation(new Date('2026-10-13T07:30:00Z'));
     expect(report.accountsChecked).toBe(db.bankAccounts.length);
     expect(report.walletsChecked).toBe(db.wallets.length);
-    expect(report.accountsBaselined).toBe(db.bankAccounts.length + db.wallets.length);
+    // Pass-through custody: only bank accounts carry reconcilable balances.
+    // Wallets are custody-checked (stored balance must be zero), not baselined.
+    expect(report.accountsBaselined).toBe(db.bankAccounts.length);
     expect(report.exceptionsEnqueued).toBe(0);
     // Baselines are in KV and restart-safe.
     const baseline = await kvGet<{ balance: number; at: string }>(`recon-baseline:${db.bankAccounts[0].id}`);

@@ -32,14 +32,15 @@ import { verifyAuditChain } from '../jobs.js';
 import { generateReport } from '../reports.js';
 import { REPORT_TEMPLATES } from '../reportCatalog.js';
 import { investmentsMarket, investmentsPortfolio } from '../investments.js';
-import { mirrorWalletBalance, mirrorWalletTxInsert, absorbSweep } from '../dataLayer.js';
-import { consumeFxQuoteEntry, markFxQuoteConsumed } from '../features.js';
+import { absorbSweep } from '../dataLayer.js';
+import { availableBalance, instructMoneyMovement, settleInstruction, reverseInstruction } from '../moneyRail.js';
+import { recordMoneyEvent } from '../walletLedger.js';
 import { aggregateUsage } from '../usage.js';
 import { webhookDeliveries, generateWebhookSecret, type WebhookRegistration } from '../webhooks.js';
 import { prisma } from '../prisma.js';
 import { appendAudit } from '../index.js';
 import { onboardingLifecycle, sweepLifecycle } from '@sweeppro/shared';
-import type { SweepTransaction, WalletTransaction, SweepRule, Portfolio } from '@sweeppro/shared';
+import type { SweepTransaction, SweepRule, Portfolio } from '@sweeppro/shared';
 import { createApproval } from './approvals.js';
 
 // ── Actor & result types ────────────────────────────────────────────────────
@@ -139,7 +140,16 @@ async function execManualSweep(args: Record<string, unknown>, ctx: ToolContext) 
   if (!portfolio) fail('Portfolio not found or closed', 404);
   const minSweep = db.settings.minSweepAmount ?? 1000;
   if (amount < minSweep) fail(`Amount must be at least ${minSweep}`);
-  if (amount > account.balance) fail('Amount exceeds account balance');
+  // Pass-through rail: instruction reserves the amount (authoritative check is
+  // mirrored balance − in-flight reservations), then the rail settles it.
+  const leg = instructMoneyMovement({
+    userId, type: 'sweep', direction: 'out', amount,
+    currency: account.currency ?? 'USD', accountId,
+    refType: 'portfolio', refId: portfolioId, refLabel: portfolio.name,
+    idempotencyKey: `sweep-out-manual-${userId}-${accountId}-${portfolioId}-${amount}-${Date.now()}`,
+    note: 'Manual sweep',
+  });
+  if (!leg.instruction) fail(leg.error ?? 'instruction refused');
   const interest = Math.round(amount * portfolio.targetApy / 365 * 100) / 100;
   const tx: SweepTransaction = {
     id: `sw${Date.now()}`, userId, accountId, portfolioId,
@@ -157,20 +167,21 @@ async function execManualSweep(args: Record<string, unknown>, ctx: ToolContext) 
           amount, interestAmount: interest, status: 'swept_out', sweptOutAt: new Date(tx.sweptOutAt!),
         },
       }),
-      prisma.bankAccount.update({ where: { id: accountId }, data: { balance: { decrement: amount } } }),
       prisma.portfolio.update({ where: { id: portfolioId }, data: { utilized: { increment: amount } } }),
     ]);
     absorbSweep(row);
     persisted = true;
   } catch { /* memory-only mode */ }
   if (!persisted) db.sweepTransactions.push(tx);
-  account.balance -= amount;
   portfolio.utilized += amount;
+  settleInstruction(leg.instruction); // bank debit + sweep_out ledger event
   audit(ctx.actor, 'sweep.manual', 'sweep_transaction', tx.id, `${amount} ${account.currency} → ${portfolio.name}`);
   return { sweep: tx, interest };
 }
 
-/** Wallet operation — mirrors POST /api/wallets/:id/operations (memory ledger). */
+/** Wallet operation — mirrors POST /api/wallets/:id/operations on the
+ *  pass-through rail: ops create MoneyInstructions; the app never holds funds.
+ *  convert/receive/deposit/withdraw are not wallet ops anymore. */
 async function execWalletOperate(args: Record<string, unknown>, ctx: ToolContext) {
   const walletId = argStr(args, 'walletId');
   const userId = argStr(args, 'userId');
@@ -181,65 +192,51 @@ async function execWalletOperate(args: Record<string, unknown>, ctx: ToolContext
   if (!wallet) fail('Wallet not found', 404);
   const counterparty = argStr(args, 'counterparty');
   const memo = argStr(args, 'memo');
-  let convertTo = '';
-  let quoteId = '';
-  if (type === 'convert') {
-    convertTo = String(args.to ?? '').toUpperCase();
-    quoteId = String(args.quoteId ?? '');
-    if (convertTo.length !== 3) fail('convert requires a 3-letter `to` currency');
-    if (!quoteId) fail('convert requires a quoteId — first fetch an FX quote');
+  if (['convert', 'receive', 'deposit', 'withdraw'].includes(type)) {
+    fail(type === 'convert'
+      ? 'convert is no longer a wallet operation — convert currency at your bank; both balances mirror automatically'
+      : `${type} is no longer a wallet operation — the app never holds funds; move money through your linked bank accounts`);
   }
-  if (!['send', 'receive', 'convert', 'escrow_lock', 'escrow_release'].includes(type)) fail('Unknown operation');
+  if (!['send', 'escrow_lock', 'escrow_release'].includes(type)) fail('Unknown operation');
 
-  let credited: { wallet: (typeof db.wallets)[number]; amount: number } | null = null;
-  switch (type) {
-    case 'send':
-      if (amount > wallet.balance) fail('Insufficient balance');
-      wallet.balance -= amount;
-      break;
-    case 'receive':
-      wallet.balance += amount;
-      break;
-    case 'convert': {
-      const consumed = consumeFxQuoteEntry(quoteId, userId);
-      if (!consumed.ok) fail(consumed.error, consumed.code === 'expired' ? 410 : 400);
-      const q = consumed.quote;
-      if (q.fromCurrency !== wallet.currency || q.toCurrency !== convertTo) fail(`Quote is for ${q.fromCurrency}→${q.toCurrency}, not ${wallet.currency}→${convertTo}`);
-      if (Math.abs(q.fromAmount - amount) > 0.01) fail(`Quote was issued for ${q.fromAmount} ${q.fromCurrency}, requested ${amount}`);
-      if (amount > wallet.balance) fail('Insufficient balance');
-      const credit = Math.round(amount * q.clientRate * 100) / 100;
-      let dest = db.wallets.find(w => w.userId === userId && w.currency === convertTo);
-      if (!dest) {
-        dest = { id: rid('w'), userId, currency: convertTo, label: `${convertTo} Wallet`, balance: 0, escrowBalance: 0 } as (typeof db.wallets)[number];
-        db.wallets.push(dest);
-      }
-      wallet.balance -= amount;
-      dest.balance += credit;
-      credited = { wallet: dest, amount: credit };
-      break;
-    }
-    case 'escrow_lock':
-      if (amount > wallet.balance) fail('Insufficient balance');
-      wallet.balance -= amount; wallet.escrowBalance += amount;
-      break;
-    case 'escrow_release':
-      if (amount > wallet.escrowBalance) fail('Insufficient escrow balance');
-      wallet.escrowBalance -= amount; wallet.balance += amount;
-      break;
+  // Funding leg: largest unreserved bank account in the wallet's currency.
+  const funding = db.bankAccounts
+    .filter(a => a.userId === userId && (a.currency || 'USD') === wallet.currency)
+    .map(a => ({ a, avail: availableBalance(a) }))
+    .sort((x, y) => y.avail - x.avail)[0]?.a;
+
+  let instruction;
+  if (type === 'send') {
+    if (!funding) fail(`No linked ${wallet.currency} bank account to fund this payment`);
+    const leg = instructMoneyMovement({
+      userId, type: 'payment', direction: 'out', amount, currency: wallet.currency,
+      accountId: funding.id, refType: 'beneficiary', refLabel: counterparty || 'payment',
+      idempotencyKey: `pay-${walletId}-${Date.now()}`, note: memo,
+    });
+    if (!leg.instruction) fail(leg.error ?? 'instruction refused');
+    instruction = leg.instruction;
+    settleInstruction(instruction); // rail confirms → bank debit + ledger 'send'
+  } else if (type === 'escrow_lock') {
+    if (!funding) fail(`No linked ${wallet.currency} bank account to hold funds against`);
+    const leg = instructMoneyMovement({
+      userId, type: 'hold', direction: 'out', amount, currency: wallet.currency,
+      accountId: funding.id, refType: 'beneficiary', refLabel: counterparty || 'escrow hold',
+      idempotencyKey: `hold-${walletId}-${Date.now()}`, note: memo,
+    });
+    if (!leg.instruction) fail(leg.error ?? 'instruction refused');
+    instruction = leg.instruction; // stays 'instructed' — the reservation IS the hold
+    recordMoneyEvent({ userId, type: 'escrow_lock', amount, currency: wallet.currency, counterparty: counterparty || 'Escrow hold', memo });
+  } else {
+    // escrow_release: cancel the active hold reservation — no money moves.
+    const hold = [...db.moneyInstructions].reverse().find(m =>
+      m.userId === userId && m.type === 'hold' && m.status === 'instructed' && m.currency === wallet.currency);
+    if (!hold) fail('No active escrow hold in this currency');
+    reverseInstruction(hold, 'escrow released');
+    recordMoneyEvent({ userId, type: 'escrow_release', amount: hold.amount, currency: wallet.currency, counterparty: hold.refLabel ?? 'Escrow release', memo });
   }
 
-  const tx: WalletTransaction = {
-    id: rid('wt'), walletId: wallet.id, userId, type: type as WalletTransaction['type'],
-    amount, currency: wallet.currency, counterparty: counterparty || '—', memo,
-    hash: sha(`${type}:${amount}:${Date.now()}`), createdAt: iso(),
-  } as WalletTransaction;
-  db.walletTransactions.push(tx);
-  mirrorWalletBalance(wallet);
-  mirrorWalletTxInsert(tx);
-  if (credited) { mirrorWalletBalance(credited.wallet); }
-  if (quoteId) markFxQuoteConsumed(quoteId, tx.id);
-  audit(ctx.actor, `wallet.${type.replace('_', '.')}`, 'wallet_transaction', tx.id);
-  return { transaction: tx, wallet, credited };
+  audit(ctx.actor, `wallet.${type.replace('_', '.')}`, 'money_instruction', instruction?.id ?? 'escrow_release');
+  return { instruction, wallet };
 }
 
 /** Bank-to-bank transfer between two accounts owned by the same user. */
@@ -253,18 +250,31 @@ async function execBankTransfer(args: Record<string, unknown>, ctx: ToolContext)
   const from = db.bankAccounts.find(a => a.id === fromId && a.userId === userId);
   const to = db.bankAccounts.find(a => a.id === toId && a.userId === userId);
   if (!from || !to) fail('Account not found', 404);
-  if (from.currency !== to.currency) fail('Cross-currency transfers are not supported by this tool — use wallet convert');
+  if (from.currency !== to.currency) fail('Cross-currency transfers are not supported by this tool — convert at your bank');
   if (amount <= 0) fail('Amount must be positive');
-  if (amount > from.balance) fail('Insufficient balance');
-  from.balance -= amount;
-  to.balance += amount;
-  try {
-    await prisma.bankAccount.update({ where: { id: fromId }, data: { balance: { decrement: amount } } });
-    await prisma.bankAccount.update({ where: { id: toId }, data: { balance: { increment: amount } } });
-  } catch { /* memory-only mode */ }
+  // Pass-through rail: traced out-leg + in-leg instructions; the bank feed
+  // confirms both sides. No custodial balance is ever held.
+  const outLeg = instructMoneyMovement({
+    userId, type: 'payment', direction: 'out', amount,
+    currency: from.currency, accountId: fromId,
+    refType: 'bank_account', refId: toId, refLabel: `${from.accountName ?? from.institutionName ?? fromId} → ${to.accountName ?? to.institutionName ?? toId}`,
+    idempotencyKey: `xfer-${fromId}-${toId}-${amount}-${Date.now()}`,
+    note: argStr(args, 'memo'),
+  });
+  if (!outLeg.instruction) fail(outLeg.error ?? 'instruction refused');
+  const inLeg = instructMoneyMovement({
+    userId, type: 'return', direction: 'in', amount,
+    currency: to.currency, accountId: toId,
+    refType: 'bank_account', refId: fromId, refLabel: `${from.accountName ?? from.institutionName ?? fromId} → ${to.accountName ?? to.institutionName ?? toId}`,
+    idempotencyKey: `xfer-in-${fromId}-${toId}-${amount}-${Date.now()}`,
+    note: argStr(args, 'memo'),
+  });
+  if (!inLeg.instruction) { reverseInstruction(outLeg.instruction, 'destination leg failed'); fail(inLeg.error ?? 'instruction refused'); }
+  settleInstruction(outLeg.instruction);
+  settleInstruction(inLeg.instruction);
   const txId = rid('tr');
   audit(ctx.actor, 'transfer.initiated', 'bank_transfer', txId, `${amount} ${from.currency} ${fromId} → ${toId}: ${argStr(args, 'memo') ?? ''}`);
-  return { transferId: txId, from, to, amount, currency: from.currency };
+  return { transferId: txId, instructions: [outLeg.instruction.id, inLeg.instruction.id], amount, currency: from.currency };
 }
 
 /** Retry a failed sweep — mirrors POST /api/sweeps/:id/retry. */

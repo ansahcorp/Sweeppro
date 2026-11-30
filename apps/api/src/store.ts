@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { CONFIG } from './config.js';
 import {
   AiSuggestion, AnomalyAlert, ApiKeyInfo, AuditEntry, AuditEvent, BankAccount, BillingInfo, Plan,
-  MonitorStage, OnboardingApplication, OnboardingCheck, Portfolio, PortfolioAnalytics, SweepRule, SweepTransaction, User,
+  MonitorStage, MoneyInstruction, OnboardingApplication, OnboardingCheck, Portfolio, PortfolioAnalytics, SweepRule, SweepTransaction, User,
   Wallet, WalletTransaction, PlatformSettings, WebhookInfo,
 } from '@sweeppro/shared';
 
@@ -131,13 +131,17 @@ function seedSweeps(): SweepTransaction[] {
 }
 export const sweepTransactions = seedSweeps();
 
+// Pass-through custody: wallet.balance is ALWAYS 0 in storage — wallets are
+// read-only mirrors of linked bank accounts (GET /api/wallets computes the
+// mirror). Any non-zero stored balance is a custody violation the nightly
+// reconciliation flags. escrowBalance is the in-memory holds mirror only.
 export const wallets: Wallet[] = [
-  { id: 'w1', userId: 'u1', currency: 'USD', label: 'Main USD Wallet', balance: 482_300, escrowBalance: 75_000 },
-  { id: 'w2', userId: 'u1', currency: 'EUR', label: 'EUR Settlement', balance: 128_900, escrowBalance: 0 },
-  { id: 'w3', userId: 'u1', currency: 'NGN', label: 'NGN Float', balance: 41_500_000, escrowBalance: 5_000_000 },
-  { id: 'w4', userId: 'u2', currency: 'USD', label: 'USD Wallet', balance: 96_400, escrowBalance: 0 },
-  { id: 'w5', userId: 'm1', currency: 'USD', label: 'Treasury USD Wallet', balance: 2_500_000, escrowBalance: 0 },
-  { id: 'w6', userId: 'a1', currency: 'USD', label: 'Operations USD Wallet', balance: 850_000, escrowBalance: 0 },
+  { id: 'w1', userId: 'u1', currency: 'USD', label: 'Main USD Wallet', balance: 0, escrowBalance: 75_000 },
+  { id: 'w2', userId: 'u1', currency: 'EUR', label: 'EUR Settlement', balance: 0, escrowBalance: 0 },
+  { id: 'w3', userId: 'u1', currency: 'NGN', label: 'NGN Float', balance: 0, escrowBalance: 5_000_000 },
+  { id: 'w4', userId: 'u2', currency: 'USD', label: 'USD Wallet', balance: 0, escrowBalance: 0 },
+  { id: 'w5', userId: 'm1', currency: 'USD', label: 'Treasury USD Wallet', balance: 0, escrowBalance: 0 },
+  { id: 'w6', userId: 'a1', currency: 'USD', label: 'Operations USD Wallet', balance: 0, escrowBalance: 0 },
 ];
 
 export const walletTransactions: WalletTransaction[] = [
@@ -692,6 +696,10 @@ export function seedUserAudit(): AuditEvent[] {
   });
 }
 
+// Pass-through money rail: every movement the app orchestrates is an
+// instruction the bank feed confirms — the app never custodies funds.
+export const moneyInstructions: MoneyInstruction[] = [];
+
 export const db = {
-  users, onboardingApplications, bankAccounts, portfolios, sweepRules, sweepTransactions, wallets, walletTransactions, auditLedger, settings,
+  users, onboardingApplications, bankAccounts, portfolios, sweepRules, sweepTransactions, wallets, walletTransactions, moneyInstructions, auditLedger, settings,
 };

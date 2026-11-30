@@ -23,8 +23,9 @@ import { sendEmail, sendNotificationEmail, authEmailHtml } from './mailer.js';
 import { logger } from './logger.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { kvGet, kvSet } from './kv.js';
-import { mirrorWalletBalance, mirrorWalletTxInsert, mirrorSweepInsert, mirrorAccountPatch, mirrorPortfolioPatch, toPlainJson } from './dataLayer.js';
-import { validate, validateQuery, PaginationSchema, GoalCreateSchema, GoalPatchSchema, PushSubscriptionSchema } from './validate.js';
+import { mirrorSweepInsert, mirrorPortfolioPatch, toPlainJson } from './dataLayer.js';
+import { availableBalance, flushRailWrites, instructMoneyMovement, settleInstruction } from './moneyRail.js';
+import { validate, validateQuery, PaginationSchema, GoalCreateSchema, GoalPatchSchema, PushSubscriptionSchema, SWEEP_RULE_PATCH_FIELDS, sweepRuleBandError, sweepRuleTypeError } from './validate.js';
 import { webPushConfigured, publicKey } from './push.js';
 import type { AppNotification } from '@sweeppro/shared';
 
@@ -164,10 +165,10 @@ featureRouter.get('/api/cash-position', authOf, requireFeature('cash_position'),
     const e = byCurrency.get(a.currency) ?? { currency: a.currency, available: 0, invested: 0 };
     e.available += num(a.balance); byCurrency.set(a.currency, e);
   }
-  for (const w of wallets) {
-    const e = byCurrency.get(w.currency) ?? { currency: w.currency, available: 0, invested: 0 };
-    e.available += num(w.balance); byCurrency.set(w.currency, e);
-  }
+  // Wallets are read-only mirrors of bank accounts under the pass-through
+  // rail — their balances are already counted via `accounts` above, so they
+  // contribute nothing here (counting them would double-count the same cash).
+  void wallets;
   for (const [pid, amt] of investedByPortfolio) {
     const p = portfolios.find(x => x.id === pid);
     const cur = p ? 'USD' : 'USD'; // portfolio book is USD-denominated
@@ -185,7 +186,13 @@ featureRouter.get('/api/cash-position', authOf, requireFeature('cash_position'),
       id: a.id, institutionName: a.institutionName, accountName: a.accountName,
       mask: a.mask, currency: a.currency, balance: num(a.balance), health: a.health, mode: a.mode,
     })),
-    wallets: wallets.map(w => ({ id: w.id, name: w.label, currency: w.currency, balance: num(w.balance), escrowBalance: num(w.escrowBalance) })),
+    wallets: wallets.map(w => ({
+      id: w.id, name: w.label, currency: w.currency,
+      // Mirror balance: Σ the user's bank accounts in this currency.
+      balance: Math.round(accounts.filter(a => a.userId === w.userId && a.currency === w.currency)
+        .reduce((s, a) => s + num(a.balance), 0) * 100) / 100,
+      escrowBalance: num(w.escrowBalance),
+    })),
     portfolios: [...investedByPortfolio.entries()].map(([pid, amt]) => {
       const p = portfolios.find(x => x.id === pid);
       // Clamp at zero to match totalInvested: seeded return records can outweigh
@@ -613,7 +620,13 @@ function fundedFor(goal: Goal): number {
   if (!goal.accountId) return 0;
   const wa = goal.accountId.startsWith('wa:') ? goal.accountId.slice(3) : goal.accountId;
   const wallet = db.wallets.find(w => w.id === wa && w.userId === goal.userId);
-  if (wallet) return wallet.balance;
+  if (wallet) {
+    // Pass-through mirror: a wallet "balance" is the user's bank cash in that
+    // currency — never a custodial figure.
+    return db.bankAccounts
+      .filter(a => a.userId === goal.userId && a.currency === wallet.currency)
+      .reduce((s, a) => s + a.balance, 0);
+  }
   const account = db.bankAccounts.find(a => a.id === wa && a.userId === goal.userId);
   if (account) return account.balance;
   return 0;
@@ -818,6 +831,27 @@ export function markFxQuoteConsumed(quoteId: string, txId: string): void {
 export async function executeApprovedRequest(approval: ExecutableApproval): Promise<{ ok: true; transactionId: string } | { ok: false; error: string }> {
   const { kind, payload, requesterId } = approval;
   const p = payload as Record<string, unknown>;
+
+  // Funding-source change on a sweep rule — approved patch replays through
+  // the same whitelist + validators as PATCH /api/rules/:id. No money moves;
+  // amount is unused (0 on the approval row).
+  if (kind === 'account_funding_change') {
+    const ruleId = String(p.ruleId ?? '');
+    const patch = (p.patch && typeof p.patch === 'object' ? p.patch : {}) as Record<string, unknown>;
+    const rule = await prisma.sweepRule.findFirst({ where: { id: ruleId, userId: requesterId } });
+    if (!rule) return { ok: false, error: 'Sweep rule not found for requester' };
+    const data: Record<string, unknown> = {};
+    for (const k of SWEEP_RULE_PATCH_FIELDS) if (k in patch) data[k] = patch[k];
+    if (!Object.keys(data).length) return { ok: false, error: 'Approval payload carries no applicable fields' };
+    const effective = { ...(toPlainJson(rule) as Record<string, unknown>), ...data };
+    const err = sweepRuleBandError(effective) ?? sweepRuleTypeError(effective);
+    if (err) return { ok: false, error: err };
+    await prisma.sweepRule.update({ where: { id: ruleId }, data });
+    const mem = db.sweepRules.find(r => r.id === ruleId);
+    if (mem) Object.assign(mem, data);
+    return { ok: true, transactionId: ruleId };
+  }
+
   const amount = num(p.amount);
   if (!(amount > 0)) return { ok: false, error: 'Invalid amount in approval payload' };
 
@@ -838,45 +872,53 @@ export async function executeApprovedRequest(approval: ExecutableApproval): Prom
   const w = wallet!;
 
   if (kind === 'wallet_send') {
-    if (amount > w.balance) return { ok: false, error: 'Insufficient balance at execution time' };
-    w.balance -= amount;
-    const tx = {
-      id: txId, walletId: w.id, userId: requesterId, type: 'send' as const, amount, currency: w.currency,
-      counterparty: String(p.counterparty ?? '—'), memo: typeof p.memo === 'string' ? p.memo : undefined,
-      hash: sha(`send:${amount}:${txId}`), createdAt: now,
-    };
-    mirrorWalletBalance(w);
-    mirrorWalletTxInsert(tx);
-    return { ok: true, transactionId: txId };
+    // Pass-through rail: a send is a payment instruction funded from the
+    // requester's bank account in the wallet's currency — the app never
+    // holds the funds.
+    const funding = (db.bankAccounts as unknown as { id: string; userId: string; currency?: string; balance: number }[])
+      .filter(a => a.userId === requesterId && (a.currency || 'USD') === w.currency)
+      .map(a => ({ a, avail: availableBalance(a as never) }))
+      .sort((x, y) => y.avail - x.avail)[0];
+    if (!funding || amount > funding.avail) return { ok: false, error: 'Insufficient available bank balance at execution time' };
+    const leg = instructMoneyMovement({
+      userId: requesterId, type: 'payment', direction: 'out', amount, currency: w.currency,
+      accountId: funding.a.id, refType: 'beneficiary', refLabel: String(p.counterparty ?? 'payment'),
+      idempotencyKey: `pay-${txId}`, note: typeof p.memo === 'string' ? p.memo : undefined,
+    });
+    if (!leg.instruction) return { ok: false, error: leg.error ?? 'Payment instruction refused' };
+    settleInstruction(leg.instruction);
+    await flushRailWrites();
+    // transactionId = the unified-ledger event id (what /api/wallet-transactions lists)
+    return { ok: true, transactionId: leg.instruction.ledgerTxId ?? txId };
   }
 
   if (kind === 'wallet_convert') {
-    if (amount > w.balance) return { ok: false, error: 'Insufficient balance at execution time' };
-    w.balance -= amount * 0.98; // same FX spread the live endpoint applies
-    const tx = {
-      id: txId, walletId: w.id, userId: requesterId, type: 'convert' as const, amount, currency: w.currency,
-      counterparty: String(p.counterparty ?? 'FX conversion'), memo: typeof p.memo === 'string' ? p.memo : undefined,
-      hash: sha(`convert:${amount}:${txId}`), createdAt: now,
-    };
-    mirrorWalletBalance(w);
-    mirrorWalletTxInsert(tx);
-    return { ok: true, transactionId: txId };
+    // Currency conversion happens at the user's own bank under the
+    // pass-through model — the app records balances, it never converts.
+    return { ok: false, error: 'Currency conversion is executed at your bank — the app only mirrors the resulting balances' };
   }
 
   if (kind === 'manual_sweep') {
-    const portfolios = db.portfolios as unknown as { id: string; status: string; targetApy: number; utilized: number; name: string }[];
+    const portfolios = db.portfolios as unknown as { id: string; status: string; targetApy: number; utilized: number; name: string; custodian?: string }[];
     const portfolio = portfolios.find(x => x.id === p.portfolioId);
     if (!portfolio || portfolio.status !== 'open') return { ok: false, error: 'Portfolio not found or closed at execution time' };
     const accountId = String(p.accountId ?? '');
-    const accounts = db.bankAccounts as unknown as { id: string; userId: string; balance: number }[];
+    const accounts = db.bankAccounts as unknown as { id: string; userId: string; balance: number; currency?: string }[];
     const account = accounts.find(a => a.id === accountId && a.userId === requesterId);
     if (!account) return { ok: false, error: 'Account not found for requester' };
-    if (amount > account.balance) return { ok: false, error: 'Insufficient account balance at execution time' };
     const interest = Math.round(amount * portfolio.targetApy / 365 * 100) / 100;
     const planId = (await planForUser(requesterId)).id;
-    account.balance -= amount;
-    portfolio.utilized += amount;
     const sweepTxId = `sw${Date.now()}`;
+    // Pass-through rail: instruction reserves + settle debits the bank
+    // account and writes the sweep_out ledger line — no custodial balance.
+    const leg = instructMoneyMovement({
+      userId: requesterId, type: 'sweep', direction: 'out', amount,
+      currency: account.currency ?? 'USD', accountId,
+      refType: 'portfolio', refId: portfolio.id,
+      refLabel: portfolio.custodian ? `${portfolio.name} · custodian ${portfolio.custodian}` : portfolio.name,
+      idempotencyKey: `sweep-out-approved-${sweepTxId}`, note: 'Approved manual sweep',
+    });
+    if (!leg.instruction) return { ok: false, error: leg.error ?? 'Insufficient available balance at execution time' };
     const sweepTx = {
       id: sweepTxId, userId: requesterId, accountId, portfolioId: portfolio.id,
       amount, interestAmount: interest, sharePct: sharePctForSweep(amount, planId), status: 'swept_out' as const, sweptOutAt: now,
@@ -884,8 +926,10 @@ export async function executeApprovedRequest(approval: ExecutableApproval): Prom
     };
     // Persist through the unified layer (MySQL + memory mirror in sync).
     mirrorSweepInsert(sweepTx);
-    mirrorAccountPatch(accountId, { balance: account.balance });
+    settleInstruction(leg.instruction);
+    portfolio.utilized += amount;
     mirrorPortfolioPatch(portfolio.id, { utilized: portfolio.utilized });
+    await flushRailWrites();
     return { ok: true, transactionId: sweepTxId };
   }
 
@@ -1610,7 +1654,8 @@ featureRouter.get('/api/fund-flow/today', authOf, async (req: Aug, res: Response
       totalFlows: flows.length,
       totalVolume: Math.round(totalVolume),
       targetAccounts: [
-        ...wallets.slice(0, 4).map(w => ({ id: w.id, name: `${w.currency} Wallet`, type: 'Sweep Wallet', currency: w.currency, balance: Math.round(num(w.balance)) })),
+        ...wallets.slice(0, 4).map(w => ({ id: w.id, name: `${w.currency} Wallet`, type: 'Sweep Wallet', currency: w.currency,
+          balance: Math.round(accounts.filter(a => a.userId === w.userId && a.currency === w.currency).reduce((s, a) => s + num(a.balance), 0)) })),
         // Portfolio targets from today's flows (used for right-side card icons).
         ...portfolios.filter(p => flows.some(s => s.portfolioId === p.id)).map(p => ({ id: p.id, name: p.name, type: 'Sweep Portfolio', currency: 'USD', balance: 0 })),
       ].slice(0, 6),

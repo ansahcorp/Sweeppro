@@ -19,6 +19,7 @@ import { prisma } from '../prisma.js';
 import { db } from '../store.js';
 import { recordReconciliationException } from '../reconciliation.js';
 import { mirrorWalletBalance } from '../dataLayer.js';
+import { availableBalance, instructMoneyMovement, reverseInstruction, settleInstruction, shrinkInstruction } from '../moneyRail.js';
 import { logger } from '../logger.js';
 // All platformSetting reads/writes go through kv helpers: they carry the dead-DB
 // circuit breaker + timeout, so a down database degrades instead of hanging.
@@ -92,6 +93,21 @@ async function syncWalletEscrowMirror(walletId: string): Promise<void> {
   mirrorWalletBalance(wallet);
 }
 
+/** The MoneyInstruction backing an escrow hold — a 'hold' reservation on the
+ *  user's bank account (refId = escrow hold id). The app never custodies the
+ *  funds; the reservation only prevents double-spending while held. */
+function holdInstructionFor(holdId: string) {
+  return db.moneyInstructions.find(m => m.refId === holdId && m.type === 'hold');
+}
+
+/** Largest unreserved bank account in a currency — funds holds and payouts. */
+function fundingAccountFor(userId: string, currency: string) {
+  return db.bankAccounts
+    .filter(a => a.userId === userId && (a.currency || 'USD') === currency)
+    .map(a => ({ a, avail: availableBalance(a) }))
+    .sort((x, y) => y.avail - x.avail)[0]?.a;
+}
+
 // ── Endpoints ────────────────────────────────────────────────────────────────
 
 governanceRouter.get('/api/escrow/holds', authOf, async (req: Aug, res: Response) => {
@@ -125,7 +141,12 @@ governanceRouter.post('/api/escrow/holds', authOf, async (req: Aug, res: Respons
   const wallets = db.wallets as unknown as { id: string; userId: string; currency: string; balance: number; escrowBalance: number }[];
   const wallet = wallets.find((w: { id: string; userId: string }) => w.id === walletId && w.userId === req.userId);
   if (!wallet) return res.status(404).json({ error: 'Wallet not found' });
-  if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient balance' });
+  // Pass-through rail: a hold is a reservation on the funding bank account,
+  // never a custodial balance move.
+  const funding = fundingAccountFor(req.userId!, wallet.currency);
+  if (!funding || amount > availableBalance(funding)) {
+    return res.status(400).json({ error: `Insufficient available balance in a linked ${wallet.currency} account` });
+  }
 
   const milestones = Array.isArray(b.milestones)
     ? (b.milestones as MilestoneIn[]).filter(m => typeof m?.label === 'string' && num(m.amount) > 0)
@@ -152,8 +173,17 @@ governanceRouter.post('/api/escrow/holds', authOf, async (req: Aug, res: Respons
       expiresAt,
     },
   }), 'escrow create');
-  wallet.balance -= amount;
-  mirrorWalletBalance(wallet);
+  const leg = instructMoneyMovement({
+    userId: req.userId!, type: 'hold', direction: 'out', amount,
+    currency: wallet.currency, accountId: funding.id,
+    refType: 'beneficiary', refId: r.id,
+    refLabel: typeof b.counterparty === 'string' ? b.counterparty.slice(0, 120) : 'escrow hold',
+    idempotencyKey: `escrow-hold-${r.id}`,
+  });
+  if (!leg.instruction) {
+    await prisma.escrowHold.update({ where: { id: r.id }, data: { state: 'expired', amount: 0 } }).catch(() => {});
+    return res.status(400).json({ error: leg.error });
+  }
   await syncWalletEscrowMirror(walletId);
   appendAuditGovernance(req.userId!, 'escrow.hold.created', 'escrow_hold', r.id);
   notifyGovernance(req.userId!, 'Escrow hold created', `${amount.toLocaleString()} ${wallet.currency} held${milestones.length ? ` against ${milestones.length} milestone(s)` : ''}.`);
@@ -167,10 +197,9 @@ governanceRouter.delete('/api/escrow/holds/:id', authOf, async (req: Aug, res: R
   if (!ACTIVE_STATES.includes(state) && state !== 'disputed') {
     return res.status(400).json({ error: `Hold is ${state} — nothing left to refund` });
   }
-  const wallets = db.wallets as unknown as { id: string; userId: string; currency: string; balance: number; escrowBalance: number }[];
-  const wallet = wallets.find((w: { id: string }) => w.id === hold.walletId);
   const refund = num(hold.amount);
-  if (wallet) { wallet.balance += refund; mirrorWalletBalance(wallet); }
+  const holdMi = holdInstructionFor(hold.id);
+  if (holdMi) reverseInstruction(holdMi, 'escrow hold refunded by user');
   await bounded(prisma.escrowHold.update({ where: { id: hold.id }, data: { state: 'released', amount: 0, releasedAt: new Date(), reversaledNote: 'Released by holding user (full refund)' } }), 'escrow refund update');
   await syncWalletEscrowMirror(hold.walletId);
   appendAuditGovernance(req.userId!, 'escrow.hold.refunded', 'escrow_hold', hold.id);
@@ -226,9 +255,26 @@ governanceRouter.post('/api/escrow/holds/:id/release', authOf, async (req: Aug, 
   const releasedTotal = Math.round((num(hold.releasedTotal) + release) * 100) / 100;
   const nextState: HoldState = remaining <= 0.01 ? 'released' : 'partially_released';
 
-  const wallets = db.wallets as unknown as { id: string; userId: string; currency: string; balance: number; escrowBalance: number }[];
-  const wallet = wallets.find((w: { id: string }) => w.id === hold.walletId);
-  if (wallet) { wallet.balance += release; mirrorWalletBalance(wallet); }
+  // Pass-through rail: the release is a real payment out of the bank account
+  // that backs the hold reservation (settled immediately by the rail), and the
+  // hold instruction shrinks so its reservation equals the amount still held.
+  const holdMi = holdInstructionFor(hold.id);
+  if (holdMi?.accountId && holdMi.status === 'instructed') {
+    const payout = instructMoneyMovement({
+      userId: hold.userId, type: 'payment', direction: 'out', amount: release,
+      currency: hold.currency, accountId: holdMi.accountId,
+      refType: 'beneficiary', refId: hold.id,
+      refLabel: hold.counterparty ?? 'escrow release',
+      idempotencyKey: `escrow-release-${hold.id}-${releasedTotal + release}`,
+      allowReserved: true,
+      note: `Escrow release${typeof b.note === 'string' ? ` — ${b.note.slice(0, 200)}` : ''}`,
+    });
+    if (payout.instruction) {
+      settleInstruction(payout.instruction);
+      shrinkInstruction(holdMi, release);
+      if (nextState === 'released') reverseInstruction(holdMi, 'escrow hold fully released');
+    }
+  }
 
   await bounded(prisma.escrowHold.update({
     where: { id: hold.id },
@@ -264,11 +310,10 @@ export async function expireEscrowHolds(): Promise<number> {
   for (const hold of due) {
     const remaining = Math.round(num(hold.amount) * 100) / 100;
     if (remaining > 0) {
-      const wallets = db.wallets as unknown as { id: string; userId: string; currency: string; balance: number; escrowBalance: number }[];
-      const wallet = wallets.find((w: { id: string }) => w.id === hold.walletId);
-      if (wallet) { wallet.balance += remaining; mirrorWalletBalance(wallet); }
+      const holdMi = holdInstructionFor(hold.id);
+      if (holdMi) reverseInstruction(holdMi, 'escrow hold expired');
       appendAuditGovernance(hold.userId, 'escrow.hold.expired', 'escrow_hold', hold.id);
-      notifyGovernance(hold.userId, 'Escrow hold expired', `${remaining.toLocaleString()} ${hold.currency} returned to the wallet (expiry policy).`);
+      notifyGovernance(hold.userId, 'Escrow hold expired', `${remaining.toLocaleString()} ${hold.currency} reservation released — funds remain in your bank account (expiry policy).`);
     }
     await prisma.escrowHold.update({ where: { id: hold.id }, data: { state: 'expired', amount: 0 } }).catch(() => {});
     await syncWalletEscrowMirror(hold.walletId);

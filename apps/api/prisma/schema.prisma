@@ -44,6 +44,7 @@ model User {
   webhooks         WebhookEndpoint[]
   chatSessions     ChatSession[]
   wallets          Wallet[]
+  moneyInstructions MoneyInstruction[]
   sessions         UserSession[]
   sars             SuspiciousActivityReport[]
   personaInquiries PersonaInquiry[]
@@ -242,6 +243,38 @@ enum SweepStatus {
   earned
   failed
   cancelled
+}
+
+// Pass-through money rail — every movement is an instruction the bank feed
+// confirms. The app never custodies funds; wallets mirror bank accounts.
+model MoneyInstruction {
+  id             String   @id @default(cuid())
+  userId         String
+  type           String   @db.VarChar(20)   // sweep | repo | payment | hold | return
+  direction      String   @db.VarChar(4)    // out | in
+  amount         Decimal  @db.Decimal(18, 2)
+  currency       String   @db.Char(3)
+  feeAmount      Decimal  @default(0) @db.Decimal(18, 2)
+  feeCurrency    String   @default("USD") @db.Char(3)
+  interestAmount Decimal  @default(0) @db.Decimal(18, 2)
+  accountId      String?
+  refType        String?  @db.VarChar(20)
+  refId          String?
+  refLabel       String?  @db.VarChar(160)
+  status         String   @default("instructed") @db.VarChar(12) // instructed|settled|reversed|failed|expired
+  idempotencyKey String?  @unique @db.VarChar(80)
+  instructedAt   DateTime @default(now())
+  feedConfirmedAt DateTime?
+  resolvedAt     DateTime?
+  note           String?  @db.VarChar(256)
+  hash           String   @db.Char(64)
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([accountId])
 }
 
 // ── Wallets ───────────────────────────────────────────────────────────────────

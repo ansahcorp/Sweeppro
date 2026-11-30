@@ -27,7 +27,7 @@ import { withDbTimeout, dbHealthy } from './kv.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { Decimal } from '@prisma/client/runtime/library.js';
 import type {
-  BankAccount, Portfolio, SweepRule, SweepTransaction, User, Wallet, WalletTransaction,
+  BankAccount, MoneyInstruction, Portfolio, SweepRule, SweepTransaction, User, Wallet, WalletTransaction,
 } from '@sweeppro/shared';
 
 function dbEnabled(): boolean {
@@ -183,6 +183,27 @@ function mapWallet(r: any): Wallet {
   };
 }
 
+function mapMoneyInstruction(r: any): MoneyInstruction {
+  return {
+    id: r.id, userId: r.userId,
+    type: (r.type ?? 'sweep') as MoneyInstruction['type'],
+    direction: (r.direction ?? 'out') as MoneyInstruction['direction'],
+    amount: n(r.amount), currency: r.currency ?? 'USD',
+    feeAmount: n(r.feeAmount), feeCurrency: r.feeCurrency ?? 'USD',
+    interestAmount: n(r.interestAmount) || undefined,
+    accountId: r.accountId ?? undefined,
+    refType: r.refType ?? undefined, refId: r.refId ?? undefined,
+    refLabel: r.refLabel ?? undefined,
+    status: (r.status ?? 'instructed') as MoneyInstruction['status'],
+    idempotencyKey: r.idempotencyKey ?? undefined,
+    instructedAt: iso(r.instructedAt) ?? new Date().toISOString(),
+    feedConfirmedAt: iso(r.feedConfirmedAt) ?? undefined,
+    resolvedAt: iso(r.resolvedAt) ?? undefined,
+    note: r.note ?? undefined,
+    hash: r.hash ?? '',
+  };
+}
+
 function mapWalletTx(r: any): WalletTransaction {
   const w = db.wallets.find(x => x.id === r.walletId);
   return {
@@ -205,7 +226,7 @@ function mapWalletTx(r: any): WalletTransaction {
 export async function hydrateFromDb(): Promise<void> {
   if (!dbEnabled()) return;
   try {
-    const [users, wallets, accounts, portfolios, rules, sweeps, walletTxs] = await Promise.all([
+    const [users, wallets, accounts, portfolios, rules, sweeps, walletTxs, moneyInstr] = await Promise.all([
       withDbTimeout(prisma.user.findMany(), 'hydrate users'),
       withDbTimeout(prisma.wallet.findMany(), 'hydrate wallets'),
       withDbTimeout(prisma.bankAccount.findMany(), 'hydrate accounts'),
@@ -213,6 +234,7 @@ export async function hydrateFromDb(): Promise<void> {
       withDbTimeout(prisma.sweepRule.findMany(), 'hydrate rules'),
       withDbTimeout(prisma.sweepTransaction.findMany({ orderBy: { sweptOutAt: 'asc' } }), 'hydrate sweeps'),
       withDbTimeout(prisma.walletTransaction.findMany({ orderBy: { createdAt: 'asc' } }), 'hydrate wallet txs'),
+      withDbTimeout(prisma.moneyInstruction.findMany(), 'hydrate money instructions'),
     ]);
 
     mergeById(db.users as unknown as User[], ser(users).map(mapUser));
@@ -228,8 +250,10 @@ export async function hydrateFromDb(): Promise<void> {
     // richer fields — counterparty, memo, hash — that DB rows lack).
     mergeById(db.walletTransactions as unknown as WalletTransaction[], ser(walletTxs).map(mapWalletTx),
       () => { /* keep memory row as-is */ });
+    mergeById(db.moneyInstructions as unknown as MoneyInstruction[], ser(moneyInstr).map(mapMoneyInstruction),
+      (cur, inc) => { Object.assign(cur, inc); });
 
-    console.log(`[dataLayer] hydrated from MySQL: ${users.length} users, ${accounts.length} accounts, ${portfolios.length} portfolios, ${rules.length} rules, ${sweeps.length} sweeps, ${walletTxs.length} wallet txs`);
+    console.log(`[dataLayer] hydrated from MySQL: ${users.length} users, ${accounts.length} accounts, ${portfolios.length} portfolios, ${rules.length} rules, ${sweeps.length} sweeps, ${walletTxs.length} wallet txs, ${moneyInstr.length} instructions`);
   } catch (e) {
     console.warn('[dataLayer] hydration skipped (database unreachable) — running on memory store:',
       e instanceof Error ? e.message : e);
@@ -241,8 +265,10 @@ export async function hydrateFromDb(): Promise<void> {
 // Fire-and-forget semantics — route handlers do not await these (matching the
 // existing `prisma...catch(() => {})` style) except where noted.
 
-function fire(p: Promise<unknown>, what: string): void {
-  p.catch(e => console.warn(`[dataLayer] ${what} mirror failed:`, e instanceof Error ? e.message : e));
+function fire(p: Promise<unknown>, what: string): Promise<unknown> {
+  return p.catch(e => {
+    console.warn(`[dataLayer] ${what} mirror failed:`, e instanceof Error ? e.message : e);
+  });
 }
 
 export function mirrorAccountUpsert(row: Partial<BankAccount> & { id: string }): void {
@@ -258,11 +284,11 @@ export function mirrorAccountUpsert(row: Partial<BankAccount> & { id: string }):
   }), 'account upsert'), 'account');
 }
 
-export function mirrorAccountPatch(id: string, patch: Record<string, unknown>): void {
+export function mirrorAccountPatch(id: string, patch: Record<string, unknown>): Promise<unknown> {
   const acct = db.bankAccounts.find(a => a.id === id);
   if (acct) Object.assign(acct, patch);
-  if (!dbLive()) return;
-  fire(withDbTimeout(prisma.bankAccount.update({ where: { id }, data: patch as never }).catch(() => {}), 'account patch'), 'account');
+  if (!dbLive()) return Promise.resolve();
+  return fire(withDbTimeout(prisma.bankAccount.update({ where: { id }, data: patch as never }).catch(() => {}), 'account patch'), 'account');
 }
 
 export function mirrorPortfolioUpsert(row: Partial<Portfolio> & { id: string }): void {
@@ -395,8 +421,11 @@ export function mirrorWalletBalance(w: Pick<Wallet, 'id' | 'userId' | 'currency'
   // source of truth is the escrowHold ledger itself, which hydrates live).
   fire(withDbTimeout(prisma.wallet.upsert({
     where: { id: w.id },
-    create: { id: w.id, userId: w.userId, currency: w.currency, balance: w.balance },
-    update: { balance: w.balance },
+    // Pass-through custody invariant enforced at the persistence boundary:
+    // the DB Wallet.balance column is always 0 — wallets mirror bank accounts
+    // and never custody funds. A non-zero value here would be a custody leak.
+    create: { id: w.id, userId: w.userId, currency: w.currency, balance: 0 },
+    update: { balance: 0 },
   }), 'wallet balance'), 'wallet');
 }
 
@@ -472,7 +501,7 @@ export function mirrorWalletLedgerInsert(w: Wallet, tx: WalletTransaction): void
   fire(withDbTimeout(
     prisma.wallet.upsert({
       where: { id: w.id },
-      create: { id: w.id, userId: w.userId, currency: w.currency, balance: w.balance },
+      create: { id: w.id, userId: w.userId, currency: w.currency, balance: 0 },
       update: {},
     }).then(() => prisma.walletTransaction.create({
       data: {
@@ -482,4 +511,43 @@ export function mirrorWalletLedgerInsert(w: Wallet, tx: WalletTransaction): void
         createdAt: new Date(tx.createdAt),
       },
     })).catch(() => {}), 'wallet ledger insert'), 'wallet ledger');
+}
+
+// ── MoneyInstruction persistence (pass-through money rail) ───────────────────
+
+/** Insert a money instruction into memory + MySQL. Status transitions go
+ *  through mirrorInstructionUpdate so the DB row tracks the lifecycle. */
+export function mirrorInstructionInsert(mi: MoneyInstruction): Promise<unknown> {
+  if (!db.moneyInstructions.find(m => m.id === mi.id)) db.moneyInstructions.push(mi);
+  if (!dbLive()) return Promise.resolve();
+  return fire(withDbTimeout(prisma.moneyInstruction.create({
+    data: {
+      id: mi.id, userId: mi.userId, type: mi.type, direction: mi.direction,
+      amount: mi.amount, currency: mi.currency,
+      feeAmount: mi.feeAmount, feeCurrency: mi.feeCurrency,
+      accountId: mi.accountId, refType: mi.refType, refId: mi.refId, refLabel: mi.refLabel,
+      status: mi.status, idempotencyKey: mi.idempotencyKey,
+      instructedAt: new Date(mi.instructedAt),
+      feedConfirmedAt: mi.feedConfirmedAt ? new Date(mi.feedConfirmedAt) : undefined,
+      resolvedAt: mi.resolvedAt ? new Date(mi.resolvedAt) : undefined,
+      note: mi.note, hash: mi.hash,
+      // interestAmount lands with the next `prisma generate` — cast keeps the
+      // write compiling against the stale client (create is failure-swallowed
+      // until then, same as every schema-ahead field in this file).
+      interestAmount: mi.interestAmount ?? 0,
+    } as never,
+  }).catch(() => {}), 'money instruction insert'), 'money instruction');
+}
+
+export function mirrorInstructionUpdate(mi: MoneyInstruction): Promise<unknown> {
+  if (!dbLive()) return Promise.resolve();
+  return fire(withDbTimeout(prisma.moneyInstruction.update({
+    where: { id: mi.id },
+    data: {
+      status: mi.status,
+      feedConfirmedAt: mi.feedConfirmedAt ? new Date(mi.feedConfirmedAt) : undefined,
+      resolvedAt: mi.resolvedAt ? new Date(mi.resolvedAt) : undefined,
+      note: mi.note, hash: mi.hash, interestAmount: mi.interestAmount ?? 0,
+    } as never,
+  }).catch(() => {}), 'money instruction update'), 'money instruction');
 }

@@ -44,13 +44,14 @@ describe('escrow release variance feeder', () => {
     const hold = await request(app).post('/api/escrow/holds').set(auth())
       .send({ walletId: usd.id, amount: 1_500, counterparty: 'Feeder test (drift)' }).expect(201);
 
-    // Anchor point: the create handler runs syncWalletEscrowMirror, so the
-    // mirror EQUALS the holds ledger right after the create — whatever residual
-    // holds other suites left on this shared wallet. Capture that exact value;
-    // it IS the books. (Fresh-seed assumptions would rot: the suite shares state.)
-    const walletsAfterCreate = await request(app).get('/api/wallets').set(auth());
-    const walletAfterCreate = walletsAfterCreate.body.find((w: { id: string }) => w.id === usd.id);
-    const books = walletAfterCreate.escrowBalance;
+    // Anchor point: the BOOKS are the holds ledger itself — sum the active
+    // holds for this wallet. (GET /api/wallets escrowBalance is now the
+    // instruction-reservation view, a different source; the feeder compares
+    // the wallet's synced escrowBalance mirror against activeHeldSum.)
+    const holdsAfterCreate = await request(app).get('/api/escrow/holds').set(auth());
+    const books = holdsAfterCreate.body
+      .filter((h: { walletId: string; state: string }) => h.walletId === usd.id && ['held', 'partially_released'].includes(h.state))
+      .reduce((a: number, h: { amount: number }) => a + h.amount, 0);
 
     // Corrupt the escrow mirror by a known amount: books stay at `books`.
     const storeWallet = (db.wallets as unknown as { id: string; escrowBalance: number }[]).find(w => w.id === usd.id);

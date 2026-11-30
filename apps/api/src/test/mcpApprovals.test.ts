@@ -139,15 +139,19 @@ describe('MCP money guardrail', () => {
     const deniedRec = await getApproval(gated2.approvalId!);
     expect(deniedRec?.status).toBe('denied');
 
-    // Approve path: stored args replay under admin actor.
-    const before = db.wallets.find(w => w.id === 'w1')!.balance;
+    // Approve path: stored args replay under admin actor. Pass-through rail:
+    // the send debits the requester's USD bank account, never wallet.balance.
+    const usdCash = () => db.bankAccounts
+      .filter(a => a.userId === 'u1' && (a.currency || 'USD') === 'USD')
+      .reduce((s, a) => s + a.balance, 0);
+    const before = usdCash();
     const decided = await decideApproval(approvalId, 'approved', 'a1', 'looks fine');
     expect(decided.ok).toBe(true);
     const exec = await executeApprovedTool(decided.ok ? decided.approval : (await getApproval(approvalId))!, ADMIN);
     expect(exec.ok).toBe(true);
     const marked = await markExecuted(approvalId, exec.result);
     expect(marked).toBe(true);
-    expect(db.wallets.find(w => w.id === 'w1')!.balance).toBe(before - 1_000);
+    expect(usdCash()).toBeCloseTo(before - 1_000, 2);
     expect((await getApproval(approvalId))?.status).toBe('executed');
 
     // Exactly-once: a second execution attempt is refused.

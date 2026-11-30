@@ -166,6 +166,6 @@ describe('golden path: signup → onboarding → activation → sweep', () => {
       .set(auth(token))
       .send({ accountId: acct.id, portfolioId: portfolios.body[0].id, amount: Number(acct.balance) + 1 });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/exceeds/i);
+    expect(res.body.error).toMatch(/Insufficient available balance/i);
   });
 });

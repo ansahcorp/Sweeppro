@@ -11,6 +11,7 @@ import { app } from '../index.js';
 import { db } from '../store.js';
 import { runNightlySweeps } from '../jobs.js';
 import { mirrorAccountPatch } from '../dataLayer.js';
+import { availableBalance, reverseInstruction } from '../moneyRail.js';
 import {
   repoOrders, repoTrades, repoPortfolios, repoLedger, repoProviderConnections,
   seedRepoPortfoliosFor,
@@ -90,6 +91,13 @@ beforeAll(async () => {
   expect(acct).toBeTruthy();
   origBalance = acct!.balance;
 
+  // Pass-through rail isolation: hydrated 'instructed' instructions from
+  // other suites reserve ACCT's cash and shrink availableBalance — release
+  // them so this file's excess math is deterministic.
+  for (const mi of db.moneyInstructions) {
+    if (mi.accountId === ACCT && mi.status === 'instructed') reverseInstruction(mi, 'test isolation');
+  }
+
   // Seed repo venues for u1 (USD simulated desk) and u2 (the foreign venue).
   const mine = await seedRepoPortfoliosFor(USER);
   const usd = mine.find(p => p.currency === 'USD' && p.status === 'open' && p.providerId === 'simulated');
@@ -114,6 +122,11 @@ afterAll(async () => {
   repoLedger.length = snap.ledger;
   repoProviderConnections.length = snap.conns;
   for (let i = db.sweepTransactions.length - 1; i >= snap.sweepTx; i--) db.sweepTransactions.splice(i, 1);
+  // Release any still-instructed reservations on the test account BEFORE the
+  // balance restore — a late paper-desk fill must not debit the restored cash.
+  for (const mi of db.moneyInstructions) {
+    if (mi.accountId === ACCT && mi.status === 'instructed') reverseInstruction(mi, 'test cleanup');
+  }
   mirrorAccountPatch(ACCT, { balance: origBalance });
 });
 
@@ -150,8 +163,14 @@ describe('sweep allocations into repo venues', () => {
     expect(order.amount).toBe(sweepAmt);
     expect(['submitted', 'matched', 'settled']).toContain(order.status);
 
-    // The account was debited by the placed amount — and ONLY that.
-    expect(acct.balance).toBeCloseTo(balBefore - sweepAmt, 2);
+    // Pass-through rail: placement creates a money instruction that RESERVES
+    // the amount on the funding account — pending outflows reduce available
+    // balance immediately; the bank debit itself lands when the feed confirms
+    // settlement (asserted below after the paper desk fills).
+    const rail = db.moneyInstructions.filter(m => m.idempotencyKey === `repo-out-${order.id}`);
+    expect(rail.length).toBe(1);
+    expect(rail[0].status).not.toBe('reversed');
+    expect(availableBalance(acct)).toBeCloseTo(balBefore - sweepAmt, 2);
 
     // No fund SweepTransaction was created for the repo venue id.
     expect(db.sweepTransactions.length).toBe(txBefore);
@@ -170,6 +189,8 @@ describe('sweep allocations into repo venues', () => {
     expect(trade.repoPortfolioId).toBe(repoVenueId);
     expect(trade.amount).toBe(sweepAmt);
     expect(trade.status).toBe('open');
+    // Settlement confirmed → the bank account mirror was actually debited.
+    expect(acct.balance).toBeCloseTo(balBefore - sweepAmt, 2);
   });
 
   it('silently skips a foreign user\'s repo portfolio id (no order, no debit)', async () => {

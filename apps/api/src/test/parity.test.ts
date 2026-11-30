@@ -95,12 +95,14 @@ describe('camt.053/052 parser', () => {
 describe('escrow holds', () => {
   let walletId: string;
   let balanceBefore: number;
+  let escrowBefore: number;
 
   beforeAll(async () => {
     const wallets = await request(app).get('/api/wallets').set(auth(userToken));
     const usd = wallets.body.find((w: { currency: string; balance: number }) => w.currency === 'USD' && w.balance > 3_000);
     walletId = usd.id;
     balanceBefore = usd.balance;
+    escrowBefore = usd.escrowBalance ?? 0;
   });
 
   it('creates a hold with milestones and moves the funds into the ledger', async () => {
@@ -118,8 +120,11 @@ describe('escrow holds', () => {
     expect(res.body.milestones).toHaveLength(2);
 
     const wallets = await request(app).get('/api/wallets').set(auth(userToken));
-    const after = wallets.body.find((w: { id: string }) => w.id === walletId).balance;
-    expect(after).toBe(balanceBefore - 2_000);
+    const after = wallets.body.find((w: { id: string }) => w.id === walletId);
+    // Pass-through rail: a hold RESERVES funds on the bank account — the
+    // gross mirror balance is unchanged; escrowBalance carries the hold.
+    expect(after.balance).toBe(balanceBefore);
+    expect(after.escrowBalance).toBeCloseTo(escrowBefore + 2_000, 2);
   });
 
   it('rejects milestone sums that do not equal the hold amount', async () => {
@@ -142,7 +147,10 @@ describe('escrow holds', () => {
 
     const wallets = await request(app).get('/api/wallets').set(auth(userToken));
     const w = wallets.body.find((x: { id: string }) => x.id === walletId);
-    expect(w.balance).toBe(balanceBefore - 2_000 + release.body.released);
+    // Release pays the counterparty from the reserved bank funds: gross mirror
+    // drops by the released amount and the escrow reservation shrinks with it.
+    expect(w.balance).toBeCloseTo(balanceBefore - release.body.released, 2);
+    expect(w.escrowBalance).toBeCloseTo(escrowBefore + 2_000 - release.body.released, 2);
   });
 
   it('double-release of the same milestone is rejected', async () => {

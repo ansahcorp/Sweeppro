@@ -1161,6 +1161,17 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
+    '/api/money-instructions': {
+      get: {
+        tags: ['Wallets'], operationId: 'listMoneyInstructions',
+        summary: 'The caller\'s money instructions — the pass-through rail trace (newest first)',
+        description: 'Every funds movement the app has instructed under the pass-through custody model: sweeps, repo orders, payments and escrow holds. `instructed` rows reserve the amount against the source bank account (reducing available balance); `settled` rows were confirmed by the bank feed and already moved the mirrored balance; `reversed`/`failed`/`expired` rows released their reservation. Optional `?status=` filter.',
+        parameters: [{ name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['instructed', 'settled', 'reversed', 'failed', 'expired'] } }],
+        responses: {
+          200: { description: 'Instructions', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } },
+        },
+      },
+    },
     '/api/beneficiaries/{id}': {
       patch: {
         tags: ['Payments'], operationId: 'updateBeneficiary',

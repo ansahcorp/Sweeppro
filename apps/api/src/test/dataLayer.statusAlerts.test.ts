@@ -218,6 +218,9 @@ describe('dataLayer: route/mirror consistency', () => {
       .find(a => a.balance >= 50_000);
     expect(fundable, 'no account with sufficient balance for the sweep test').toBeTruthy();
     const amount = 25_000;
+    // Memory-side balance captured in THIS worker — deterministic regardless of
+    // parallel suites mutating the shared Prisma rows for the same account.
+    const memBefore = db.bankAccounts.find(a => a.id === fundable.id)!.balance;
 
     const portBefore = port() ? port().utilized : null;
     const res = await request(app)
@@ -233,7 +236,7 @@ describe('dataLayer: route/mirror consistency', () => {
     expect(memTx).toBeTruthy();
     expect(memTx!.amount).toBe(amount);
     const memAcct = db.bankAccounts.find(a => a.id === fundable.id)!;
-    expect(memAcct.balance).toBeCloseTo(fundable.balance - amount, 2);
+    expect(memAcct.balance).toBeCloseTo(memBefore - amount, 2);
     if (portBefore != null && fundable.id === 'ba1') {
       expect(port().utilized).toBeCloseTo(portBefore + amount, 2);
     }
@@ -254,18 +257,29 @@ describe('dataLayer: route/mirror consistency', () => {
     expect(sweepEvent, 'manual sweep should record a sweep_out wallet ledger event').toBeTruthy();
   });
 
-  it('wallet operation mirrors balance + transaction row', async () => {
+  it('wallet send mirrors through the rail: bank account debited, wallet untouched', async () => {
+    // Pass-through custody: wallets hold no funds. A send is a payment
+    // MoneyInstruction funded from the user's bank account — the wallet
+    // balance (a mirror) and the unified ledger tell the story.
+    const usdCash = () => db.bankAccounts
+      .filter(a => a.userId === 'u1' && (a.currency || 'USD') === 'USD')
+      .reduce((s, a) => s + a.balance, 0);
     const balBefore = wallet().balance;
+    const cashBefore = usdCash();
     const res = await request(app)
       .post('/api/wallets/w1/operations')
       .set(auth(userToken))
       .send({ type: 'send', amount: 250, counterparty: 'Mirror Test' });
     expect(res.status).toBe(201);
 
-    expect(wallet().balance).toBe(balBefore - 250);
+    expect(wallet().balance).toBe(balBefore);          // mirror — never mutated
+    expect(usdCash()).toBeCloseTo(cashBefore - 250, 2); // bank account debited
     const tx = db.walletTransactions.find(t => t.counterparty === 'Mirror Test');
     expect(tx).toBeTruthy();
     expect(tx!.amount).toBe(250);
+    expect(tx!.type).toBe('send');
+    const mi = db.moneyInstructions.find(m => m.userId === 'u1' && m.type === 'payment' && m.status === 'settled');
+    expect(mi).toBeTruthy();
     createdWalletTxIds.push(tx!.id);
   });
 

@@ -32,6 +32,7 @@ import { recordReconciliationException } from './reconciliation.js';
 import { providerConfigured } from './providerConfig.js';
 import { bnyAccessToken, bnyLiveBase } from './bnyMellon.js';
 import { recordMoneyEvent } from './walletLedger.js';
+import { availableBalance, failInstruction, instructMoneyMovement, reverseInstruction, settleInstruction } from './moneyRail.js';
 import {
   RepoConnectionStatus, RepoLedgerEntry, RepoOrder, RepoOrderSide, RepoOrderStatus,
   RepoPortfolio, RepoPosition, RepoProviderConnection, RepoProviderId, RepoTrade,
@@ -66,6 +67,16 @@ const MAX_ORDER_AGE_MS = CONFIG.repo.maxOrderAgeHours * 3600_000;   // resubmiss
 const FETCH_TIMEOUT_MS = CONFIG.repo.fetchTimeoutMs;
 
 function nowIso(): string { return new Date().toISOString(); }
+
+/** The pass-through rail instruction backing a repo order ('repo-out-{orderId}'). */
+function repoRailInstruction(orderId: string) {
+  return db.moneyInstructions.find(m => m.idempotencyKey === `repo-out-${orderId}` && m.userId !== undefined);
+}
+/** Release the order's reservation when the order fails before settlement. */
+function releaseRepoInstruction(order: RepoOrder, reason: string): void {
+  const mi = repoRailInstruction(order.id);
+  if (mi && mi.status === 'instructed') failInstruction(mi, reason);
+}
 const env = (k: string): string | undefined => { const v = process.env[k]; return v && v.length > 0 ? v : undefined; };
 
 // ── Registry helpers ─────────────────────────────────────────────────────────
@@ -218,6 +229,18 @@ async function listProviderPortfolios(conn: RepoProviderConnection): Promise<Rep
 
   // Live adapters would map provider accounts here. Simulated listings mirror the
   // real product slate of each venue, priced from the live reference rate.
+  // Each venue settles into its own account — the destination every money
+  // instruction traces to. Implied by the provider; live adapters would map
+  // the member's actual settlement account here.
+  const settlementFor = (currency: string): RepoPortfolio['settlementAccount'] => {
+    switch (conn.provider) {
+      case 'bny': return { institution: 'BNY Mellon — Tri-Party Settlement', accountRef: `BNY-TP-${conn.id.toUpperCase()}`, currency };
+      case 'clearstream': return { institution: 'Clearstream Banking S.A. — CmaX Settlement', accountRef: `CLR-CMAX-${conn.id.toUpperCase()}`, currency };
+      case 'cds_ccms': return { institution: 'CDS · CCMS — Canadian Tri-Party Settlement', accountRef: `CCMS-${conn.id.toUpperCase()}`, currency };
+      case 'dtcc': return { institution: 'DTCC FICC — GCF Repo Settlement', accountRef: `FICC-GCF-${conn.id.toUpperCase()}`, currency };
+      default: return { institution: 'Simulated Settlement Desk', accountRef: `SIM-${conn.id.toUpperCase()}`, currency };
+    }
+  };
   const mk = (i: number, name: string, currency: string, termDays: number, min: number, max: number, baskets: string[]): RepoPortfolio => ({
     id: `rp-${conn.id}-${i}`,
     userId: 'public',
@@ -229,6 +252,7 @@ async function listProviderPortfolios(conn: RepoProviderConnection): Promise<Rep
     collateralBaskets: baskets,
     status: 'open',
     mode: conn.mode,
+    settlementAccount: settlementFor(currency),
   });
   void base;
 
@@ -358,6 +382,9 @@ export interface PlaceOrderInput {
   idempotencyKey?: string;
   /** Interest-share % for sweep-rule placements; undefined on manual orders. */
   sharePct?: number;
+  /** Funding bank account override — sweep rules pass their rule account so
+   *  the deployment debits the same account the sweep engine sized. */
+  accountId?: string;
 }
 
 function transition(order: RepoOrder, status: RepoOrderStatus, rejectionReason?: string): RepoOrder {
@@ -446,27 +473,34 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
   // Order-size guards (mirror the sweep engine's checks).
   if (amount < portfolio.minAmount) return { order: emptyOrder(userId), error: `Amount below minimum ${portfolio.currency} ${portfolio.minAmount.toLocaleString()}` };
   if (amount > portfolio.maxAmount) return { order: emptyOrder(userId), error: `Amount above maximum ${portfolio.currency} ${portfolio.maxAmount.toLocaleString()}` };
+  let fundingAccountId: string | undefined;
   if (side === 'sweep_in' || side === 'term_open') {
     const open = repoTrades.filter(t => t.userId === userId && t.status === 'open' && t.currency === portfolio.currency)
       .reduce((a, t) => a + t.amount, 0);
     const cash = Math.max(0, portfolio.maxAmount - open);
     if (amount > cash) return { order: emptyOrder(userId), error: `Insufficient capacity on this portfolio (${portfolio.currency} ${open.toLocaleString()} already deployed of ${portfolio.maxAmount.toLocaleString()})` };
     // Real funding check: repo orders are cash-borrowed against YOUR idle
-    // balances, not against the venue's listed maximum. Idle = bank balances
-    // IN THE PORTFOLIO'S CURRENCY − cash currently deployed in open repo
-    // trades of that currency (local-currency markets fund from local cash).
-    const ccyBalance = db.bankAccounts
-      .filter(a => a.userId === userId && (a.currency || 'USD') === portfolio.currency)
-      .reduce((s, a) => s + a.balance, 0)
-      + db.wallets
-        .filter(w => w.userId === userId && w.currency === portfolio.currency)
-        .reduce((s, w) => s + w.balance, 0);
+    // balances, not against the venue's listed maximum. Idle = UNRESERVED bank
+    // balances in the portfolio's currency (wallets mirror those same accounts
+    // — counting both would double-count). The chosen funding account is
+    // stamped on the order so settlement/maturity know which account moves.
+    const ccyAccounts = db.bankAccounts.filter(a => a.userId === userId && (a.currency || 'USD') === portfolio.currency);
+    const funding = input.accountId
+      ? ccyAccounts.map(a => ({ a, avail: availableBalance(a) })).find(x => x.a.id === input.accountId)
+      : ccyAccounts
+          .map(a => ({ a, avail: availableBalance(a) }))
+          .sort((x, y) => y.avail - x.avail)[0];
+    if (input.accountId && !funding) {
+      return { order: emptyOrder(userId), error: 'Funding account not found in the portfolio currency' };
+    }
+    const totalIdle = ccyAccounts.reduce((s, a) => s + availableBalance(a), 0);
     const deployed = repoTrades.filter(t => t.userId === userId && t.status === 'open' && t.currency === portfolio.currency)
       .reduce((s, t) => s + t.amount, 0);
-    const idle = Math.max(0, ccyBalance - deployed);
-    if (amount > idle) {
-      return { order: emptyOrder(userId), error: `Insufficient idle cash: you have ${portfolio.currency} ${Math.round(idle).toLocaleString()} uninvested (orders are funded from your ${portfolio.currency} balances, not venue capacity)` };
+    const idle = Math.max(0, totalIdle - deployed);
+    if (amount > idle || !funding || amount > funding.avail) {
+      return { order: emptyOrder(userId), error: `Insufficient idle cash: you have ${portfolio.currency} ${Math.round(idle).toLocaleString()} uninvested (orders are funded from your ${portfolio.currency} bank balances, not venue capacity)` };
     }
+    fundingAccountId = funding.a.id;
   }
 
   const anchors = await anchorRates();
@@ -478,10 +512,23 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
     id, userId, repoPortfolioId: portfolio.id, portfolioId: portfolio.id, providerId: conn.provider,
     providerOrderId: undefined, side, amount, currency: portfolio.currency,
     termDays, expectedRatePct: expectedRate,
-    status: 'drafted', idempotencyKey, sharePct,
+    status: 'drafted', idempotencyKey, sharePct, accountId: fundingAccountId,
     createdAt: nowIso(), updatedAt: nowIso(), hash: 'pending',
   };
   repoOrders.push(order);
+
+  // Pass-through rail: the deployment is a money instruction — 'instructed'
+  // reserves the amount on the funding account through the order lifecycle;
+  // bookTrade settles it (bank debit + ledger) and maturity returns it.
+  const railInstr = fundingAccountId
+    ? instructMoneyMovement({
+        userId, type: 'repo', direction: 'out', amount, currency: order.currency,
+        accountId: fundingAccountId, refType: 'repo_portfolio', refId: portfolio.id,
+        refLabel: `${conn.name} — ${portfolio.name} → ${portfolio.settlementAccount ? `${portfolio.settlementAccount.institution} ${portfolio.settlementAccount.accountRef}` : 'venue settlement'}`, idempotencyKey: `repo-out-${id}`,
+        note: `${side} repo order`,
+      })
+    : { instruction: undefined };
+  void railInstr;
 
   // Live adapters would POST to the venue here and leave the order pending
   // until confirmation. The paper driver settles on submission; for live
@@ -496,6 +543,7 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
     const token = await bnyToken();
     if (!token) {
       transition(order, 'failed', 'BNY OAuth2 token exchange failed — check BNY_CLIENT_ID / BNY_CLIENT_SECRET');
+      releaseRepoInstruction(order, order.rejectionReason ?? 'venue auth failed');
       pushLedger({ userId, orderId: order.id, providerId: conn.provider, type: 'order_submitted', amount, currency: order.currency, detail: order.rejectionReason });
       emit('repo.order.failed', order, undefined, { reason: order.rejectionReason });
       return { order };
@@ -513,6 +561,7 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
       });
       if (!res.ok) {
         transition(order, 'failed', `BNY deal instruction rejected (HTTP ${res.status})`);
+        releaseRepoInstruction(order, order.rejectionReason ?? `HTTP ${res.status}`);
         pushLedger({ userId, orderId: order.id, providerId: conn.provider, type: 'order_submitted', amount, currency: order.currency, detail: order.rejectionReason });
         emit('repo.order.failed', order, undefined, { reason: order.rejectionReason });
         return { order };
@@ -523,6 +572,7 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
       else transition(order, 'matched');
     } catch (e) {
       transition(order, 'failed', `BNY request failed: ${e instanceof Error ? e.message : 'network error'}`);
+      releaseRepoInstruction(order, order.rejectionReason ?? 'venue request failed');
       pushLedger({ userId, orderId: order.id, providerId: conn.provider, type: 'order_submitted', amount, currency: order.currency, detail: order.rejectionReason });
       emit('repo.order.failed', order, undefined, { reason: order.rejectionReason });
       return { order };
@@ -537,6 +587,7 @@ export async function placeRepoOrder(input: PlaceOrderInput): Promise<{ order: R
     adjustOrderFill(order, result);
     if (result.rejectionReason) {
       transition(order, 'failed', result.rejectionReason);
+      releaseRepoInstruction(order, result.rejectionReason);
       pushLedger({ userId, orderId: order.id, providerId: conn.provider, type: 'order_submitted', amount, currency: order.currency, detail: result.rejectionReason });
       emit('repo.order.failed', order, undefined, { reason: result.rejectionReason });
       return { order };
@@ -573,6 +624,11 @@ function bookTrade(order: RepoOrder): RepoTrade {
     userId: order.userId, type: 'repo_out', amount: order.amount, currency: order.currency,
     counterparty: `Repo — ${order.providerId}`, memo: `${order.side} deployment`,
   });
+  // Pass-through rail: settlement is the feed confirmation — the instruction
+  // reserved at placement now debits the funding bank account. writeLedger is
+  // off: bookTrade's repo_out event above is the ledger line.
+  const mi = repoRailInstruction(order.id);
+  if (mi && mi.status === 'instructed') settleInstruction(mi, { feedRef: trade.id, writeLedger: false });
   return trade;
 }
 
@@ -584,6 +640,8 @@ export function cancelRepoOrder(userId: string, orderId: string): RepoOrder | { 
     return { error: `Order cannot be cancelled in status '${order.status}'` };
   }
   transition(order, 'cancelled', 'Cancelled by user');
+  const mi = repoRailInstruction(order.id);
+  if (mi && mi.status === 'instructed') reverseInstruction(mi, 'order cancelled by user');
   pushLedger({ userId, orderId: order.id, providerId: order.providerId, type: 'order_cancelled', amount: order.amount, currency: order.currency, detail: 'User cancelled before settlement' });
   emit('repo.order.cancelled', order, undefined);
   return order;
@@ -729,6 +787,22 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
         }
       }
     }
+    // Pass-through rail: when cash actually comes home (non-roll maturity, or
+    // a roll whose successor couldn't be booked) an 'in' instruction credits
+    // the funding account — principal + interest, feed-confirmed. Rollover
+    // successes redeploy in place and move no cash.
+    if (!trade.autoRollover) {
+      const fundingOrder = repoOrders.find(o => o.id === trade.orderId);
+      if (fundingOrder?.accountId) {
+        const ret = instructMoneyMovement({
+          userId, type: 'repo', direction: 'in', amount: trade.amount, currency: trade.currency,
+          accountId: fundingOrder.accountId, refType: 'repo_portfolio', refId: trade.repoPortfolioId,
+          refLabel: `Repo maturity — ${trade.providerId}`, idempotencyKey: `repo-in-${trade.id}`,
+          note: `Matured @ ${trade.ratePct}%`,
+        });
+        if (ret.instruction) settleInstruction(ret.instruction, { interestAmount: trade.interestAmount, writeLedger: false, feedRef: trade.id });
+      }
+    }
     emit('repo.interest.credited', undefined, trade, { interestAmount: trade.interestAmount, autoRollover: isRoll });
   }
   // Canonical taxonomy: one `settlement.completed` event per user batch (the
@@ -745,18 +819,16 @@ export function settleMaturedRepo(userId: string): SettlementBatch {
 // ── Positions + risk ──────────────────────────────────────────────────────────
 export function repoPositionsFor(userId: string): RepoPosition[] {
   const conns = repoProviderConnections;
-  // Idle cash is a PER-CURRENCY user-level number: bank balances in that
-  // currency minus everything already deployed in open repo of that currency.
-  // Local-currency markets (EUR Clearstream, CAD CCMS) fund from local cash.
+  // Idle cash is a PER-CURRENCY user-level number: UNRESERVED bank balances in
+  // that currency minus everything already deployed in open repo of that
+  // currency. Wallets mirror the same bank accounts — counting both would
+  // double-count under the pass-through model.
   const idleByCurrency = new Map<string, number>();
   const idleFor = (ccy: string) => {
     if (!idleByCurrency.has(ccy)) {
       const balance = db.bankAccounts
         .filter(a => a.userId === userId && (a.currency || 'USD') === ccy)
-        .reduce((s, a) => s + a.balance, 0)
-        + db.wallets
-          .filter(w => w.userId === userId && w.currency === ccy)
-          .reduce((s, w) => s + w.balance, 0);
+        .reduce((s, a) => s + availableBalance(a), 0);
       const deployed = repoTrades
         .filter(t => t.userId === userId && t.status === 'open' && t.currency === ccy)
         .reduce((s, t) => s + t.amount, 0);

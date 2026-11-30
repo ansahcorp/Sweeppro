@@ -7,6 +7,7 @@
  * `balance` and `lastSyncAt` are likewise facts about the feed, not settings.
  */
 export const BANK_ACCOUNT_EDITABLE_FIELDS = [
+  'name',
   'purpose',
   'dailyTransferLimit',
   'monthlyTransferLimit',

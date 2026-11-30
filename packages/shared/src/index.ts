@@ -211,8 +211,14 @@ export interface Wallet {
   userId: string;
   currency: string;
   label: string;
+  /** Mirror of linked bank-account balances — the app never custodies funds. */
   balance: number;
+  /** Sum of active escrow-hold reservations in this currency. */
   escrowBalance: number;
+  /** In-flight (instructed, unsettled) outflow reservations, excl. escrow. */
+  pendingOut?: number;
+  /** Per-account mirror breakdown (GET /api/wallets only). */
+  accounts?: { id: string; label: string; balance: number; currency: string; health: string }[];
 }
 
 export interface WalletTransaction {
@@ -226,6 +232,47 @@ export interface WalletTransaction {
   memo?: string;
   hash: string;
   createdAt: string;
+}
+
+// ---- Pass-through money rail ----
+// The app never holds funds. Every money movement is a two-phase instruction:
+// 'instructed' reserves the amount against the source bank account, the bank
+// feed confirms settlement, and a contradicting feed auto-reverses. Wallets
+// are read-only mirrors of linked bank accounts — balances are never stored
+// as custodial truth here.
+export type MoneyInstructionType = 'sweep' | 'repo' | 'payment' | 'hold' | 'return';
+export type MoneyInstructionStatus = 'instructed' | 'settled' | 'reversed' | 'failed' | 'expired';
+
+export interface MoneyInstruction {
+  id: string;
+  userId: string;
+  type: MoneyInstructionType;
+  /** 'out' = user bank account → destination; 'in' = destination → user account (returns/maturity). */
+  direction: 'out' | 'in';
+  amount: number;
+  currency: string;
+  /** Bank transfer fee borne by the user — reported transparently, never netted silently. */
+  feeAmount: number;
+  feeCurrency: string;
+  /** Interest returned with an 'in' leg (sweep/repo maturity) — split from
+   *  principal so revenue-share settlement and reconciliation see both lines. */
+  interestAmount?: number;
+  /** User's bank account funding (direction 'out') or receiving (direction 'in') the movement. */
+  accountId?: string;
+  /** What the money moves to/from: portfolio, repo venue, beneficiary, or own account. */
+  refType?: 'portfolio' | 'repo_portfolio' | 'beneficiary' | 'bank_account';
+  refId?: string;
+  refLabel?: string;
+  status: MoneyInstructionStatus;
+  idempotencyKey?: string;
+  instructedAt: string;
+  feedConfirmedAt?: string;
+  resolvedAt?: string;
+  note?: string;
+  hash: string;
+  /** Id of the unified-ledger WalletTransaction written at settlement
+   *  (memory-only trace link — not persisted on the instruction row). */
+  ledgerTxId?: string;
 }
 
 export interface ForecastPoint {
@@ -326,6 +373,10 @@ export interface RepoPortfolio {
   collateralBaskets: string[];
   status: 'open' | 'closed';
   mode: 'live' | 'simulated';
+  /** The venue's own settlement account — implied by the portfolio/provider.
+   *  Money instructions reference it so every movement traces bank-account →
+   *  investment settlement account directly (the app never intermediates). */
+  settlementAccount?: { institution: string; accountRef: string; currency: string };
 }
 
 export type RepoOrderSide = 'sweep_in' | 'sweep_out' | 'term_open' | 'term_close';
@@ -349,6 +400,9 @@ export interface RepoOrder {
   /** Interest-share % locked at placement for sweep-rule deployments; absent
    *  on manual repo orders (no revenue share applies). */
   sharePct?: number;
+  /** User bank account funding this order — the pass-through rail debits it
+   *  at settlement and credits it at maturity. */
+  accountId?: string;
   submittedAt?: string;
   settledAt?: string;
   createdAt: string;

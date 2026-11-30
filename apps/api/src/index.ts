@@ -69,10 +69,11 @@ import { sendPushToUser } from './push.js';
 import {
   hydrateFromDb, absorbUser, absorbAccount, absorbPortfolio, absorbRule, absorbSweep,
   evictRule, mirrorUserUpsert, mirrorUserPatch,
-  mirrorWalletBalance, mirrorWalletTxInsert, toPlainJson, mirrorAccountPatch,
+  toPlainJson, mirrorAccountPatch,
 } from './dataLayer.js';
 import { recordUsage, aggregateUsage, loadUsage, flushUsage, wireUsagePersistence } from './usage.js';
 import { recordMoneyEvent, walletForCurrency } from './walletLedger.js';
+import { availableBalance, expireStaleInstructions, flushRailWrites, instructMoneyMovement, settleInstruction, reverseInstruction } from './moneyRail.js';
 import { kvGet, kvSet, kvPatch } from './kv.js';
 import { generateReport } from './reports.js';
 import { dailySettlements, dailySettlementCsv, dailySettlementRange, MAX_PAGE_ITEMS, MAX_RANGE_DAYS , SETTLED_SWEEP_STATUSES } from './settlements.js';
@@ -112,7 +113,7 @@ function plain<T>(obj: T): any {
   SupportMessageSchema,
   LoginSchema, RegisterSchema, ForgotPasswordSchema, ResetPasswordSchema,
   TotpEnrollSchema, TotpChallengeSchema, SweepRuleSchema, PatchSweepRuleSchema, WebhookSchema,
-  sweepRuleBandError, sweepRuleTypeError,
+  sweepRuleBandError, sweepRuleTypeError, SWEEP_RULE_PATCH_FIELDS,
   AdminSettingsSchema,
   PaginationSchema, ApiKeyCreateSchema,
   LinkBankAccountSchema, ChangePasswordSchema,
@@ -129,7 +130,7 @@ function plain<T>(obj: T): any {
 } from './validate.js';
 import * as Sentry from '@sentry/node';
 import { createInquiry, handlePersonaWebhook, personaConfigured } from './persona.js';
-import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid, consumeFxQuoteEntry, markFxQuoteConsumed } from './features.js';
+import { featureRouter, wireFeatureHelpers, setFeatureAuth, evaluateAlertRules, stripeWebhookHandler, findExecutableApproval, markApprovalExecuted, executeApprovedRequest, consumeMagicLinkToken, dualAuthSettingsFor, sandboxKeyByHash, fxMid } from './features.js';
 import { passkeyRouter, setPasskeyDeps, consumeBackupCode, backupCodesRemaining } from './passkeys.js';
 import { isTestKeyAllowedMutation, isMoneyMovementRequest } from './testKeyPolicy.js';
 import { buildSystemStatus } from './systemStatus.js';
@@ -1763,36 +1764,48 @@ app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotenc
   if (!portfolio) return res.status(404).json({ error: 'Portfolio not found or closed' });
   const minSweep = db.settings.minSweepAmount ?? 1000;
   if (amount < minSweep) return res.status(400).json({ error: `Amount must be at least ${minSweep}` });
-  if (amount > parseFloat(account.balance.toString())) return res.status(400).json({ error: 'Amount exceeds account balance' });
+  // Pass-through rail: the instruction reserves the amount and is the
+  // authoritative balance check (mirrored balance − in-flight reservations).
+  const leg = instructMoneyMovement({
+    userId: req.userId!, type: 'sweep', direction: 'out', amount,
+    currency: account.currency ?? 'USD', accountId,
+    refType: 'portfolio', refId: portfolioId,
+    refLabel: portfolio.custodian ? `${portfolio.name} · custodian ${portfolio.custodian}` : portfolio.name,
+    // Unique per request: HTTP-level dedupe is withIdempotency's job (header
+    // key). A content-derived key would collide with a prior identical sweep's
+    // settled instruction and silently skip the debit while still recording
+    // the sweep — ledger drift.
+    idempotencyKey: `sweep-out-manual-${req.userId}-${accountId}-${portfolioId}-${amount}-${Date.now()}`,
+    note: 'Manual sweep',
+  });
+  if (!leg.instruction) return res.status(400).json({ error: leg.error });
   const interest = Math.round(amount * parseFloat(portfolio.targetApy.toString()) / 365 * 100) / 100;
   const planId = (await planForUser(req.userId!)).id;
   const txId = `sw${Date.now()}`;
-  const [tx] = await prisma.$transaction([
-    prisma.sweepTransaction.create({
-      data: {
-        id: txId, userId: req.userId!, accountId, portfolioId,
-        amount, interestAmount: interest, sharePct: sharePctForSweep(amount, planId),
-        status: 'swept_out', sweptOutAt: new Date(),
-      },
-    }),
-    prisma.bankAccount.update({ where: { id: accountId }, data: { balance: { decrement: amount } } }),
-    prisma.portfolio.update({ where: { id: portfolioId }, data: { utilized: { increment: amount } } }),
-  ]);
+  let tx: { id: string };
+  try {
+    [tx] = await prisma.$transaction([
+      prisma.sweepTransaction.create({
+        data: {
+          id: txId, userId: req.userId!, accountId, portfolioId,
+          amount, interestAmount: interest, sharePct: sharePctForSweep(amount, planId),
+          status: 'swept_out', sweptOutAt: new Date(),
+        },
+      }),
+      prisma.portfolio.update({ where: { id: portfolioId }, data: { utilized: { increment: amount } } }),
+    ]);
+  } catch (e) {
+    reverseInstruction(leg.instruction, 'sweep record failed');
+    throw e;
+  }
   // Mirror the Prisma-written sweep into the in-memory store: wallet ops,
-  // CSV exports, analytics and the jobs engine all read memory. Balance and
-  // utilization were mutated atomically in MySQL above — reflect them too.
-  absorbSweep(tx);
-  const memAcct = db.bankAccounts.find(a => a.id === accountId);
-  if (memAcct) memAcct.balance = parseFloat(account.balance.toString()) - amount;
+  // CSV exports, analytics and the jobs engine all read memory. The bank
+  // debit + sweep_out ledger event happen inside settleInstruction — the
+  // app never holds the swept cash.
+  absorbSweep(tx as never);
   const memPort = db.portfolios.find(p => p.id === portfolioId);
   if (memPort) memPort.utilized += amount;
-  // Unified money ledger: the deployment is recorded in the user's wallet
-  // history (mirror event — funds moved account→portfolio, not via wallet).
-  recordMoneyEvent({
-    userId: req.userId!, type: 'sweep_out', amount,
-    currency: account.currency ?? 'USD',
-    counterparty: portfolio.name, memo: 'Manual sweep',
-  });
+  settleInstruction(leg.instruction);
   appendAudit(req.userId!, 'sweep.manual', 'sweep_transaction', tx.id);
   dispatchWebhook(allHooksFor(req.userId!), 'sweep.triggered', {
     userId: req.userId!, sweepId: tx.id, accountId, portfolioId,
@@ -1813,6 +1826,9 @@ app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotenc
       },
     }).catch(() => {});
   }
+  // Read-your-writes: the bank debit + ledger rows are async Prisma mirrors —
+  // flush before responding so GET /api/accounts reflects the settled rail.
+  await flushRailWrites();
   res.status(201).json(plain(tx));
 });
 
@@ -2084,6 +2100,29 @@ app.post('/api/accounts/link', auth, requireVerified, async (req: Request, res) 
 });
 
 // Update connection settings (purpose, transfer limits) — allowlisted fields only
+/** Step-up verification for sensitive account edits — password or TOTP/backup
+ *  code, same factors as login. Returns false when neither is supplied/valid. */
+async function verifyStepUp(userId: string, stepUp: unknown): Promise<boolean> {
+  const su = (stepUp ?? {}) as { password?: unknown; totpCode?: unknown };
+  if (typeof su.password === 'string' && su.password) {
+    const u = await findUserById(userId);
+    const hash = u?.password?.hash ?? (u ? passwords[u.email] : undefined);
+    if (hash && bcrypt.compareSync(su.password, hash)) return true;
+  }
+  if (typeof su.totpCode === 'string' && su.totpCode.trim()) {
+    const code = su.totpCode.trim();
+    const secret = totpSecrets.get(userId);
+    if (secret && verifyTotp(secret, code)) return true;
+    if (await consumeBackupCode(userId, code)) return true;
+  }
+  return false;
+}
+
+/** Account fields that change how money may move — step-up auth required. */
+const SENSITIVE_ACCOUNT_FIELDS = new Set([
+  'purpose', 'dailyTransferLimit', 'monthlyTransferLimit', 'singleTransferLimit',
+]);
+
 app.patch('/api/accounts/:id', auth, requireVerified, async (req: Request, res) => {
   const existing = await prisma.bankAccount.findFirst({ where: { id: req.params.id, userId: req.userId! } });
   if (!existing) return res.status(404).json({ error: 'Not found' });
@@ -2095,6 +2134,19 @@ app.patch('/api/accounts/:id', auth, requireVerified, async (req: Request, res) 
     return res.status(400).json({ error: parsed.error, field: parsed.field, code: 'FIELD_NOT_WRITABLE' });
   }
   const data = parsed.data;
+  // Risk-tiered verification: cosmetic edits (display name) apply freely;
+  // sensitive edits (purpose flags, transfer limits) decide how much money can
+  // move, so they require step-up auth. Currency/balance are never editable.
+  const sensitive = Object.keys(data).filter(k => SENSITIVE_ACCOUNT_FIELDS.has(k));
+  if (sensitive.length) {
+    if (!(await verifyStepUp(req.userId!, (req.body as Record<string, unknown>).stepUp))) {
+      return res.status(403).json({
+        error: 'Sensitive account changes require step-up verification — supply stepUp.password or stepUp.totpCode',
+        code: 'STEP_UP_REQUIRED', fields: sensitive,
+      });
+    }
+    appendAudit(req.userId!, 'account.stepup.verified', 'bank_account', req.params.id);
+  }
   const updated = await prisma.bankAccount.update({ where: { id: req.params.id }, data });
   absorbAccount(updated);
   appendAudit(req.userId!, 'account.updated', 'bank_account', updated.id);
@@ -2440,9 +2492,7 @@ app.post('/api/rules', auth, requireVerified, requireFeature('sweep_rules'), wit
   res.status(201).json(plain(r));
 });
 
-const RULE_FIELDS = ['name', 'accountId', 'portfolioId', 'allocations', 'triggerType', 'threshold',
-  'minBalance', 'maxSweepAmount', 'retainBuffer', 'schedule', 'timeOfDay', 'weekdaysOnly',
-  'riskTolerance', 'active', 'targetBalance', 'maxBalance'] as const;
+const RULE_FIELDS = SWEEP_RULE_PATCH_FIELDS;
 app.patch('/api/rules/:id', auth, requireVerified, requireFeature('sweep_rules'), async (req: Request, res) => {
   const existing = await prisma.sweepRule.findFirst({
     where: req.role === 'admin' ? { id: req.params.id } : { id: req.params.id, userId: req.userId! },
@@ -2455,6 +2505,26 @@ app.patch('/api/rules/:id', auth, requireVerified, requireFeature('sweep_rules')
   const effective = { ...plain([existing])[0] as object, ...data };
   for (const err of [sweepRuleBandError(effective), sweepRuleTypeError(effective)]) {
     if (err) return res.status(400).json({ error: err });
+  }
+  // Funding-source change (which bank account feeds the sweep) is a
+  // high-trust edit: it reroutes where customer money is pulled from, so it
+  // queues an ApprovalRequest instead of applying immediately. The approved
+  // replay applies this same whitelisted patch via executeApprovedRequest.
+  const fundingChanged = 'accountId' in data && String(data.accountId) !== String(existing.accountId);
+  if (fundingChanged && existing.userId === req.userId) {
+    const r = await prisma.approvalRequest.create({
+      data: {
+        id: `ap${Date.now()}${crypto.randomBytes(2).toString('hex')}`,
+        orgOwnerId: req.userId!, requesterId: req.userId!,
+        kind: 'account_funding_change', amount: 0, currency: 'USD',
+        summary: `Change funding account for sweep rule "${existing.name}"`,
+        payload: { ruleId: existing.id, patch: data } as never,
+        status: 'pending',
+      },
+    });
+    notify(req.userId!, 'team', 'Approval required', `Changing the funding account for "${existing.name}" is queued for approval.`);
+    appendAudit(req.userId!, 'approval.requested', 'approval_request', r.id);
+    return res.status(202).json({ approvalRequired: true, approvalId: r.id, message: 'Funding-source changes require approval before they take effect.' });
   }
   const updated = await prisma.sweepRule.update({ where: { id: req.params.id }, data });
   absorbRule(updated);
@@ -2497,10 +2567,38 @@ app.get('/api/sweeps', auth, (req: Request, res) => {
 // Every account — user, liquidity manager or admin — maintains their OWN
 // wallets. This endpoint is strictly self-scoped; there is no cross-user view.
 app.get('/api/wallets', auth, (req: Request, res) => {
-  // Provision on first access so every account has a wallet — the wallet is
-  // the single ledger of that user's money movements.
+  // Wallets are READ-ONLY MIRRORS of linked bank accounts under the
+  // pass-through model: the app never holds funds. Balance = Σ the user's
+  // bank-account balances in that currency; per-account breakdown included.
+  // The wallet row still exists as the ledger anchor (recordMoneyEvent FK).
   if (!db.wallets.some(w => w.userId === req.userId)) walletForCurrency(req.userId!, 'USD');
-  res.json(db.wallets.filter(w => w.userId === req.userId));
+  const mine = db.wallets.filter(w => w.userId === req.userId);
+  const accounts = db.bankAccounts.filter(a => a.userId === req.userId);
+  const currencies = new Set([...mine.map(w => w.currency), ...accounts.map(a => a.currency || 'USD')]);
+  const out = [...currencies].sort().map(ccy => {
+    const accts = accounts.filter(a => (a.currency || 'USD') === ccy);
+    const w = mine.find(x => x.currency === ccy) ?? walletForCurrency(req.userId!, ccy);
+    const mirror = Math.round(accts.reduce((s, a) => s + a.balance, 0) * 100) / 100;
+    // In-flight reservations on this currency's accounts: 'hold' instructions
+    // are escrow; everything else instructed-but-unsettled is pending outflow.
+    const instr = db.moneyInstructions.filter(m =>
+      m.userId === req.userId && m.currency === ccy && m.direction === 'out' && m.status === 'instructed');
+    const acctIds = new Set(accts.map(a => a.id));
+    const pending = instr.filter(m => m.type !== 'hold' && (!m.accountId || acctIds.has(m.accountId)))
+      .reduce((s, m) => s + m.amount + m.feeAmount, 0);
+    const escrow = instr.filter(m => m.type === 'hold' && (!m.accountId || acctIds.has(m.accountId)))
+      .reduce((s, m) => s + m.amount, 0);
+    return {
+      ...w, balance: mirror,
+      escrowBalance: Math.round(escrow * 100) / 100,
+      pendingOut: Math.round(pending * 100) / 100,
+      accounts: accts.map(a => ({
+        id: a.id, label: `${a.institutionName ?? a.provider} ••${a.mask ?? '????'}`,
+        balance: a.balance, currency: a.currency || 'USD', health: a.health,
+      })),
+    };
+  });
+  res.json(out);
 });
 
 // Add a wallet in another currency — users can hold multiple currency wallets
@@ -2522,29 +2620,40 @@ app.get('/api/wallet-transactions', auth, (req: Request, res) => {
   res.json(db.walletTransactions.filter(t => t.userId === req.userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 });
 
+// Money instructions — the trace of every funds movement under the
+// pass-through rail: what was instructed, what's still reserved (pending),
+// what the bank feed confirmed (settled), and what reversed/failed/expired.
+app.get('/api/money-instructions', auth, (req: Request, res) => {
+  const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const rows = db.moneyInstructions
+    .filter(m => m.userId === req.userId && (!status || m.status === status))
+    .sort((a, b) => b.instructedAt.localeCompare(a.instructedAt));
+  res.json(rows);
+});
+
 app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requireFeature('wallet_operations'), withIdempotency, async (req: Request, res) => {
   const wallet = db.wallets.find(w => w.id === req.params.id && w.userId === req.userId);
   if (!wallet) return res.status(404).json({ error: 'Wallet not found' });
   const wo = validate(req, res, WalletOpSchema); if (!wo) return;
-  const { type, amount, counterparty, memo, bankAccountId } = wo;
+  const { type, amount, counterparty, memo } = wo;
   if (kycRestrictedBlock(req, res, amount)) return;
 
   // ── Dual authorization (maker/checker): when the org owner has enabled it and
   // the amount crosses the threshold, queue the request INSTEAD of executing it
   // (checked before any balance mutation). The approver's decision handler
   // replays the payload via executeApprovedRequest().
-  const opApprovalKinds: Record<string, 'wallet_send' | 'manual_sweep' | 'wallet_convert'> = {
-    send: 'wallet_send', convert: 'wallet_convert',
+  const opApprovalKinds: Record<string, 'wallet_send' | 'manual_sweep'> = {
+    send: 'wallet_send',
   };
-  // Quote-locked convert: `to` currency and quote id arrive on the operation.
-  let convertTo = '';
-  let quoteId = '';
-  let bankLabel = '';
-  if (type === 'convert') {
-    convertTo = String((req.body as { to?: unknown }).to ?? '').toUpperCase();
-    quoteId = String((req.body as { quoteId?: unknown }).quoteId ?? '');
-    if (convertTo.length !== 3) return res.status(400).json({ error: 'convert requires a 3-letter `to` currency' });
-    if (!quoteId) return res.status(400).json({ error: 'convert requires a quoteId — first fetch GET /api/fx/quote?from=…&to=…&amount=…' });
+  // Pass-through rail: ops that moved custodial wallet balances are gone.
+  // convert → user converts at their own bank (feeds mirror both legs);
+  // deposit/withdraw → bank links already move money between accounts.
+  if (type === 'convert' || type === 'deposit' || type === 'withdraw') {
+    return res.status(400).json({
+      error: `${type} is no longer a wallet operation — the app never holds funds. ` +
+        (type === 'convert' ? 'Convert currency at your bank; both balances mirror automatically.' : 'Move money through your linked bank accounts.'),
+      code: 'OPERATION_REMOVED',
+    });
   }
   const approvalKind = opApprovalKinds[type];
   if (approvalKind) {
@@ -2570,119 +2679,82 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
     }
   }
 
-  switch (type) {
-    case 'send':
-      if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient balance' });
-      wallet.balance -= amount;
-      break;
-    case 'deposit':
-    case 'withdraw': {
-      // Move funds between a linked bank account and this wallet. Same
-      // currency only — cross-currency goes bank → wallet → convert.
-      if (!bankAccountId) return res.status(400).json({ error: `${type} requires bankAccountId` });
-      const acct = db.bankAccounts.find(a => a.id === bankAccountId && a.userId === req.userId);
-      if (!acct) return res.status(404).json({ error: 'Bank account not found' });
-      if (acct.currency !== wallet.currency) {
-        return res.status(400).json({ error: `Bank account is ${acct.currency} but wallet is ${wallet.currency} — deposit into a ${acct.currency} wallet, then convert` });
-      }
-      if (amount > acct.singleTransferLimit) {
-        return res.status(400).json({ error: `Exceeds the account's single-transfer limit of ${acct.singleTransferLimit.toLocaleString()}` });
-      }
-      bankLabel = `${acct.institutionName} ••${acct.mask}`;
-      if (type === 'deposit') {
-        if (amount > acct.balance) return res.status(400).json({ error: 'Insufficient bank balance' });
-        acct.balance -= amount;
-        wallet.balance += amount;
-      } else {
-        if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient wallet balance' });
-        wallet.balance -= amount;
-        acct.balance += amount;
-      }
-      // Atomic increment/decrement on Prisma (read-after-write safe for
-      // /api/accounts) then resync the memory mirror from the returned row.
-      const delta = type === 'deposit' ? -amount : amount;
-      const updated = await prisma.bankAccount.update({
-        where: { id: acct.id },
-        data: { balance: { increment: delta } },
-      }).catch(() => null);
-      if (updated) acct.balance = parseFloat(updated.balance.toString());
-      break;
-    }
-    case 'convert': {
-      // Quote-locked conversion: rate comes from the authenticated quote, not a
-      // hard-coded discount. The quote is consumed exactly once and the source
-      // wallet is debited `amount` while the destination wallet is credited
-      // amount × clientRate (destination currency, created on first use).
-      const consumed = consumeFxQuoteEntry(quoteId, req.userId!);
-      if (!consumed.ok) return res.status(consumed.code === 'expired' ? 410 : 400).json({ error: consumed.error, code: consumed.code });
-      const q = consumed.quote;
-      if (q.fromCurrency !== wallet.currency || q.toCurrency !== convertTo) {
-        return res.status(400).json({ error: `Quote is for ${q.fromCurrency}→${q.toCurrency}, not ${wallet.currency}→${convertTo}` });
-      }
-      if (Math.abs(q.fromAmount - amount) > 0.01) {
-        return res.status(400).json({ error: `Quote was issued for ${q.fromAmount} ${q.fromCurrency}, requested ${amount}` });
-      }
-      if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient balance' });
-      const credit = Math.round(amount * q.clientRate * 100) / 100;
-      let dest = db.wallets.find((w: { userId?: string; currency: string }) => w.userId === req.userId && w.currency === convertTo) as (typeof db.wallets)[number] | undefined;
-      if (!dest) {
-        // First conversion into a currency lazily creates the destination wallet.
-        dest = { id: `w${Date.now()}${crypto.randomBytes(3).toString('hex')}`, userId: req.userId!, currency: convertTo, label: `${convertTo} Wallet`, balance: 0, escrowBalance: 0 } as never;
-        db.wallets.push(dest);
-      }
-      wallet.balance -= amount;
-      dest.balance += credit;
-      mirrorWalletBalance(wallet);
-      mirrorWalletBalance(dest);
-      void quoteId;
-      res.locals.fxQuoteId = quoteId;
-      res.locals.fxRate = q.clientRate;
-      res.locals.fxToAmount = credit;
-      break;
-    }
-    case 'escrow_lock':
-      if (amount > wallet.balance) return res.status(400).json({ error: 'Insufficient balance' });
-      wallet.balance -= amount; wallet.escrowBalance += amount;
-      break;
-    case 'escrow_release':
-      if (amount > wallet.escrowBalance) return res.status(400).json({ error: 'Insufficient escrow balance' });
-      wallet.escrowBalance -= amount; wallet.balance += amount;
-      break;
-    default:
-      return res.status(400).json({ error: 'Unknown operation' });
+  // ── Pass-through rail: wallet ops are money instructions, never balance
+  // mutations. The app holds no funds — bank accounts are the only balances.
+  let instruction: import('@sweeppro/shared').MoneyInstruction | undefined;
+  let ledgerTx: import('@sweeppro/shared').WalletTransaction | undefined;
+
+  if (type === 'send') {
+    // Payment to a beneficiary/counterparty, funded from the requester's
+    // bank account in this wallet's currency (largest available balance).
+    const funding = db.bankAccounts
+      .filter(a => a.userId === req.userId && (a.currency || 'USD') === wallet.currency)
+      .map(a => ({ a, avail: availableBalance(a) }))
+      .sort((x, y) => y.avail - x.avail)[0];
+    if (!funding) return res.status(400).json({ error: `No linked ${wallet.currency} bank account to fund this payment` });
+    const leg = instructMoneyMovement({
+      userId: req.userId!, type: 'payment', direction: 'out', amount, currency: wallet.currency,
+      accountId: funding.a.id, refType: 'beneficiary', refLabel: counterparty || 'payment',
+      idempotencyKey: `pay-${wallet.id}-${Date.now()}`, note: memo,
+    });
+    if (!leg.instruction) return res.status(400).json({ error: leg.error });
+    instruction = leg.instruction;
+    settleInstruction(instruction); // simulated rail confirms → bank debit + ledger 'send'
+  } else if (type === 'escrow_lock') {
+    // A hold is a reservation on the funding account — no money moves until
+    // the counterparty draw or the release cancels it.
+    const funding = db.bankAccounts
+      .filter(a => a.userId === req.userId && (a.currency || 'USD') === wallet.currency)
+      .map(a => ({ a, avail: availableBalance(a) }))
+      .sort((x, y) => y.avail - x.avail)[0];
+    if (!funding) return res.status(400).json({ error: `No linked ${wallet.currency} bank account to hold funds against` });
+    const leg = instructMoneyMovement({
+      userId: req.userId!, type: 'hold', direction: 'out', amount, currency: wallet.currency,
+      accountId: funding.a.id, refType: 'beneficiary', refLabel: counterparty || 'escrow hold',
+      idempotencyKey: `hold-${wallet.id}-${Date.now()}`, note: memo,
+    });
+    if (!leg.instruction) return res.status(400).json({ error: leg.error });
+    instruction = leg.instruction; // stays 'instructed' — the reservation IS the hold
+    ledgerTx = recordMoneyEvent({ userId: req.userId!, type: 'escrow_lock', amount, currency: wallet.currency, counterparty: counterparty || 'Escrow hold', memo });
+  } else if (type === 'escrow_release') {
+    // Releasing a hold cancels its reservation — no money moves.
+    const hold = [...db.moneyInstructions].reverse().find(m =>
+      m.userId === req.userId && m.type === 'hold' && m.status === 'instructed' && m.currency === wallet.currency);
+    if (!hold) return res.status(400).json({ error: 'No active escrow hold in this currency' });
+    reverseInstruction(hold, 'escrow released');
+    ledgerTx = recordMoneyEvent({ userId: req.userId!, type: 'escrow_release', amount: hold.amount, currency: wallet.currency, counterparty: hold.refLabel ?? 'Escrow release', memo });
+  } else {
+    return res.status(400).json({ error: 'Unknown operation' });
   }
 
-  const tx = {
-    id: `wt${Date.now()}`, walletId: wallet.id, userId: req.userId!, type, amount,
-    currency: wallet.currency, counterparty: counterparty || bankLabel || '—', memo,
-    hash: sha(`${type}:${amount}:${Date.now()}`), createdAt: new Date().toISOString(),
-  };
-  // Persist wallet state to MySQL (balance + escrow + transaction row), then the
-  // memory mutation above stays as the fast read path. Escrow lives in memory
-  // only (no DB column) — the upsert writes balance, memory keeps escrow.
-  mirrorWalletBalance(wallet);
-  mirrorWalletTxInsert(tx);
-  // For quote-locked converts the quote is marked consumed AFTER the tx row
-  // exists, so a crash between mutation and marking replays the mutation but
-  // not through a dead quote — the client retries idempotently (
-  // withIdempotency middleware guards duplicate submitted quote ids).
-  if (quoteId) markFxQuoteConsumed(quoteId, tx.id);
-  appendAudit(req.userId!, `wallet.${type.replace('_', '.')}`, 'wallet_transaction', tx.id);
+  appendAudit(req.userId!, `wallet.${type.replace('_', '.')}`, 'money_instruction', instruction?.id ?? ledgerTx?.id ?? type);
 
   // Canonical taxonomy: an authoritative balance move publishes `balance.updated`
   // (primary); the legacy `wallet.activity` alias continues for existing consumers.
   {
-    const delta = ['send', 'convert', 'escrow_lock', 'withdraw'].includes(type) ? -amount : amount;
+    const mirrorBalance = db.bankAccounts
+      .filter(a => a.userId === req.userId && (a.currency || 'USD') === wallet.currency)
+      .reduce((s, a) => s + a.balance, 0);
+    const delta = type === 'escrow_release' ? amount : -amount;
     const balancePayload = {
       userId: req.userId!, walletId: wallet.id, currency: wallet.currency,
-      operation: type, amount, delta, balance: wallet.balance, escrowBalance: wallet.escrowBalance, transactionId: tx.id,
+      operation: type, amount, delta, balance: mirrorBalance, escrowBalance: 0,
+      transactionId: ledgerTx?.id ?? instruction?.id,
     };
     dispatchWebhook(allHooksFor(req.userId!), 'balance.updated', balancePayload);
     dispatchWebhook(allHooksFor(req.userId!), 'wallet.activity', balancePayload);
   }
 
-  res.status(201).json({ wallet, transaction: tx });
+  // `transaction` surfaces the unified-ledger event — for settled sends the
+  // rail writes it inside settleInstruction (mi.ledgerTxId), for holds the
+  // route records it directly.
+  const settledTx = !ledgerTx && instruction?.ledgerTxId
+    ? db.walletTransactions.find(t => t.id === instruction.ledgerTxId)
+    : undefined;
+  await flushRailWrites();
+  res.status(201).json({ wallet, instruction, transaction: ledgerTx ?? settledTx });
 });
+
 
 // Execute an approved dual-auth request — replays the payload against the same
 // wallet math as the live endpoint (single code path, no divergence).
@@ -2691,6 +2763,7 @@ app.post('/api/approvals/:id/execute', auth, requireVerified, async (req: Reques
   if (!approval) return res.status(404).json({ error: 'Approved request not found (it must be approved and yours)' });
   const result = await executeApprovedRequest(approval);
   if (!result.ok) return res.status(400).json({ error: result.error });
+  await flushRailWrites();
   await markApprovalExecuted(req.params.id, result.transactionId);
   appendAudit(req.userId!, 'approval.executed', 'approval_request', req.params.id);
   notify(req.userId!, 'team', 'Approved action executed', `The approved ${approval.kind.replace('_', ' ')} has been executed (tx ${result.transactionId}).`);
@@ -7261,6 +7334,8 @@ if (process.env.NODE_ENV === 'test') {
     cronNode.schedule('10 * * * *', () => {
       void expireEscrowHolds().catch(e => console.error('[governance] escrow expiry error:', e));
       void expireStaleApprovals().catch(e => console.error('[governance] approval expiry error:', e));
+      const expired = expireStaleInstructions();
+      if (expired) console.log(`[money-rail] expired ${expired} stale instruction reservation(s)`);
     });
     // Watch system status: raise admin alerts when a subsystem degrades (and once on recovery).
     startStatusAlerts();

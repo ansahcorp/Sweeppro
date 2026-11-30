@@ -218,9 +218,10 @@ describe('black-box: IDOR sweep — all user-scoped :id routes (u2 attacking u1-
     expect((await request(app).post('/api/accounts/ba1/sync').set(auth(otherToken))).status).toBe(404);
 
     // Negative control: the attacker's OWN account is reachable and patchable.
+    // Sensitive fields (transfer limits) require step-up auth — password here.
     const own = await request(app).patch('/api/accounts/ba3')
       .set(auth(otherToken))
-      .send({ dailyTransferLimit: 750_000 });
+      .send({ dailyTransferLimit: 750_000, stepUp: { password: 'demo1234' } });
     expect(own.status, 'u2 patches own ba3').toBe(200);
     expect(own.body.dailyTransferLimit).toBe(750_000);
   });

@@ -9,12 +9,12 @@ import { generateReport } from './reports.js';
 import { kvGet, kvSet } from './kv.js';
 import { settleMaturedRepo, repoOrders, repoTrades, portfolioFor, placeRepoOrder } from './repoBroker.js';
 import { planForUser, featureEnabled } from './planFeatures.js';
-import { syncAllAccounts, recordAccountActivity } from './bankSync.js';
+import { syncAllAccounts } from './bankSync.js';
+import { availableBalance, instructMoneyMovement, settleInstruction } from './moneyRail.js';
 import { recordReconciliationException } from './reconciliation.js';
 import { CONFIG } from './config.js';
 import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
-import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorAccountPatch, mirrorRulePatch } from './dataLayer.js';
-import { recordMoneyEvent } from './walletLedger.js';
+import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorRulePatch } from './dataLayer.js';
 import type { DeliverySettings, Plan, ReportDeliveryRecord } from '@sweeppro/shared';
 
 // ── Job event sink ────────────────────────────────────────────────────────────
@@ -120,14 +120,18 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
           // Flip through the unified layer (MySQL + memory in one call) so the
           // morning credit job can never double-return this transaction.
           mirrorSweepUpdate(tx.id, { status: 'returned', returnedAt });
-          recordAccountActivity(account.id, Math.round(total * 100));  // provider-feed mirror: real money arrived
-          // Unified money ledger: principal + interest returned to the account.
-          recordMoneyEvent({ userId: rule.userId, type: 'sweep_in', amount: tx.amount, currency: account.currency || 'USD', counterparty: portfolio?.name ?? 'Sweep return', memo: 'Sweep principal returned' });
-          if ((tx.interestAmount ?? 0) > 0) recordMoneyEvent({ userId: rule.userId, type: 'income_in', amount: tx.interestAmount, currency: account.currency || 'USD', counterparty: `Sweep interest — ${portfolio?.name ?? 'portfolio'}` });
+          // Pass-through rail: the venue's return leg is an instruction the
+          // feed confirms — principal + interest land on the bank account.
+          const ret = instructMoneyMovement({
+            userId: rule.userId, type: 'return', direction: 'in',
+            amount: tx.amount, currency: account.currency || 'USD', accountId: account.id,
+            refType: 'portfolio', refId: tx.portfolioId, refLabel: portfolio?.name ?? 'Sweep return',
+            idempotencyKey: `sweep-return-${tx.id}`, note: 'Target-band pull-back',
+          });
+          if (ret.instruction) settleInstruction(ret.instruction, { interestAmount: tx.interestAmount ?? 0 });
           console.log(`[jobs] Target-band pull-back: ${rule.id} returned ${total.toFixed(2)} to ${account.id}`);
         }
         if (returned > 0) {
-          mirrorAccountPatch(account.id, { balance: Math.round((account.balance + returned) * 100) / 100 });
           rule.lastRunAt = returnedAt;
           fireRuleLastRun(rule.id, rule.lastRunAt);
           emitJobEvent({
@@ -144,7 +148,8 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
     const bandCeiling = rule.triggerType === 'target'
       ? Math.max((rule as unknown as { maxBalance?: number | null }).maxBalance ?? rule.threshold, rule.retainBuffer ?? 0)
       : Math.max(rule.threshold, rule.retainBuffer ?? 0);
-    const excess = account.balance - bandCeiling;
+    // Spendable cash = mirrored balance minus in-flight transfer reservations.
+    const excess = availableBalance(account) - bandCeiling;
     if (excess <= 0) continue;
 
     // Respect the single-transfer limit on the account
@@ -226,12 +231,14 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         // Lock the revenue share now — bookTrade carries it onto the trade and
         // every rollover leg inherits it.
         sharePct: sharePctForSweep(amt, planId),
+        // The sweep engine already sized this leg against `account` — the repo
+        // order must debit that same account, not "largest available".
+        accountId: account.id,
       });
       if (error || ['failed', 'rejected', 'cancelled'].includes(order.status)) {
         console.log(`[jobs] Sweep repo placement refused: ${rule.id} → ${repoPortfolioId} (${error ?? order.rejectionReason ?? order.status})`);
         return;
       }
-      recordAccountActivity(account.id, -Math.round(amt * 100));
       deployed.push({ portfolioId: repoPortfolioId, amount: amt });
       placed += amt;
       totalAmount += amt;
@@ -262,14 +269,25 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         hash: sha(`${txId}:${amt}:${rule.id}`),
       } as typeof db.sweepTransactions[0];
       mirrorSweepInsert(tx);
+      // Pass-through rail: deployment is a money instruction — it reserves the
+      // amount, the feed confirms, and settleInstruction writes the ledger
+      // trace + bank-account debit. The app never holds the swept cash.
+      const leg = instructMoneyMovement({
+        userId: rule.userId, type: 'sweep', direction: 'out', amount: amt,
+        currency: account.currency || 'USD', accountId: account.id,
+        refType: 'portfolio', refId: portfolioId,
+        refLabel: portfolio.custodian ? `${portfolio.name} · custodian ${portfolio.custodian}` : portfolio.name,
+        idempotencyKey: `sweep-out-${txId}`, note: `Sweep rule ${rule.id}`,
+      });
+      if (!leg.instruction) {
+        // Rail refused (e.g. reserved funds) — don't book a phantom deployment.
+        mirrorSweepUpdate(tx.id, { status: 'failed' });
+        mirrorPortfolioPatch(portfolio.id, { utilized: Math.max(0, portfolio.utilized - amt) });
+        console.log(`[jobs] Sweep leg refused by money rail: ${rule.id} → ${portfolioId} (${leg.error})`);
+        return;
+      }
+      settleInstruction(leg.instruction);
       mirrorPortfolioPatch(portfolio.id, { utilized: Math.min(portfolio.capacity, portfolio.utilized + amt) });
-      // Provider-feed accounting: the sweep is real money moving out of the
-      // bank account, so the simulated provider copy must move too (the sync
-      // engine applies it on the next pull — same behavior a live Aggregator
-      // feed exhibits when transactions settle against the displayed balance).
-      recordAccountActivity(account.id, -Math.round(amt * 100));
-      // Unified money ledger: deployment recorded in the user's money history.
-      recordMoneyEvent({ userId: rule.userId, type: 'sweep_out', amount: amt, currency: account.currency || 'USD', counterparty: portfolio.name, memo: `Sweep rule ${rule.id}` });
       deployed.push({ portfolioId, amount: amt });
       placed += amt;
       totalAmount += amt;
@@ -315,9 +333,8 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
       }
     }
 
-    // Debit the account ONCE for the amount actually placed (self-healing
-    // math can place less than `amount` when every venue is capped).
-    if (placed > 0) mirrorAccountPatch(account.id, { balance: account.balance - placed });
+    // Account debits happen per-leg inside settleInstruction — the pass-through
+    // rail is the only writer of bank balances for sweep placements.
     rule.lastRunAt = isNow.toISOString();
     fireRuleLastRun(rule.id, rule.lastRunAt);
 
@@ -351,15 +368,19 @@ function runInterestCredit(): void {
     const account = db.bankAccounts.find(a => a.id === tx.accountId);
     if (!account) continue;
 
-    // Return principal + interest
-    mirrorAccountPatch(account.id, { balance: account.balance + tx.amount + (tx.interestAmount ?? 0) });
+    // Return principal + interest via the pass-through rail: an 'in'
+    // instruction whose settlement credits the bank account and writes the
+    // sweep_in + income_in ledger lines.
     if (portfolio) mirrorPortfolioPatch(portfolio.id, { utilized: Math.max(0, portfolio.utilized - tx.amount) });
-    // Flip status + timestamp through the unified layer (MySQL + memory in one call).
     const returnedAt = new Date().toISOString();
     mirrorSweepUpdate(tx.id, { status: 'returned', returnedAt });
-    // Unified money ledger: principal + interest returned to the account.
-    recordMoneyEvent({ userId: tx.userId, type: 'sweep_in', amount: tx.amount, currency: account.currency || 'USD', counterparty: portfolio?.name ?? 'Sweep return', memo: 'Sweep principal returned' });
-    if ((tx.interestAmount ?? 0) > 0) recordMoneyEvent({ userId: tx.userId, type: 'income_in', amount: tx.interestAmount, currency: account.currency || 'USD', counterparty: `Sweep interest — ${portfolio?.name ?? 'portfolio'}` });
+    const ret = instructMoneyMovement({
+      userId: tx.userId, type: 'return', direction: 'in',
+      amount: tx.amount, currency: account.currency || 'USD', accountId: account.id,
+      refType: 'portfolio', refId: tx.portfolioId, refLabel: portfolio?.name ?? 'Sweep return',
+      idempotencyKey: `sweep-return-${tx.id}`, note: 'Matured sweep return',
+    });
+    if (ret.instruction) settleInstruction(ret.instruction, { interestAmount: tx.interestAmount ?? 0 });
     interestTotal += tx.interestAmount ?? 0;
     credited++;
     const u = perUser.get(tx.userId) ?? { interest: 0, count: 0 };
@@ -709,20 +730,21 @@ interface ReconcileBaseline { balance: number; at: string }
 
 const BASELINE_KEY = (id: string) => `recon-baseline:${id}`;
 
-/** Ledger-implied balance deltas for an account since a baseline timestamp:
- *  sweep placements debit the account, returns (principal + interest) credit
- *  it — the exact mutations the nightly sweep and morning credit jobs make. */
+/** Ledger-implied balance deltas for an account since a baseline timestamp.
+ *  Under the pass-through rail the ONLY writer of bank balances is
+ *  settleInstruction, so expected deltas come straight from settled
+ *  MoneyInstructions: 'out' legs debit principal + bank fee, 'in' legs credit
+ *  principal + returned interest. Feed-driven absolute syncs (provider pulls)
+ *  intentionally surface as drift — that is what reconciliation is for. */
 function ledgerDeltasSince(accountId: string, sinceIso: string): number {
   let delta = 0;
-  const since = sinceIso;
-  for (const tx of db.sweepTransactions) {
-    if (tx.accountId !== accountId) continue;
-    // Placement debit — a failed sweep never debited the account.
-    if (tx.status !== 'failed' && tx.sweptOutAt && tx.sweptOutAt >= since) delta -= tx.amount;
-    // Return credit (principal + interest) — both ledger spellings.
-    if (tx.returnedAt && tx.returnedAt >= since && (tx.status === 'returned' || tx.status === 'earned')) {
-      delta += tx.amount + (tx.interestAmount ?? 0);
-    }
+  for (const mi of db.moneyInstructions) {
+    if (mi.accountId !== accountId || mi.status !== 'settled') continue;
+    const at = mi.feedConfirmedAt ?? mi.resolvedAt ?? mi.instructedAt;
+    if (at < sinceIso) continue;
+    delta += mi.direction === 'in'
+      ? mi.amount + (mi.interestAmount ?? 0)
+      : -(mi.amount + mi.feeAmount);
   }
   return delta;
 }
@@ -770,31 +792,22 @@ export async function runNightlyReconciliation(now: Date = new Date()): Promise<
     await kvSet(BASELINE_KEY(acct.id), { balance: acct.balance, at: now.toISOString() } satisfies ReconcileBaseline);
   }
 
-  // Wallet ledger drift at the user level: expected balance moves with every
-  // recorded wallet transaction since the baseline.
+  // Custody invariant: under the pass-through model the app NEVER holds funds,
+  // so every wallet's stored balance must be zero — wallet surfaces are
+  // computed mirrors of linked bank accounts. A non-zero stored balance means
+  // a custodial write leaked back in; flag it loudly.
   for (const wallet of db.wallets) {
     report.walletsChecked++;
-    const baseline = await kvGet<ReconcileBaseline>(BASELINE_KEY(`w:${wallet.id}`));
-    if (!baseline) {
-      await kvSet(BASELINE_KEY(`w:${wallet.id}`), { balance: wallet.balance, at: now.toISOString() } satisfies ReconcileBaseline);
-      report.accountsBaselined++;
-      continue;
-    }
-    const expected = baseline.balance
-      + db.walletTransactions
-        .filter(t => t.walletId === wallet.id && t.createdAt >= baseline!.at)
-        .reduce((a, t) => a + t.amount, 0);
-    const drift = Math.round((wallet.balance - expected) * 100) / 100;
-    if (significant(drift, expected)) {
+    const custody = Math.round((Number(wallet.balance) || 0) * 100) / 100;
+    if (Math.abs(custody) > 0.004) {
       const ex = recordReconciliationException({
-        userId: wallet.userId, kind: 'wallet_drift', source: 'scheduled_reconciliation',
+        userId: wallet.userId, kind: 'wallet_custody_violation', source: 'scheduled_reconciliation',
         entity: 'wallet', entityId: wallet.id,
-        expected, actual: wallet.balance, currency: wallet.currency,
-        detail: `Nightly reconciliation: ledger-implied ${expected.toLocaleString('en-US')} vs observed ${wallet.balance.toLocaleString('en-US')} (drift ${drift >= 0 ? '+' : ''}${drift.toLocaleString('en-US')}) · baseline ${baseline.at}`,
+        expected: 0, actual: custody, currency: wallet.currency,
+        detail: `Custody invariant breach: wallet ${wallet.id} holds ${custody.toLocaleString('en-US')} ${wallet.currency} — the app must never custody funds (pass-through rail).`,
       });
       if (ex) report.exceptionsEnqueued++;
     }
-    await kvSet(BASELINE_KEY(`w:${wallet.id}`), { balance: wallet.balance, at: now.toISOString() } satisfies ReconcileBaseline);
   }
 
   if (report.exceptionsEnqueued > 0 || report.accountsBaselined > 0) {
