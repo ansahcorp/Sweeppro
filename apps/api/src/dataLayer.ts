@@ -545,6 +545,10 @@ export function mirrorInstructionUpdate(mi: MoneyInstruction): Promise<unknown> 
     where: { id: mi.id },
     data: {
       status: mi.status,
+      // amount/feeAmount must persist too — shrinkInstruction() reduces an
+      // escrow hold's reservation as milestones pay out; without these the
+      // DB row rehydrates at the original size and overstates reservations.
+      amount: mi.amount, feeAmount: mi.feeAmount,
       feedConfirmedAt: mi.feedConfirmedAt ? new Date(mi.feedConfirmedAt) : undefined,
       resolvedAt: mi.resolvedAt ? new Date(mi.resolvedAt) : undefined,
       note: mi.note, hash: mi.hash, interestAmount: mi.interestAmount ?? 0,

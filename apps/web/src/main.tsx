@@ -10,7 +10,11 @@ import '@fontsource/inter/700.css';
 import './index.css';
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+  // 30s default freshness: repeat navigations render cached data instantly
+  // instead of refetching every endpoint on every mount. Live updates still
+  // arrive via the SSE stream's query invalidation and per-query
+  // refetchInterval/staleTime overrides.
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 30_000 } },
 });
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -20,5 +24,5 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <App />
       </BrowserRouter>
     </QueryClientProvider>
-  </React.StrictMode>,
+  </React.StrictMode>
 );

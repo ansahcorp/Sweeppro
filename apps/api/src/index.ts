@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import type { Request, Response } from 'express';
@@ -209,6 +210,13 @@ app.use((req, res, next) => {
   }
   next();
 });
+// Gzip JSON + static assets — the dashboard payload and SPA bundles shrink
+// ~70-80% on the wire. /api/stream (SSE) is excluded: compressing an event
+// stream buffers events and defeats real-time delivery.
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) => !/^\/(api|v1)\/stream/.test(req.path) && compression.filter(req, res),
+}));
 app.use(express.json({
   limit: '1mb', // bounded bodies (chat attachments included)
   // Canonical raw-body capture for signature-verifying webhooks (Stripe,
@@ -1601,22 +1609,31 @@ app.use(camtRouter);
  * (failed sweeps, real interest earned, live portfolio APY moves, FX source)
  * plus any alerts fired by the user's own alert rules. No fabricated timeline.
  */
+interface SweepAlertStats {
+  /** All-time sum of interestAmount across the user's sweeps. */
+  totalInterest: number;
+  /** All-time count of failed sweeps. */
+  failedCount: number;
+  /** sweptOutAt of the most recent failed sweep (ISO), if any. */
+  latestFailedAt?: string;
+  /** sweptOutAt of the most recent sweep of any status (ISO), if any. */
+  latestSweepAt?: string;
+}
+
 function buildUserAlerts(
   userId: string,
-  sweeps: typeof db.sweepTransactions,
   accounts: typeof db.bankAccounts,
   portfolios: import('@sweeppro/shared').Portfolio[],
   interestMtd: number,
+  stats: SweepAlertStats,
 ): { id: string; severity: 'red' | 'yellow' | 'blue' | 'green'; title: string; detail: string; at: string }[] {
   const alerts: { id: string; severity: 'red' | 'yellow' | 'blue' | 'green'; title: string; detail: string; at: string }[] = [];
-  const failed = sweeps.filter(s => s.status === 'failed').sort((a, b) => new Date(b.sweptOutAt).getTime() - new Date(a.sweptOutAt).getTime());
-  if (failed.length) {
-    alerts.push({ id: `al-failed-${failed.length}`, severity: 'red', title: `${failed.length} sweep${failed.length > 1 ? 's' : ''} failed`, detail: 'Bank authorization was declined. Review the rule and retry.', at: failed[0].sweptOutAt });
+  if (stats.failedCount > 0) {
+    alerts.push({ id: `al-failed-${stats.failedCount}`, severity: 'red', title: `${stats.failedCount} sweep${stats.failedCount > 1 ? 's' : ''} failed`, detail: 'Bank authorization was declined. Review the rule and retry.', at: stats.latestFailedAt ?? new Date().toISOString() });
   }
   // Real interest milestone (only when there is actual interest to show)
-  const totalInterest = sweeps.reduce((a, s) => a + (parseFloat(String(s.interestAmount ?? 0)) || 0), 0);
-  if (totalInterest > 0) {
-    alerts.push({ id: 'al-interest', severity: 'green', title: 'Interest earned to date', detail: `You have earned $${Math.round(totalInterest).toLocaleString()} in sweep interest${interestMtd > 0 ? ` — $${Math.round(interestMtd).toLocaleString()} of it this month` : ''}.`, at: new Date(sweeps.reduce((latest, s) => Math.max(latest, new Date(s.sweptOutAt).getTime()), 0)).toISOString() });
+  if (stats.totalInterest > 0) {
+    alerts.push({ id: 'al-interest', severity: 'green', title: 'Interest earned to date', detail: `You have earned $${Math.round(stats.totalInterest).toLocaleString()} in sweep interest${interestMtd > 0 ? ` — $${Math.round(interestMtd).toLocaleString()} of it this month` : ''}.`, at: stats.latestSweepAt ?? new Date().toISOString() });
   }
   // Real portfolio rate context — highest live target APY among open portfolios
   const open = portfolios.filter(p => p.status === 'open');
@@ -1644,28 +1661,46 @@ function buildUserAlerts(
 
 app.get('/api/dashboard', auth, async (req: Request, res) => {
   const num = (d: unknown) => parseFloat(String(d ?? 0)) || 0;
-  // Source from the persisted ledger, not the in-memory seed store: users
-  // registered through the API (MySQL) would otherwise read stale/empty data
-  // while their sweeps and balances are written to Prisma.
-  const [prismaSweeps, prismaAccounts, prismaRules] = await Promise.all([
-    prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'desc' } }),
-    prisma.bankAccount.findMany({ where: { userId: req.userId! }, orderBy: { createdAt: 'asc' } }),
-    prisma.sweepRule.findMany({ where: { userId: req.userId! } }),
-  ]);
-  const sweeps = plain(prismaSweeps) as unknown as typeof db.sweepTransactions;
-  const accounts = plain(prismaAccounts) as unknown as typeof db.bankAccounts;
-  const sweepRules = prismaRules;
-  const totalSwept = sweeps.filter(s => s.status === 'swept_out').reduce((a, s) => a + num(s.amount), 0);
+  const uid = req.userId!;
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const interestMtd = sweeps
-    .filter(s => s.sweptOutAt >= monthStart)
-    .reduce((a, s) => a + num(s.interestAmount), 0);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const yearStart = new Date(now.getFullYear(), 0, 1);
+  // Bounded rows + SQL aggregates: all-time sums (total swept, YTD/MTD
+  // interest, alert stats) must stay exact, so they come from aggregate
+  // queries instead of transferring every sweep the user has ever had. The
+  // 400-row window only feeds the 30-day chart and the recent-activity table.
+  const [recentRows, prismaAccounts, sweepRules,
+    sweptOutAgg, ytdAgg, mtdAgg, interestAgg, failedAgg, latestFailedAgg, latestAgg, portfolioGroups] = await Promise.all([
+    prisma.sweepTransaction.findMany({ where: { userId: uid }, orderBy: { sweptOutAt: 'desc' }, take: 400 }),
+    prisma.bankAccount.findMany({ where: { userId: uid }, orderBy: { createdAt: 'asc' } }),
+    prisma.sweepRule.findMany({ where: { userId: uid } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, status: 'swept_out' }, _sum: { amount: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, sweptOutAt: { gte: yearStart } }, _sum: { interestAmount: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, sweptOutAt: { gte: monthStart } }, _sum: { interestAmount: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid }, _sum: { interestAmount: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, status: 'failed' }, _count: { _all: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, status: 'failed' }, _max: { sweptOutAt: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid }, _max: { sweptOutAt: true } }),
+    prisma.sweepTransaction.groupBy({ by: ['portfolioId', 'status'], where: { userId: uid }, _sum: { amount: true } }),
+  ]);
+  const sweeps = plain(recentRows) as unknown as typeof db.sweepTransactions;
+  const accounts = plain(prismaAccounts) as unknown as typeof db.bankAccounts;
+  const totalSwept = num(sweptOutAgg._sum.amount);
+  const interestMtd = num(mtdAgg._sum.interestAmount);
+  const ytdEarnings = num(ytdAgg._sum.interestAmount);
+  const sweepStats = {
+    totalInterest: num(interestAgg._sum.interestAmount),
+    failedCount: failedAgg._count._all,
+    latestFailedAt: latestFailedAgg._max.sweptOutAt?.toISOString(),
+    latestSweepAt: latestAgg._max.sweptOutAt?.toISOString(),
+  };
   // Blended APY — weighted by the user's actual sweep volume per portfolio
   // (live portfolio target APYs, no hardcoded market assumption).
   const sweptPerPortfolio = new Map<string, number>();
-  for (const s of sweeps.filter(x => x.status === 'swept_out')) {
-    sweptPerPortfolio.set(s.portfolioId, (sweptPerPortfolio.get(s.portfolioId) ?? 0) + num(s.amount));
+  const sweptPortfolioIds = new Set<string>();
+  for (const g of portfolioGroups) {
+    sweptPortfolioIds.add(g.portfolioId);
+    if (g.status === 'swept_out') sweptPerPortfolio.set(g.portfolioId, num(g._sum.amount));
   }
   const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
   const totalSweptForWeights = [...sweptPerPortfolio.values()].reduce((a, b) => a + b, 0);
@@ -1703,8 +1738,15 @@ app.get('/api/dashboard', auth, async (req: Request, res) => {
 
   // Alerts — same logic as /api/alerts but inlined (real user data + the
   // live rule engine, not fabricated timeline entries).
-  const alerts = buildUserAlerts(req.userId!, sweeps, accounts, portfolios, interestMtd);
-  void evaluateAlertRules(req.userId!).catch(() => {});
+  const alerts = buildUserAlerts(req.userId!, accounts, portfolios, interestMtd, sweepStats);
+  // Alert-rule evaluation hits Prisma + can write notifications — throttle to
+  // once per 5 min per user instead of once per dashboard page view.
+  void (async () => {
+    const last = await kvGet<number>(`alert-eval:${req.userId}`);
+    if (last != null && Date.now() - last < 5 * 60_000) return;
+    await kvSet(`alert-eval:${req.userId}`, Date.now());
+    await evaluateAlertRules(req.userId!);
+  })().catch(() => {});
 
   // Idle cash in USD — bank-ledger truth: sweeps debit the account at
   // sweep-out, so the remaining balance already excludes deployed cash
@@ -1720,9 +1762,9 @@ app.get('/api/dashboard', auth, async (req: Request, res) => {
     projectedAnnualYield: Math.round((totalSwept || idleCashUsd) * blendedApy),
     blendedApy: Math.round(blendedApy * 10000) / 100,
     activeRules: sweepRules.filter(r => r.active).length,
-    ytdEarnings: Math.round(sweeps.reduce((a, s) => a + num(s.interestAmount), 0) * 100) / 100,
+    ytdEarnings: Math.round(ytdEarnings * 100) / 100,
     interestMtd: Math.round(interestMtd * 100) / 100,
-    activePortfolios: Math.max(1, new Set(sweeps.map(s => s.portfolioId)).size),
+    activePortfolios: Math.max(1, sweptPortfolioIds.size),
     nextSweepAt,
     earningsSeries,
     idleCashUsd: Math.round(idleCashUsd),
@@ -1739,16 +1781,27 @@ app.get('/api/dashboard', auth, async (req: Request, res) => {
 // logic the Dashboard inlines (no fabricated timeline entries).
 app.get('/api/alerts', auth, async (req: Request, res) => {
   const num = (d: unknown) => parseFloat(String(d ?? 0)) || 0;
-  const [mySweeps, myAccounts] = await Promise.all([
-    prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'desc' } }),
-    prisma.bankAccount.findMany({ where: { userId: req.userId! } }),
+  const uid = req.userId!;
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  // Same aggregate-only stats as /api/dashboard — no sweep rows needed.
+  const [myAccounts, mtdAgg, interestAgg, failedAgg, latestFailedAgg, latestAgg] = await Promise.all([
+    prisma.bankAccount.findMany({ where: { userId: uid } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, sweptOutAt: { gte: monthStart } }, _sum: { interestAmount: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid }, _sum: { interestAmount: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, status: 'failed' }, _count: { _all: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid, status: 'failed' }, _max: { sweptOutAt: true } }),
+    prisma.sweepTransaction.aggregate({ where: { userId: uid }, _max: { sweptOutAt: true } }),
   ]);
-  const sweeps = plain(mySweeps) as unknown as typeof db.sweepTransactions;
   const accounts = plain(myAccounts) as unknown as typeof db.bankAccounts;
   const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
-  const interestMtd = sweeps.filter(s => s.sweptOutAt >= monthStart).reduce((a, s) => a + num(s.interestAmount), 0);
-  res.json(buildUserAlerts(req.userId!, sweeps, accounts, portfolios, interestMtd));
+  const interestMtd = num(mtdAgg._sum.interestAmount);
+  res.json(buildUserAlerts(uid, accounts, portfolios, interestMtd, {
+    totalInterest: num(interestAgg._sum.interestAmount),
+    failedCount: failedAgg._count._all,
+    latestFailedAt: latestFailedAgg._max.sweptOutAt?.toISOString(),
+    latestSweepAt: latestAgg._max.sweptOutAt?.toISOString(),
+  }));
 });
 
 // Initiate a manual sweep
@@ -7267,6 +7320,10 @@ app.get('/ready',  (_req, res) => res.json({ status: 'ready' }));
 const SPA_DIST = process.env.SPA_DIST ?? join(process.cwd(), '..', 'web', 'dist');
 const SPA_INDEX = join(SPA_DIST, 'index.html');
 if (existsSync(SPA_INDEX)) {
+  // Vite emits content-hashed bundles under /assets — safe to cache forever.
+  // Everything else (favicon, og images) gets a short cache; index.html is
+  // served by the fallback below with no-cache so deploys take effect.
+  app.use('/assets', express.static(join(SPA_DIST, 'assets'), { maxAge: '1y', immutable: true }));
   app.use(express.static(SPA_DIST, { maxAge: '1h', index: false }));
   app.get(/^(?!\/api\/|\/v1\/|\/(?:health|ready|docs|admin-docs)(?:$|\/)).*/, (req, res) => {
     // Only serve the SPA for extension-less routes that are SPA deep links.
@@ -7277,6 +7334,9 @@ if (existsSync(SPA_INDEX)) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
+    // index.html must always revalidate — it references hashed assets, and a
+    // stale copy would point at chunks a deploy has already removed.
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(SPA_INDEX, e => { if (e) res.status(500).json({ error: 'SPA load failed' }); });
   });
   logger.info(`Serving web SPA from ${SPA_DIST}`);

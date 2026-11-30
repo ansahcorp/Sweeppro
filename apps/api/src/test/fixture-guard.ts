@@ -35,6 +35,15 @@ export async function fixtureGuard(): Promise<void> {
     });
     // Custody invariant belt-and-braces: no wallet may ever carry a balance.
     await prisma.wallet.updateMany({ data: { balance: 0 } });
+    // In-flight money instructions hydrate into db.moneyInstructions at app
+    // boot and act as live reservations (escrowBalance, availableBalance).
+    // Holds/payments left 'instructed' by earlier files or runs are phantom
+    // reservations for THIS file — expire them so every suite boots with a
+    // clean rail. Mirrors the 5-day TTL the hourly cron applies anyway.
+    await prisma.moneyInstruction.updateMany({
+      where: { status: 'instructed' },
+      data: { status: 'expired', resolvedAt: new Date() },
+    });
   } catch {
     // DB unreachable at setup time — in-memory seeds carry the suite instead.
   }
