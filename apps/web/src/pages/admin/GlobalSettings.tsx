@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
-import type { GlobalSettings } from '@sweeppro/shared';
+import type { GlobalSettings, PricingPlanConfig } from '@sweeppro/shared';
 import { PLAN_FEATURES, SWEEP_INTEREST_SHARE_TIERS } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
@@ -142,12 +142,47 @@ export default function GlobalSettingsPage() {
   const submit = (e: FormEvent) => { e.preventDefault(); setTestResult(null); save.mutate(section); };
   const set = <K extends Section>(key: K, patch: Partial<GlobalSettings[K]>) =>
     setForm(f => f ? { ...f, [key]: { ...f[key], ...patch } } : f);
-  // Effective share bands: persisted admin config, else the published defaults.
-  const shareTiers = form.pricing.shareTiers?.length
+  // Share bands: platform fallback = persisted config else published defaults;
+  // a plan's own bands win when set (empty list = inherit the platform table).
+  const platformTiers = form.pricing.shareTiers?.length
     ? form.pricing.shareTiers
     : SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t }));
-  const setShareTiers = (tiers: { minAmount: number; sharePct: number }[]) =>
-    set('pricing', { shareTiers: tiers });
+  const planTiers = (p: PricingPlanConfig) =>
+    p.shareTiers?.length ? p.shareTiers : platformTiers;
+  const setPlanTiers = (i: number, tiers: { minAmount: number; sharePct: number }[]) =>
+    set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, shareTiers: tiers } : x) });
+
+  /** Shared band-rows editor — used for the platform fallback table and for
+   *  each plan's own bands inside its pricing card. */
+  const bandsEditor = (
+    tiers: { minAmount: number; sharePct: number }[],
+    onChange: (tiers: { minAmount: number; sharePct: number }[]) => void,
+  ) => (
+    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+      {tiers.map((t, i) => (
+        <div key={i} className="contents">
+          <div>
+            <label className="label">Min sweep amount</label>
+            <input className="input" type="number" min={0} step={10000} value={t.minAmount}
+              onChange={e => onChange(tiers.map((x, j) => j === i ? { ...x, minAmount: Number(e.target.value) } : x))} />
+          </div>
+          <div>
+            <label className="label">Our share of interest (%)</label>
+            <input className="input" type="number" min={0} max={100} step={1} value={t.sharePct}
+              onChange={e => onChange(tiers.map((x, j) => j === i ? { ...x, sharePct: Number(e.target.value) } : x))} />
+          </div>
+          <div className="flex items-end pb-1">
+            <button type="button" className="btn-ghost !px-2 !py-1.5 text-xs text-red-500"
+              disabled={tiers.length <= 1}
+              title={tiers.length <= 1 ? 'At least one band is required' : 'Remove band'}
+              onClick={() => onChange(tiers.filter((_, j) => j !== i))}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <div>
@@ -603,44 +638,21 @@ export default function GlobalSettingsPage() {
             </div>
             <div className="rounded-[10px] border border-border bg-raised px-4 py-3 text-xs text-muted">
               <span className="font-semibold text-foreground">Revenue model: share of interest.</span>{' '}
-              SweepPro earns a share of the interest each sweep generates, tiered by swept amount. The share is
-              locked when each sweep is placed and applies only to interest actually credited; principal is never
-              charged. Band edits apply to new sweeps only — in-flight sweeps keep their locked rate. Plan tiers
-              below control feature access, not pricing.
+              SweepPro earns a share of the interest each sweep generates, tiered by swept amount — and each plan
+              below carries its own band table (shown on the public pricing page). The share is locked when each
+              sweep is placed and applies only to interest actually credited; principal is never charged. Band
+              edits apply to new sweeps only — in-flight sweeps keep their locked rate.
             </div>
-            {/* Sweep share bands — each band editable independently */}
+            {/* Platform fallback bands — plans with their own bands override these */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <div className="font-bold">Sweep share bands</div>
+                <div className="font-bold">Platform default bands <span className="text-xs font-normal text-muted">(fallback — per-plan bands below take precedence)</span></div>
                 <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs"
-                  onClick={() => setShareTiers([...shareTiers, { minAmount: 0, sharePct: 50 }])}>
+                  onClick={() => set('pricing', { shareTiers: [...platformTiers, { minAmount: 0, sharePct: 50 }] })}>
                   + Add band
                 </button>
               </div>
-              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
-                {shareTiers.map((t, i) => (
-                  <div key={i} className="contents">
-                    <div>
-                      <label className="label">Min sweep amount</label>
-                      <input className="input" type="number" min={0} step={10000} value={t.minAmount}
-                        onChange={e => setShareTiers(shareTiers.map((x, j) => j === i ? { ...x, minAmount: Number(e.target.value) } : x))} />
-                    </div>
-                    <div>
-                      <label className="label">Our share of interest (%)</label>
-                      <input className="input" type="number" min={0} max={100} step={1} value={t.sharePct}
-                        onChange={e => setShareTiers(shareTiers.map((x, j) => j === i ? { ...x, sharePct: Number(e.target.value) } : x))} />
-                    </div>
-                    <div className="flex items-end pb-1">
-                      <button type="button" className="btn-ghost !px-2 !py-1.5 text-xs text-red-500"
-                        disabled={shareTiers.length <= 1}
-                        title={shareTiers.length <= 1 ? 'At least one band is required' : 'Remove band'}
-                        onClick={() => setShareTiers(shareTiers.filter((_, j) => j !== i))}>
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {bandsEditor(platformTiers, tiers => set('pricing', { shareTiers: tiers }))}
               <p className="text-xs text-muted">
                 Bands resolve by swept amount, lowest matching threshold wins — e.g. min $100k @ 50%, min $1M @ 40%,
                 min $10M @ 30%. Sorted automatically on save.
@@ -657,8 +669,23 @@ export default function GlobalSettingsPage() {
                         onChange={e => set('pricing', { plans: form.pricing.plans.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })} />
                     </div>
                     <div className="flex items-end pb-1 text-[11px] text-muted">
-                      Pricing is the interest-share band table above — plans gate features only.
+                      Interest-share bands for this plan are edited below — shown on the public pricing page.
                     </div>
+                  </div>
+                  <div className="mt-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <label className="label !mb-0">Interest share by sweep size</label>
+                      <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs"
+                        onClick={() => setPlanTiers(i, [...planTiers(p), { minAmount: 0, sharePct: 50 }])}>
+                        + Add band
+                      </button>
+                    </div>
+                    {bandsEditor(planTiers(p), tiers => setPlanTiers(i, tiers))}
+                    <p className="mt-2 text-[11px] text-muted">
+                      {p.shareTiers?.length
+                        ? 'Custom bands for this plan — new sweeps lock the resolved share at placement.'
+                        : 'Inheriting the platform default bands — edit a row to give this plan its own table.'}
+                    </p>
                   </div>
                   <div className="mt-3">
                     <label className="label">Feature toggles (enforced server-side per plan)</label>

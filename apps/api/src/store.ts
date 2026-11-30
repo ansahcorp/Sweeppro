@@ -556,6 +556,8 @@ export const globalSettings: GlobalSettings = {
     currency: 'USD', billingDayOfMonth: 1, largeVolumeThreshold: 50_000_000, largeVolumeFeePct: 0.04,
     shareTiers: SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t })),
     plans: [
+      // shareTiers intentionally unset — plans inherit the platform band table
+      // (pricing.shareTiers) until an admin gives a plan its own bands.
       { id: 'core', name: 'Core', feePct: 0.15, minMonthlyFee: 0, features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links', 'Real-time monitoring', 'Email support'], featureFlags: { developer_api: false } },
       { id: 'professional', name: 'Professional', feePct: 0.10, minMonthlyFee: 0, features: ['Everything in Core', 'Multi-portfolio allocation', 'Predictive forecasting engine', 'Wallet operations', 'Priority support'], featureFlags: {} },
       { id: 'enterprise', name: 'Enterprise', feePct: 0.06, minMonthlyFee: 2_500, features: ['Everything in Professional', 'Custom mandates', 'Dedicated manager', 'API & webhooks', 'SLA guarantee'], featureFlags: {} },
@@ -573,20 +575,25 @@ export const globalSettings: GlobalSettings = {
   aiAdmin: { enabled: true },
 };
 
-/** Admin-configured sweep share bands (Global Settings → Pricing). Falls back
- *  to the published SWEEP_INTEREST_SHARE_TIERS when settings predate the
- *  field or an admin clears the list. */
-export function configuredShareTiers(): { minAmount: number; sharePct: number }[] {
-  const t = globalSettings.pricing?.shareTiers;
+/** Admin-configured sweep share bands for a plan (Global Settings → Pricing).
+ *  Resolution order: the plan's own shareTiers → the platform-level
+ *  pricing.shareTiers → the published SWEEP_INTEREST_SHARE_TIERS defaults.
+ *  An empty list counts as "not set" so an admin can clear a plan's bands to
+ *  inherit the platform table. */
+export function configuredShareTiers(planId?: string): { minAmount: number; sharePct: number }[] {
+  const pricing = globalSettings.pricing;
+  const planTiers = planId ? pricing?.plans?.find(p => p.id === planId)?.shareTiers : undefined;
+  const t = (Array.isArray(planTiers) && planTiers.length ? planTiers : pricing?.shareTiers);
   return Array.isArray(t) && t.length ? t : SWEEP_INTEREST_SHARE_TIERS.map(x => ({ ...x }));
 }
 
 /** Resolve SweepPro's interest share for a swept amount under the live
- *  admin-configured bands. Every placement path (nightly engine, manual
- *  sweep, approval execution) and every fee reader (billing, settlements,
- *  reports, admin revenue) must go through this so edits apply consistently. */
-export function sharePctForSweep(amount: number): number {
-  return sweepInterestSharePct(amount, configuredShareTiers());
+ *  admin-configured bands for the user's plan. Every placement path (nightly
+ *  engine, manual sweep, approval execution) and every fee reader (billing,
+ *  settlements, reports, admin revenue) must go through this so edits apply
+ *  consistently. `planId` omitted → platform-level bands. */
+export function sharePctForSweep(amount: number, planId?: string): number {
+  return sweepInterestSharePct(amount, configuredShareTiers(planId));
 }
 
 /** Live platform display name — Admin → Global Settings → Branding. Falls back

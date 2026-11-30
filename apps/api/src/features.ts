@@ -6,7 +6,7 @@
 // registered — it reuses the same request augmentation (req.userId / req.role).
 
 import { Router, type Request, type Response } from 'express';
-import { requireFeature, setPlanForUser } from './planFeatures.js';
+import { requireFeature, setPlanForUser, planForUser } from './planFeatures.js';
 import { fxMid as liveFxMid, usdPerUnit, fxStatus } from './fx.js';
 import crypto from 'node:crypto';
 import {
@@ -873,12 +873,13 @@ export async function executeApprovedRequest(approval: ExecutableApproval): Prom
     if (!account) return { ok: false, error: 'Account not found for requester' };
     if (amount > account.balance) return { ok: false, error: 'Insufficient account balance at execution time' };
     const interest = Math.round(amount * portfolio.targetApy / 365 * 100) / 100;
+    const planId = (await planForUser(requesterId)).id;
     account.balance -= amount;
     portfolio.utilized += amount;
     const sweepTxId = `sw${Date.now()}`;
     const sweepTx = {
       id: sweepTxId, userId: requesterId, accountId, portfolioId: portfolio.id,
-      amount, interestAmount: interest, sharePct: sharePctForSweep(amount), status: 'swept_out' as const, sweptOutAt: now,
+      amount, interestAmount: interest, sharePct: sharePctForSweep(amount, planId), status: 'swept_out' as const, sweptOutAt: now,
       hash: sha(`sweep:${amount}:${sweepTxId}`),
     };
     // Persist through the unified layer (MySQL + memory mirror in sync).
@@ -1305,6 +1306,14 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 // ── API changelog ───────────────────────────────────────────────────────────
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
+  {
+    version: '2026-11.11', date: '2026-12-03', title: 'Per-plan interest-share bands + public pricing projection',
+    changes: [
+      { type: 'added', text: 'GET /api/public/pricing — unauthenticated plan names + resolved share bands per plan, feeding the landing-page pricing cards. Admin → Global Settings → Pricing now carries a band table inside each plan card; resolution order is plan bands → platform pricing.shareTiers → published defaults (empty plan table inherits).' },
+      { type: 'changed', text: 'Sweep share resolution is now plan-aware end-to-end: nightly engine, manual sweeps, approval-executed sweeps, /api/billing, settlements (daily/range/csv — now async), executive reports, and the admin revenue dashboard all resolve the band table for the sweeping user\'s plan. Locked sharePct semantics unchanged — band edits still apply to new sweeps only.' },
+      { type: 'changed', text: 'PATCH /api/admin/global-settings sanitizes plans[].shareTiers with the same rules as the platform table (0–100%, sorted, max 10).' },
+    ],
+  },
   {
     version: '2026-11.10', date: '2026-12-03', title: 'Admin-configurable pricing — plan names, sweep bands, interest shares',
     changes: [

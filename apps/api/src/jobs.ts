@@ -49,9 +49,10 @@ function emitJobEvent(e: JobEvent): void { jobEventSink?.(e); }
 //     floor is restored. Whole transactions are returned, so returning may
 //     overshoot the floor — bounded by the ceiling, never past maxBalance.
 // `now` is injectable so tests can run the pass deterministically.
-// Async because repo-venue allocations place real repo orders; rules without
-// repo allocations still complete fully synchronously (no await is reached),
-// so existing synchronous callers/tests are unaffected.
+// Async because repo-venue allocations place real repo orders and the
+// interest-share band table is resolved per user plan (planForUser hits
+// Prisma once per user per run, cached). Callers must await — the returned
+// promise resolves only after every rule's placements complete.
 export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
   const isNow = now;
   const dow = isNow.getUTCDay();                       // 0=Sun .. 6=Sat
@@ -63,8 +64,17 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
   const minSweep = db.settings.minSweepAmount ?? CONFIG.platform.manualSweepMinAmount;
 
   let swept = 0, totalAmount = 0;
-  // planForUser hits Prisma — cache the repo_trading gate per user per run.
+  // planForUser hits Prisma — cache the repo_trading gate and plan id per
+  // user per run (the interest share is band-priced per plan).
   const repoFeatureCache = new Map<string, boolean>();
+  const planIdCache = new Map<string, string>();
+  const planIdFor = async (userId: string): Promise<string> => {
+    const hit = planIdCache.get(userId);
+    if (hit) return hit;
+    const id = (await planForUser(userId)).id;
+    planIdCache.set(userId, id);
+    return id;
+  };
 
   for (const rule of db.sweepRules) {
     if (!rule.active) continue;
@@ -187,6 +197,10 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
     const isRepoVenue = (portfolioId: string): boolean =>
       !db.portfolios.some(p => p.id === portfolioId) && !!portfolioFor(rule.userId, portfolioId);
 
+    // The sweeping user's plan picks the interest-share band table — resolve
+    // once per rule so fund sweeps and repo placements lock the same rate.
+    const planId = await planIdFor(rule.userId);
+
     // Repo placements are async (venue order lifecycle) — resolved per call so
     // pass-1 and pass-2 self-healing share the same accounting.
     const placeRepoAlloc = async (repoPortfolioId: string, amt: number): Promise<void> => {
@@ -211,7 +225,7 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         idempotencyKey: `sweep-${rule.id}-${isNow.toISOString()}-${repoPortfolioId}-${placed}`,
         // Lock the revenue share now — bookTrade carries it onto the trade and
         // every rollover leg inherits it.
-        sharePct: sharePctForSweep(amt),
+        sharePct: sharePctForSweep(amt, planId),
       });
       if (error || ['failed', 'rejected', 'cancelled'].includes(order.status)) {
         console.log(`[jobs] Sweep repo placement refused: ${rule.id} → ${repoPortfolioId} (${error ?? order.rejectionReason ?? order.status})`);
@@ -239,7 +253,7 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         ruleId: rule.id,
         amount: amt,
         interestAmount,
-        sharePct: sharePctForSweep(amt),
+        sharePct: sharePctForSweep(amt, planId),
         status: 'swept_out' as const,
         portfolioId,
         accountId: account.id,

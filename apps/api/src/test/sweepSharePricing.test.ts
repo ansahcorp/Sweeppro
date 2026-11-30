@@ -50,6 +50,32 @@ describe('sweepInterestSharePct bands', () => {
       globalSettings.pricing.shareTiers = orig;
     }
   });
+
+  it('prefers a plan’s own bands, then the platform table, then defaults', () => {
+    const origPlans = globalSettings.pricing.plans;
+    const origGlobal = globalSettings.pricing.shareTiers;
+    try {
+      globalSettings.pricing.shareTiers = [{ minAmount: 0, sharePct: 10 }];
+      globalSettings.pricing.plans = [
+        { id: 'core', name: 'Core', feePct: 0, minMonthlyFee: 0, features: [], shareTiers: [{ minAmount: 0, sharePct: 70 }] },
+        ...origPlans.filter(p => p.id !== 'core'),
+      ];
+      // Plan bands beat the platform table for that plan only.
+      expect(sharePctForSweep(500_000, 'core')).toBe(70);
+      expect(sharePctForSweep(500_000, 'professional')).toBe(10);
+      expect(sharePctForSweep(500_000)).toBe(10);
+      // An empty plan table inherits the platform bands.
+      globalSettings.pricing.plans = origPlans.map(p => p.id === 'core' ? { ...p, shareTiers: [] } : p);
+      expect(sharePctForSweep(500_000, 'core')).toBe(10);
+      // No plan bands + no platform table → published defaults.
+      globalSettings.pricing.shareTiers = undefined;
+      globalSettings.pricing.plans = origPlans.map(p => ({ ...p, shareTiers: undefined }));
+      expect(sharePctForSweep(2_000_000, 'core')).toBe(40);
+    } finally {
+      globalSettings.pricing.plans = origPlans;
+      globalSettings.pricing.shareTiers = origGlobal;
+    }
+  });
 });
 
 describe('settlement interest share', () => {

@@ -15,7 +15,7 @@ import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
   type ScreenSubject,
 } from './amlScreening.js';
-import { db, passwords, sha, brandName, PLANS, billing, anomalies, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS, sharePctForSweep } from './store.js';
+import { db, passwords, sha, brandName, PLANS, billing, anomalies, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS, sharePctForSweep, configuredShareTiers } from './store.js';
 import { bankAccountUpdate } from './bankAccounts.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { canEditPortfolio } from './portfolioAccess.js';
@@ -348,7 +348,7 @@ app.use((req: Request, res: Response, next: () => void) => {
 // above (which only pauses money movement), this gate has no in-app bypass —
 // it is flipped by restarting with the env var removed. Read at request time
 // so tests can toggle process.env between cases.
-const PUBLIC_MAINTENANCE_ALLOWLIST = new Set(['/api/waitlist', '/api/public/branding', '/api/health']);
+const PUBLIC_MAINTENANCE_ALLOWLIST = new Set(['/api/waitlist', '/api/public/branding', '/api/public/pricing', '/api/health']);
 app.use((req: Request, res: Response, next: () => void) => {
   const enabled = ['1', 'true', 'yes'].includes((process.env.PUBLIC_MAINTENANCE ?? '').trim().toLowerCase());
   if (!enabled || !req.path.startsWith('/api/')) return next();
@@ -1764,12 +1764,13 @@ app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotenc
   if (amount < minSweep) return res.status(400).json({ error: `Amount must be at least ${minSweep}` });
   if (amount > parseFloat(account.balance.toString())) return res.status(400).json({ error: 'Amount exceeds account balance' });
   const interest = Math.round(amount * parseFloat(portfolio.targetApy.toString()) / 365 * 100) / 100;
+  const planId = (await planForUser(req.userId!)).id;
   const txId = `sw${Date.now()}`;
   const [tx] = await prisma.$transaction([
     prisma.sweepTransaction.create({
       data: {
         id: txId, userId: req.userId!, accountId, portfolioId,
-        amount, interestAmount: interest, sharePct: sharePctForSweep(amount),
+        amount, interestAmount: interest, sharePct: sharePctForSweep(amount, planId),
         status: 'swept_out', sweptOutAt: new Date(),
       },
     }),
@@ -3823,7 +3824,7 @@ async function billingInfo(userId: string): Promise<BillingInfo> {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const shareOf = (s: { amount: unknown; sharePct?: unknown }): number => {
     const locked = s.sharePct == null ? NaN : toAmt(s.sharePct);
-    return Number.isFinite(locked) ? locked : sharePctForSweep(toAmt(s.amount));
+    return Number.isFinite(locked) ? locked : sharePctForSweep(toAmt(s.amount), plan.id);
   };
   const stmt = (s: (typeof monthTxs)[number]) => {
     const volume = toAmt(s.amount);
@@ -3903,7 +3904,7 @@ app.get('/api/settlements/daily', auth, async (req: Request, res) => {
     }
     cursor = req.query.cursor;
   }
-  res.json(dailySettlements(req.userId!, date, { limit, cursor }));
+  res.json(await dailySettlements(req.userId!, date, { limit, cursor }));
 });
 
 // ---- Settlements line-item CSV (whole-day download; chronological) ----
@@ -3916,7 +3917,7 @@ app.get('/api/settlements/daily.csv', auth, async (req: Request, res) => {
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="sweeppro-settlements-${date ?? new Date().toISOString().slice(0, 10)}.csv"`);
-  res.send(dailySettlementCsv(req.userId!, date));
+  res.send(await dailySettlementCsv(req.userId!, date));
 });
 
 // ---- Settlements range (per-day rollups for week/month charting) ----
@@ -3935,7 +3936,7 @@ app.get('/api/settlements/range', auth, async (req: Request, res) => {
     return res.status(400).json({ error: `range too long — max ${MAX_RANGE_DAYS} days` });
   }
   const project = req.query.project === '1';
-  res.json(dailySettlementRange(req.userId!, from, to, { projectDays: project }));
+  res.json(await dailySettlementRange(req.userId!, from, to, { projectDays: project }));
 });
 
 app.post('/api/billing/plan', auth, async (req: Request, res) => {
@@ -4910,7 +4911,7 @@ app.patch('/api/manager/clients/:id', ...managerOnly, (req: Request, res) => {
 });
 
 // ---- Admin portal v2 ----
-app.get('/api/admin/dashboard', auth, requireRole('admin'), (_req, res) => {
+app.get('/api/admin/dashboard', auth, requireRole('admin'), async (_req, res) => {
   const activeUsers = db.users.filter(u => u.status === 'active').length;
   const suspended = db.users.filter(u => u.status === 'suspended').length;
   const userGrowth = Array.from({ length: 30 }, (_, i) => {
@@ -4925,8 +4926,16 @@ app.get('/api/admin/dashboard', auth, requireRole('admin'), (_req, res) => {
   // Revenue = SweepPro's share of interest on settled sweeps (same predicate
   // and locked sharePct as /api/billing — never a per-transaction or AUM fee).
   const settledSweeps = db.sweepTransactions.filter(s => SETTLED_SWEEP_STATUSES.has(s.status));
+  // Legacy rows without a locked sharePct fall back to the sweeping user's
+  // plan bands — resolve each distinct user once (platform default when the
+  // user has no billing row, same as planForUser).
+  const planIds = [...new Set(settledSweeps.map(s => s.userId))];
+  const billingRows = planIds.length
+    ? await prisma.billingCustomer.findMany({ where: { userId: { in: planIds } }, select: { userId: true, planId: true } }).catch(() => [])
+    : [];
+  const planByUser = new Map(billingRows.map(r => [r.userId, r.planId]));
   const shareFee = (s: (typeof settledSweeps)[number]) =>
-    s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100;
+    s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount, planByUser.get(s.userId) ?? billing.planId)) / 100;
   const totalFees = Math.round(settledSweeps.reduce((a, s) => a + shareFee(s), 0));
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
   const thisMonth = Math.round(settledSweeps
@@ -5132,25 +5141,28 @@ app.patch('/api/admin/global-settings', auth, requireRole('admin'), (req: Reques
   if (body.pricing) {
     // Sanitize before propagating: clamps and types guard against bad admin input.
     const plans = Array.isArray(body.pricing.plans) ? body.pricing.plans : [];
+    // Share bands: clamp into range, drop malformed rows, sort ascending so the
+    // resolver's band walk is deterministic. Capped at 10 tiers. Applied to
+    // the platform fallback table and to each plan's own bands.
+    const cleanTiers = (tiers: unknown) => (Array.isArray(tiers) ? tiers : [])
+      .map((t: { minAmount?: unknown; sharePct?: unknown }) => ({
+        minAmount: Math.max(0, Number(t?.minAmount) || 0),
+        sharePct: Math.min(100, Math.max(0, Number(t?.sharePct) || 0)),
+      }))
+      .filter((t: { minAmount: number; sharePct: number }) => Number.isFinite(t.minAmount) && Number.isFinite(t.sharePct))
+      .sort((a: { minAmount: number }, b: { minAmount: number }) => a.minAmount - b.minAmount)
+      .slice(0, 10);
+    if (body.pricing.shareTiers !== undefined) {
+      body.pricing.shareTiers = cleanTiers(body.pricing.shareTiers);
+      // The generic assign above already copied the raw array reference —
+      // point the live settings at the sanitized replacement.
+      globalSettings.pricing.shareTiers = body.pricing.shareTiers;
+    }
     for (const plan of plans) {
       plan.feePct = Math.min(1, Math.max(0, Number(plan.feePct) || 0));
       plan.minMonthlyFee = Math.max(0, Math.round(Number(plan.minMonthlyFee) || 0));
       plan.features = Array.isArray(plan.features) ? plan.features.map(String).slice(0, 20) : [];
-    }
-    // Share bands: clamp into range, drop malformed rows, sort ascending so the
-    // resolver's band walk is deterministic. Capped at 10 tiers.
-    if (body.pricing.shareTiers !== undefined) {
-      body.pricing.shareTiers = (Array.isArray(body.pricing.shareTiers) ? body.pricing.shareTiers : [])
-        .map((t: { minAmount?: unknown; sharePct?: unknown }) => ({
-          minAmount: Math.max(0, Number(t?.minAmount) || 0),
-          sharePct: Math.min(100, Math.max(0, Number(t?.sharePct) || 0)),
-        }))
-        .filter((t: { minAmount: number; sharePct: number }) => Number.isFinite(t.minAmount) && Number.isFinite(t.sharePct))
-        .sort((a: { minAmount: number }, b: { minAmount: number }) => a.minAmount - b.minAmount)
-        .slice(0, 10);
-      // The generic assign above already copied the raw array reference —
-      // point the live settings at the sanitized replacement.
-      globalSettings.pricing.shareTiers = body.pricing.shareTiers;
+      if (plan.shareTiers !== undefined) plan.shareTiers = cleanTiers(plan.shareTiers);
     }
     applyPlanFeatureFlags(plans);
     for (const plan of plans) {
@@ -5193,6 +5205,19 @@ app.get('/api/public/branding', (_req, res) => {
     },
   };
   res.json(branding);
+});
+
+// ---- Public pricing (unauthenticated projection for the landing page) ----
+// Exposes ONLY plan id/name + resolved share bands — the same numbers the fee
+// engine locks at placement. Feature internals stay admin-side.
+app.get('/api/public/pricing', (_req, res) => {
+  res.json({
+    plans: globalSettings.pricing.plans.map(p => ({
+      id: p.id,
+      name: p.name,
+      shareTiers: configuredShareTiers(p.id),
+    })),
+  });
 });
 
 // ---- Public waitlist (maintenance mode) ----

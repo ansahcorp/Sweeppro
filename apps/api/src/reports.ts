@@ -19,6 +19,7 @@
 
 import PDFDocument from 'pdfkit';
 import { db, globalSettings, brandName, sharePctForSweep } from './store.js';
+import { planForUser } from './planFeatures.js';
 import { repoTrades, repoOrders } from './repoBroker.js';
 import { CONFIG } from './config.js';
 import { assertSafeOutboundUrl } from './ssrfGuard.js';
@@ -35,8 +36,9 @@ export interface ReportWindowInput {
   from: string;   // YYYY-MM-DD
   to: string;     // YYYY-MM-DD
   userId: string;
-  /** @deprecated revenue share is band-priced per sweep — the plan no longer
-   *  drives fee math; retained so existing callers keep compiling. */
+  /** The report subject's plan — selects their interest-share band table for
+   *  legacy sweeps without a locked sharePct. Callers resolve it via
+   *  planForUser; generateReport backfills it when omitted. */
   plan: Plan | undefined;
 }
 
@@ -130,7 +132,7 @@ function collectData(input: ReportWindowInput): ReportData {
   const settled = mine.filter(s => SETTLED_SWEEP_STATUSES.has(s.status));
   const settledVolume = settled.reduce((a, s) => a + s.amount, 0);
   const settledInterest = settled.reduce((a, s) => a + s.interestAmount, 0);
-  const fees = Math.round(settled.reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100, 0));
+  const fees = Math.round(settled.reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount, input.plan?.id)) / 100, 0));
   const sharePct = settledInterest > 0 ? Math.round((fees / settledInterest) * 10000) / 100 : 0;
 
   const accounts = db.bankAccounts.filter(a => a.userId === userId);
@@ -657,7 +659,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     const prevInterest = prevMine.reduce((a, s) => a + s.interestAmount, 0);
     const prevFees = Math.round(prevMine
       .filter(s => SETTLED_SWEEP_STATUSES.has(s.status))
-      .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100, 0));
+      .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount, input.plan?.id)) / 100, 0));
 
     const wow = (cur: number, prev: number): string => {
       if (prev === 0) return cur > 0 ? 'n/a (no prior-week activity)' : 'flat (0)';
@@ -1491,7 +1493,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
       const prevInterest = prevMine.reduce((a, s) => a + s.interestAmount, 0);
       const prevFees = Math.round(prevMine
         .filter(s => SETTLED_SWEEP_STATUSES.has(s.status))
-        .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100, 0));
+        .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount, input.plan?.id)) / 100, 0));
       const wow = (cur: number, prev: number): string => {
         if (prev === 0) return cur > 0 ? 'n/a' : 'flat';
         const c = Math.round(((cur - prev) / prev) * 1000) / 10;
@@ -1758,9 +1760,12 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
 
 /** Generate the full text + PDF report for a user and date window. */
 export async function generateReport(input: ReportWindowInput): Promise<GeneratedReportOutput> {
-  const d = collectData(input);
-  const content = buildTextReport(input, d);
-  const pdfBase64 = await renderPdf(input, d, content);
+  // Band-priced share fallback needs the subject's plan — backfill it when a
+  // caller didn't resolve one (all shipped callers do).
+  const resolved = input.plan ? input : { ...input, plan: await planForUser(input.userId) };
+  const d = collectData(resolved);
+  const content = buildTextReport(resolved, d);
+  const pdfBase64 = await renderPdf(resolved, d, content);
   return {
     content,
     pdfBase64,

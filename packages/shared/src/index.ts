@@ -1312,6 +1312,10 @@ export interface PricingPlanConfig {
   minMonthlyFee: number;
   features: string[];
   featureFlags?: Partial<Record<PlanFeatureKey, boolean>>;
+  /** Per-plan sweep share bands: SweepPro's % of interest earned, resolved by
+   *  swept amount (ascending minAmount). Absent/empty → the platform-level
+   *  pricing.shareTiers apply, then the published defaults. */
+  shareTiers?: { minAmount: number; sharePct: number }[];
 }
 
 export interface PricingSettings {
@@ -1320,10 +1324,10 @@ export interface PricingSettings {
   largeVolumeThreshold: number;
   largeVolumeFeePct: number;
   plans: PricingPlanConfig[];
-  /** Admin-editable sweep share bands: SweepPro's % of interest earned,
-   *  resolved by swept amount (ascending minAmount). Absent → the published
-   *  SWEEP_INTEREST_SHARE_TIERS defaults apply. New sweeps lock the resolved
-   *  share at placement; edits never re-rate existing sweeps. */
+  /** Platform fallback sweep share bands (Global Settings → Pricing). A plan's
+   *  own shareTiers win when set; this applies to plans without bands, then
+   *  SWEEP_INTEREST_SHARE_TIERS is the final default. New sweeps lock the
+   *  resolved share at placement; edits never re-rate existing sweeps. */
   shareTiers?: { minAmount: number; sharePct: number }[];
 }
 

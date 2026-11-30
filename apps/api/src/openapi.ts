@@ -470,6 +470,27 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
+
+    // ── Public pricing (unauthenticated projection) ──────────────────────
+    '/api/public/pricing': {
+      get: {
+        tags: ['General'], operationId: 'getPublicPricing', security: [],
+        summary: 'Public plan pricing — names and resolved interest-share bands per plan',
+        description: 'Feeds the landing-page pricing cards. Returns each plan id/name plus the effective sweep share bands (plan bands → platform fallback → published defaults), the same table the fee engine locks at sweep placement.',
+        responses: {
+          200: { description: 'Public pricing', content: { 'application/json': { schema: { type: 'object', properties: {
+            plans: { type: 'array', items: { type: 'object', properties: {
+              id: { type: 'string', example: 'professional' },
+              name: { type: 'string', example: 'Professional' },
+              shareTiers: { type: 'array', items: { type: 'object', properties: {
+                minAmount: { type: 'number', example: 100000 },
+                sharePct: { type: 'number', example: 50 },
+              } } },
+            } } },
+          } } } } },
+        },
+      },
+    },
     // ── Auth ─────────────────────────────────────────────────────────────────
     '/api/auth/login': {
       post: {

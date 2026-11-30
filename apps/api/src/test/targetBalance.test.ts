@@ -185,7 +185,7 @@ describe('target-band engine', () => {
       expect(create.status).toBe(201);
       ruleId = create.body.id;
 
-      runNightlySweeps(NOW);
+      await runNightlySweeps(NOW);
 
       // Only one rule was armed, so the balance delta is that rule's pull-back.
       expect(acct.balance).toBe(balBefore + 50_005); // principal + interest in exact cents
@@ -226,7 +226,7 @@ describe('target-band engine', () => {
       expect(create.status).toBe(201);
       ruleId = create.body.id;
 
-      runNightlySweeps(NOW);
+      await runNightlySweeps(NOW);
 
       expect(acct.balance).toBe(balBefore);
       expect(db.sweepTransactions.find(t => t.id === seededId)!.status).toBe('swept_out');
@@ -263,7 +263,7 @@ describe('target-band engine', () => {
       expect(create.status).toBe(201);
       ruleId = create.body.id;
 
-      runNightlySweeps(NOW);
+      await runNightlySweeps(NOW);
 
       const deploy = db.sweepTransactions.find(t => t.ruleId === ruleId && t.sweptOutAt === NOW.toISOString());
       expect(deploy).toBeTruthy();
@@ -294,7 +294,7 @@ describe('target-band engine', () => {
       expect(create.status).toBe(201);
       ruleId = create.body.id;
 
-      runNightlySweeps(NOW);
+      await runNightlySweeps(NOW);
 
       expect(acct.balance).toBe(balBefore);
       expect(Array.from(snapIds()).filter(id => !snap.has(id))).toHaveLength(0);

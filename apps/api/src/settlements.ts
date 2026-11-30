@@ -28,6 +28,7 @@
 //                         for charting.
 
 import { db, sharePctForSweep } from './store.js';
+import { planForUser } from './planFeatures.js';
 import { repoTrades } from './repoBroker.js';
 import { fxMid, fxStatus } from './fx.js';
 import type {
@@ -45,9 +46,10 @@ const r2 = (n: number): number => Math.round(n * 100) / 100;
 const fin = (n: number, fallback = 0): number => (Number.isFinite(n) ? n : fallback);
 /** SweepPro's revenue share on a sweep's interest: the share % locked onto
  *  the transaction at placement, with a band-table fallback for legacy rows
- *  that predate the sharePct column. */
-const sweepSharePct = (s: { amount: number; sharePct?: number }): number =>
-  s.sharePct ?? sharePctForSweep(s.amount);
+ *  that predate the sharePct column. `planId` selects the plan's band table
+ *  for that fallback (all sweeps in a report belong to one user/plan). */
+const sweepSharePct = (s: { amount: number; sharePct?: number }, planId?: string): number =>
+  s.sharePct ?? sharePctForSweep(s.amount, planId);
 /** Repo trades placed by sweep rules carry sharePct; manual repo orders do
  *  not — the repo-trading product bears no sweep revenue share. */
 const repoSharePct = (tr: { sharePct?: number }): number => tr.sharePct ?? 0;
@@ -137,7 +139,7 @@ const DEPLOYED: ReadonlySet<SweepStatus> = new Set<SweepStatus>(['swept_out', 'r
 export const SETTLED_SWEEP_STATUSES: ReadonlySet<SweepStatus> = new Set<SweepStatus>(['returned', 'earned']);
 
 /** Every money event of `date` (UTC) for the user across the three sources. */
-function collectDrafts(userId: string, date: string): ItemDraft[] {
+function collectDrafts(userId: string, date: string, planId?: string): ItemDraft[] {
   const drafts: ItemDraft[] = [];
 
   // ── Sweeps ──────────────────────────────────────────────────────────────────
@@ -171,7 +173,7 @@ function collectDrafts(userId: string, date: string): ItemDraft[] {
       drafts.push({
         id: `st-${s.id}-int`, source: 'sweep', type: 'sweep_interest',
         description: 'Sweep interest credited',
-        direction: 'credit', gross: s.interestAmount, fees: r2(s.interestAmount * sweepSharePct(s) / 100),
+        direction: 'credit', gross: s.interestAmount, fees: r2(s.interestAmount * sweepSharePct(s, planId) / 100),
         currency: ccy, at: s.returnedAt, refs: { sweepId: s.id, accountId: s.accountId },
       });
     }
@@ -254,17 +256,18 @@ export interface SettlementPagination {
   cursor?: string;
 }
 
-export function dailySettlements(
+export async function dailySettlements(
   userId: string,
   dateParam?: string,
   pagination?: SettlementPagination,
-): DailySettlementReport {
+): Promise<DailySettlementReport> {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateParam ?? '')
     ? (dateParam as string)
     : new Date().toISOString().slice(0, 10);
   const limit = pagination?.limit ?? ITEM_CAP;
+  const planId = (await planForUser(userId)).id;
 
-  const drafts = collectDrafts(userId, date);
+  const drafts = collectDrafts(userId, date, planId);
   // Newest first, with a deterministic tiebreak (same-moment events order by
   // item id) so cursor paging is stable across re-requests.
   const sorted = drafts.sort((a, b) => sortKeyOf(b).localeCompare(sortKeyOf(a)));
@@ -352,7 +355,7 @@ function addSummaries(a: DailySettlementSummary, b: DailySettlementSummary): Dai
 // them as real settlements once the engine flips status).
 /** Projected settlement drafts keyed by expected UTC settlement date
  *  (dates strictly after `afterDate`, ascending). */
-function collectProjectedDrafts(userId: string, afterDate: string): Map<string, ItemDraft[]> {
+function collectProjectedDrafts(userId: string, afterDate: string, planId?: string): Map<string, ItemDraft[]> {
   const byDate = new Map<string, ItemDraft[]>();
   const add = (date: string, d: ItemDraft): void => {
     if (date <= afterDate) return;
@@ -379,7 +382,7 @@ function collectProjectedDrafts(userId: string, afterDate: string): Map<string, 
       add(date, {
         id: `st-${s.id}-int-proj`, source: 'sweep', type: 'sweep_interest',
         description: 'Sweep interest expected',
-        direction: 'credit', gross: s.interestAmount, fees: r2(s.interestAmount * sweepSharePct(s) / 100),
+        direction: 'credit', gross: s.interestAmount, fees: r2(s.interestAmount * sweepSharePct(s, planId) / 100),
         currency: ccy, at: `${date}T00:00:00.000Z`, refs: { sweepId: s.id, accountId: s.accountId },
       });
     }
@@ -425,15 +428,16 @@ function collectProjectedDrafts(userId: string, afterDate: string): Map<string, 
  *  With `projectDays` (default on), pending sweeps and open repo trades whose
  *  expected settlement falls after `to` are appended as `projected: true` days
  *  — forward-looking forecasts, never mixed into `totals`. */
-export function dailySettlementRange(
+export async function dailySettlementRange(
   userId: string,
   fromParam: string,
   toParam: string,
   opts?: { projectDays?: boolean },
-): SettlementRangeReport {
+): Promise<SettlementRangeReport> {
   const from = (fromParam as string).slice(0, 10);
   const to = (toParam as string).slice(0, 10);
   const projectDays = opts?.projectDays !== false;
+  const planId = (await planForUser(userId)).id;
 
   const days: SettlementRangeDay[] = [];
   // Iterate UTC days inclusive; rebuild each day from scratch (cheap — the
@@ -444,7 +448,7 @@ export function dailySettlementRange(
   for (let ms = fromMs; ms <= toMs; ms += 86_400_000) {
     const date = new Date(ms).toISOString().slice(0, 10);
     // DST-free zone: UTC calendar days step by exactly 86,400,000 ms.
-    const daySummary = summarize(collectDrafts(userId, date));
+    const daySummary = summarize(collectDrafts(userId, date, planId));
     days.push({ date, summary: daySummary });
     totals = addSummaries(totals, daySummary);
   }
@@ -452,7 +456,7 @@ export function dailySettlementRange(
   // Forward-looking: pending sweeps + open repo maturities after `to`.
   let projectedTotals: DailySettlementSummary | undefined;
   if (projectDays) {
-    for (const [date, drafts] of [...collectProjectedDrafts(userId, to).entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [date, drafts] of [...collectProjectedDrafts(userId, to, planId).entries()].sort(([a], [b]) => a.localeCompare(b))) {
       const summary = summarize(drafts);
       days.push({ date, summary, projected: true });
       projectedTotals = addSummaries(projectedTotals ?? emptySummaryFull(), summary);
@@ -486,11 +490,12 @@ const csvCell = (v: string | number): string => {
 
 /** RFC 4180 CSV of every settlement line item on `date` (whole day, no caps
  *  worth respecting: dataset downloads page nothing). */
-export function dailySettlementCsv(userId: string, dateParam?: string): string {
+export async function dailySettlementCsv(userId: string, dateParam?: string): Promise<string> {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateParam ?? '')
     ? (dateParam as string)
     : new Date().toISOString().slice(0, 10);
-  const drafts = collectDrafts(userId, date)
+  const planId = (await planForUser(userId)).id;
+  const drafts = collectDrafts(userId, date, planId)
     .sort((a, b) => sortKeyOf(a).localeCompare(sortKeyOf(b))); // oldest → newest
   const rows: string[] = [
     'date,at,source,type,description,direction,currency,gross,fees,net,fx_rate,net_usd',

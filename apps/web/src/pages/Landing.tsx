@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { ArrowLeftRight, ArrowRight, Check, CircleDot, Landmark, Link2, Settings, Shapes, Sparkles, Square, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { SWEEP_INTEREST_SHARE_TIERS } from '@sweeppro/shared';
 import SiteHeader from '../components/site/SiteHeader';
 import CookieConsent from '../components/site/CookieConsent';
 import LazySection from '../components/site/LazySection';
@@ -32,26 +34,54 @@ const PORTALS: { icon: LucideIcon; title: string; desc: string }[] = [
 
 const PLANS = [
   {
-    name: 'Core', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
+    id: 'core', name: 'Core', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
     features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links via Plaid, Salt Edge & Mono', 'Real-time monitoring', 'Email support'],
     cta: 'Start free', min: 'Sweeps from $100k · share locked at placement',
   },
   {
-    name: 'Professional', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
+    id: 'professional', name: 'Professional', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
     features: ['Everything in Core', 'Multi-portfolio allocation (bonds & credit)', 'Predictive forecasting engine', 'Threshold optimizer & anomaly detection', 'Wallet operations (send, convert, escrow)', 'Priority support'],
     cta: 'Most popular', min: 'Sweeps from $100k · share locked at placement',
     featured: true,
   },
   {
-    name: 'Enterprise', fee: 'Custom', feeNote: 'share floors below 30% on mandate',
+    id: 'enterprise', name: 'Enterprise', fee: 'Custom', feeNote: 'share floors below 30% on mandate',
     features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'],
     cta: 'Talk to sales', min: 'Custom share floors available',
   },
 ];
 
+interface PublicPlanPricing { id: string; name: string; shareTiers: { minAmount: number; sharePct: number }[] }
+
+const DEFAULT_BANDS = SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t }));
+const fmtBand = (n: number) => (n >= 1_000_000 ? `$${n / 1_000_000}M` : `$${Math.round(n / 1_000)}k`);
+
 export default function Landing() {
   const brandName = useBranding().platformName;
   const rb = (t: string) => t.replace(/SweepPro/g, brandName || 'SweepPro');
+  // Admin-configured plan names + interest-share bands (GET /api/public/pricing).
+  // Falls back to the published defaults until the endpoint responds.
+  const [publicPlans, setPublicPlans] = useState<PublicPlanPricing[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/public/pricing')
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { plans?: PublicPlanPricing[] } | null) => {
+        if (live && Array.isArray(d?.plans)) setPublicPlans(d.plans);
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const planPricing = (id: string): PublicPlanPricing | undefined =>
+    publicPlans.find(p => p.id === id);
+  const bandsFor = (id: string) => {
+    const t = planPricing(id)?.shareTiers;
+    return Array.isArray(t) && t.length ? t : DEFAULT_BANDS;
+  };
+  const feeRangeFor = (id: string) => {
+    const pcts = bandsFor(id).map(b => b.sharePct);
+    return pcts.length ? `${Math.max(...pcts)}–${Math.min(...pcts)}%` : null;
+  };
   useHashScroll();
   useDocumentMeta('SweepPro — Engine-Powered Overnight Liquidity Management', 'Turn idle corporate cash into earning assets automatically. Overnight sweeps into high-yield portfolios, AI forecasting engines, and bank-grade compliance. Fees from 0.06% per sweep.', '/');
   return (
@@ -167,39 +197,31 @@ export default function Landing() {
               earns — and nothing when your cash sits still or a sweep returns principal only.
             </p>
           </div>
-          {/* Our take by sweep size — the share is locked when each sweep is placed */}
-          <div className="card mx-auto mt-10 max-w-3xl overflow-hidden">
-            <div className="border-b border-border bg-raised px-5 py-3 text-xs font-bold uppercase tracking-wide text-muted">Our take by sweep size</div>
-            <div className="divide-y divide-border">
-              {[
-                { range: '$100k – $999k', take: 50, example: '≈ $50 of every $100 interest' },
-                { range: '$1M – $10M', take: 40, example: '≈ $40 of every $100 interest' },
-                { range: '$10M+', take: 30, example: '≈ $30 of every $100 interest' },
-              ].map(b => (
-                <div key={b.range} className="grid grid-cols-[1fr_auto] items-center gap-4 px-5 py-3.5 sm:grid-cols-[1fr_auto_auto]">
-                  <div className="text-sm font-semibold">{b.range}</div>
-                  <div className="text-right text-sm"><span className="font-bold text-accent">{b.take}%</span> <span className="text-muted">our take</span></div>
-                  <div className="col-span-2 text-xs text-muted sm:col-span-1 sm:text-right">{b.example} · you keep {100 - b.take}%</div>
-                </div>
-              ))}
-            </div>
-            <div className="border-t border-border px-5 py-3 text-center text-xs text-muted">
-              Example: a $1M sweep at ~4% APY earns ≈ $100/day interest — our 40% share is ≈ $40/day, you keep ≈ $60/day.
-              The share is locked at placement; larger sweeps always qualify for the lower band.
-            </div>
-          </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
-            {PLANS.map((p, i) => (
-              <Reveal key={p.name} variant="scale-in" delay={i * 130} className={`card p-6 transition hover:border-accent/40 ${p.featured ? 'border-accent/50 ring-1 ring-accent/20' : ''}`}>
+            {PLANS.map((p, i) => {
+              const live = planPricing(p.id);
+              const bands = bandsFor(p.id);
+              const fee = p.fee === 'Custom' ? 'Custom' : (feeRangeFor(p.id) ?? p.fee);
+              return (
+              <Reveal key={p.id} variant="scale-in" delay={i * 130} className={`card p-6 transition hover:border-accent/40 ${p.featured ? 'border-accent/50 ring-1 ring-accent/20' : ''}`}>
                 {p.featured && (
                   <div className="mb-3 inline-flex rounded-full bg-accent/10 px-3 py-1 text-xs font-bold text-accent">Most popular</div>
                 )}
-                <h3 className="text-[13px] font-semibold text-brandink">{p.name}</h3>
+                <h3 className="text-[13px] font-semibold text-brandink">{live?.name ?? p.name}</h3>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">{p.fee}</span>
+                  <span className="text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">{fee}</span>
                 </div>
                 <div className="text-sm text-muted">{p.feeNote}</div>
                 <div className="mt-1 text-xs text-muted">{p.min}</div>
+                {/* This plan's interest-share bands — admin-configured, locked at placement */}
+                <div className="mt-4 space-y-1.5 rounded-[10px] border border-border bg-raised/60 px-3 py-2.5">
+                  {bands.map((b, bi) => (
+                    <div key={bi} className="flex items-center justify-between text-xs">
+                      <span className="text-muted">Sweeps ≥ {fmtBand(b.minAmount)}</span>
+                      <span className="font-bold tabular-nums text-accent">{b.sharePct}% <span className="font-normal text-muted">our take</span></span>
+                    </div>
+                  ))}
+                </div>
                 <ul className="mt-5 space-y-2.5 text-sm">
                   {p.features.map(f => (
                     <li key={f} className="flex items-start gap-2">
@@ -210,12 +232,14 @@ export default function Landing() {
                 </ul>
                 <Link to="/login" className={`mt-6 w-full ${p.featured ? 'btn-primary' : 'btn-ghost'}`}>{p.cta}</Link>
               </Reveal>
-            ))}
+              );
+            })}
           </div>
           <p className="mt-8 text-center text-xs text-muted">
             Our share applies only to interest actually credited at settlement — principal is never charged, and a
-            sweep that earns no interest costs nothing. Plans change feature access only; the share bands are
-            identical on every plan. Custom share floors available for Enterprise mandates.
+            sweep that earns no interest costs nothing. Each plan carries its own share bands (visible on every card
+            above); the share is locked when a sweep is placed, so band changes never re-rate in-flight sweeps.
+            Custom share floors available for Enterprise mandates.
           </p>
         </div>
       </section>
