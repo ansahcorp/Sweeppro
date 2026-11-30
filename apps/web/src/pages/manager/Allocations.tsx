@@ -1,26 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import type { Portfolio, SweepTransaction, User } from '@sweeppro/shared';
+import type { Portfolio } from '@sweeppro/shared';
 import { utilizationPct } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
+import { Badge, PageHeader, Spinner, StatCard, TablePager, Td, Th, fmtMoneyShort, usePagedRows } from '../../components/ui';
 import Reveal from '../../components/Reveal';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import { GlassChartCard } from '../../components/charts';
-
-// Performance reporting: actual vs target yield per portfolio (seeded 30-day window)
-function perfSeries(tx: SweepTransaction[], portfolios: Portfolio[]) {
-  return portfolios.map(p => {
-    const ptx = tx.filter(t => t.portfolioId === p.id);
-    const deployed = ptx.reduce((a, t) => a + t.amount, 0);
-    const interest = ptx.reduce((a, t) => a + t.interestAmount, 0);
-    const actual = deployed > 0 ? interest / deployed * 365 : p.targetApy;
-    return {
-      name: p.name.split(' ')[0],
-      target: Math.round(p.targetApy * 10000) / 100,
-      actual: Math.round(actual * 10000) / 100,
-    };
-  });
-}
 
 export default function Allocations() {
   const { data: portfolios, isLoading } = useQuery({ queryKey: ['portfolios'], queryFn: () => api.get<Portfolio[]>('/portfolios') });

@@ -22,7 +22,7 @@ import { mirrorWalletBalance } from '../dataLayer.js';
 import { logger } from '../logger.js';
 // All platformSetting reads/writes go through kv helpers: they carry the dead-DB
 // circuit breaker + timeout, so a down database degrades instead of hanging.
-import { kvGet, kvSet, withDbTimeout, DB_TIMEOUT_MS } from '../kv.js';
+import { kvGet, kvSet, withDbTimeout } from '../kv.js';
 
 type Aug = Request & { userId?: string; role?: string };
 

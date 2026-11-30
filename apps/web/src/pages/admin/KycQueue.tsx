@@ -23,7 +23,6 @@ export default function KycQueue() {
 
   const [selectedCase, setSelectedCase] = useState<OnboardingCase | null>(null);
   const [reviewNote, setReviewNote] = useState('');
-  const [rejectReason, setRejectReason] = useState('');
   const [filter, setFilter] = useState<'all' | 'edd_review' | 'bank_verification' | 'approved' | 'rejected'>('all');
 
   const approveMutation = useMutation({
@@ -40,7 +39,6 @@ export default function KycQueue() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-onboarding-queue'] });
       setSelectedCase(null);
-      setRejectReason('');
     },
   });
 

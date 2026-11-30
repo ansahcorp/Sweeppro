@@ -197,7 +197,6 @@ export function usePagedRows<T>(rows: T[], deps: unknown[] = []) {
   const PAGE_SIZE = 20;
   const [page, setPage] = useState(0);
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setPage(0); }, deps);
   const clamped = Math.min(page, pageCount - 1);
   const slice = rows.slice(clamped * PAGE_SIZE, (clamped + 1) * PAGE_SIZE);

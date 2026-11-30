@@ -8,14 +8,13 @@ import type {
   KycEntityType,
   OnboardingApplication,
   OnboardingDocument,
-  OnboardingRiskTier,
   OnboardingSubmitInput,
   PersonalKycData,
 } from '@sweeppro/shared';
 import { api } from '../../api';
 import { useAuth } from '../../auth';
 import { Combobox } from '../../components/Combobox';
-import { Badge, PageHeader, Spinner, StatCard, fmtDate, fmtMoney } from '../../components/ui';
+import { Badge, PageHeader, Spinner, StatCard, fmtDate } from '../../components/ui';
 import { StateBadge } from '../../components/StateBadge';
 
 const STAGES = [

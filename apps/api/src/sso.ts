@@ -160,8 +160,6 @@ function decryptWithRingText(payload: string): { plain: string; keyIndex: number
 export const SSO_STATE_TTL_MS = 10 * 60_000;
 export const SSO_CLOCK_SKEW_MS = 90_000;
 
-function sha256b64(input: string): string { return createHash('sha256').update(input).digest('base64'); }
-
 /** Stable tenant key for an organization string. */
 export function orgKey(organization: string): string {
   return organization.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'org';
@@ -316,7 +314,7 @@ function verifyXmlSignature(xml: string, certPem: string): boolean {
     const assertionStart = xml.indexOf('<Assertion');
     const assertionEnd = xml.indexOf('</Assertion>') + '</Assertion>'.length;
     if (assertionStart < 0) return false;
-    let covered = xml.slice(assertionStart, assertionEnd).replace(sigMatch[0], '');
+    const covered = xml.slice(assertionStart, assertionEnd).replace(sigMatch[0], '');
     const digest = createHash('sha256').update(covered).digest('base64');
     if (digest !== digestValue) {
       // Some IdPs canonicalize differently; fall back to a SHA1 comparison of

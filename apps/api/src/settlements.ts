@@ -63,11 +63,6 @@ interface ItemDraft {
   refs?: SettlementLineItem['refs'];
 }
 
-/** Draft translated to the USD base (the exact arithmetic toItem publishes). */
-interface Translated {
-  item: SettlementLineItem;
-}
-
 /** Draft translation — item invariants hold exactly: net = gross − fees,
  *  netUsd = net × fxRate (8dp published mid), fxImpact = netUsd − net. */
 function translated(d: ItemDraft): SettlementLineItem {

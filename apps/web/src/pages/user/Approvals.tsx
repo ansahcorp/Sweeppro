@@ -34,18 +34,6 @@ export default function Approvals() {
     onError: (e: Error) => setError(e.message),
   });
 
-  const execute = useMutation({
-    mutationFn: (id: string) => api.post<{ ok: boolean; transactionId: string }>(`/approvals/${id}/execute`, {}),
-    onSuccess: (r) => {
-      setMsg(`Executed — transaction ${r.transactionId.slice(0, 10)}…`);
-      setTimeout(() => setMsg(''), 2500);
-      qc.invalidateQueries({ queryKey: ['approvals'] });
-      qc.invalidateQueries({ queryKey: ['wallets'] });
-      qc.invalidateQueries({ queryKey: ['wallet-tx'] });
-    },
-    onError: (e: Error) => setError(e.message),
-  });
-
   const saveSettings = useMutation({
     mutationFn: () => api.patch<DualAuthSettings>('/approvals/settings', form),
     onSuccess: () => { setSettingsModal(false); qc.invalidateQueries({ queryKey: ['dual-auth-settings'] }); },

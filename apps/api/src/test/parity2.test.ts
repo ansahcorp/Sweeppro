@@ -121,7 +121,6 @@ describe('repo auto-rollover', () => {
       hash: 'y'.repeat(64), autoRollover: true,
     };
     repoTrades.push(t as never);
-    const before = repoTrades.length;
     const batch = settleMaturedRepo('u1');
 
     expect(batch.matured.some(m => m.id === t.id)).toBe(true);
@@ -130,7 +129,9 @@ describe('repo auto-rollover', () => {
     expect(successor!.amount).toBeCloseTo(t.amount + t.interestAmount, 2);
     expect(successor!.rolloverCount).toBe(1);
     expect(t.rolledIntoTradeId).toBe(successor!.id);
-    expect(repoTrades.length).toBe(before + 1);
+    // Scope to this order: settleMaturedRepo also rolls any other matured
+    // u1 trade in the persisted store, so a global length delta is not stable.
+    expect(repoTrades.filter(x => x.orderId === orderId)).toHaveLength(2);
     expect(repoTrades.filter(x => x.status === 'open' && x.orderId === t.orderId)).toHaveLength(1);
   });
 

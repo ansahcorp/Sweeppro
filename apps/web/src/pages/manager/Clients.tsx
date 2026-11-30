@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ManagerClient, Portfolio } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
-import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, fmtDate, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, StatCard, TablePager, fmtDate, fmtMoneyShort, usePagedRows } from '../../components/ui';
 
 const TIER_TONE = { institutional: 'green', professional: 'blue', standard: 'gray' } as const;
 const STATUS_TONE = { active: 'green', onboarding: 'gold', suspended: 'red' } as const;

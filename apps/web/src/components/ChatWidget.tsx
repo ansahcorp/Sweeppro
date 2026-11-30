@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../api';
-import { Lock, MessageSquare, Paperclip, Send, Smile, X } from "lucide-react";
+import { MessageSquare, Send, X } from "lucide-react";
 
 interface Msg { role: 'user' | 'assistant'; content: string }
 

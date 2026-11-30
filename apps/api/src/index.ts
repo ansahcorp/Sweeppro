@@ -6,16 +6,16 @@ import bcrypt from 'bcryptjs';
 import type { Request, Response } from 'express';
 import {
   ApiKeyInfo, AuthResponse, BillingInfo, GeneratedReport,
-  GlobalSettings, OnboardingApplication, OnboardingCheck, OnboardingSubmitInput, Portfolio, PortfolioRate,
-  ReportTemplate, Role, SweepRule, User, WebhookInfo,
+  GlobalSettings, OnboardingApplication, OnboardingCheck, OnboardingSubmitInput,
+  Role, User, WebhookInfo,
   type AccountSettings, type ActiveSession, type DeliverySettings, type PublicBranding, type ReportDeliveryRecord,
-  type OnboardingDocumentCategory, type OnboardingRiskAnswers, type OnboardingScreening, type AuditEvent,
+  type OnboardingRiskAnswers, type OnboardingScreening, type AuditEvent,
 } from '@sweeppro/shared';
 import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
   type ScreenSubject,
 } from './amlScreening.js';
-import { db, passwords, sha, brandName, PLANS, billing, aiSuggestions, anomalies, apiKeys, webhooks, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS } from './store.js';
+import { db, passwords, sha, brandName, PLANS, billing, anomalies, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS } from './store.js';
 import { bankAccountUpdate } from './bankAccounts.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { canEditPortfolio } from './portfolioAccess.js';
@@ -39,10 +39,9 @@ import {
   getBnyTransferForUser, cancelBnyTransferForUser, quoteBnyFx, BnyApiError,
 } from './bnyMellon.js';
 import {
-  registerOAuthClient, verifyOAuthClientSecret, beginAuthorization, issueAuthorizationCode,
+  registerOAuthClient, beginAuthorization, issueAuthorizationCode,
   exchangeAuthorizationCode, rotateRefreshToken, introspectAccessToken,
   consentPageHtml, oauthClients, pendingAuths, OAuthError,
-  type OAuthClient,
 } from './oauth.js';
 import {
   PROVIDER_CATALOG, providerConfigView, saveProviderConfig, clearProviderConfig,
@@ -68,7 +67,7 @@ import { legalDocs, isLegalDocId, sanitizeLegalDocPatch, legalDocPublic, LEGAL_D
 import { sendPushToUser } from './push.js';
 import {
   hydrateFromDb, absorbUser, absorbAccount, absorbPortfolio, absorbRule, absorbSweep,
-  evictRule, patchMemoryUser, mirrorSweepUpdate, mirrorUserUpsert, mirrorUserPatch,
+  evictRule, mirrorUserUpsert, mirrorUserPatch,
   mirrorWalletBalance, mirrorWalletTxInsert, toPlainJson, mirrorAccountPatch,
 } from './dataLayer.js';
 import { recordUsage, aggregateUsage, loadUsage, flushUsage, wireUsagePersistence } from './usage.js';
@@ -77,8 +76,8 @@ import { kvGet, kvSet, kvPatch } from './kv.js';
 import { generateReport } from './reports.js';
 import { dailySettlements, dailySettlementCsv, dailySettlementRange, MAX_PAGE_ITEMS, MAX_RANGE_DAYS , SETTLED_SWEEP_STATUSES } from './settlements.js';
 import {
-  recordReconciliationException, listReconciliationExceptions, transitionReconciliationException,
-  wireReconciliationSink, EXCEPTION_TRANSITIONS, type ReconciliationExceptionDraft,
+  listReconciliationExceptions, transitionReconciliationException,
+  wireReconciliationSink, EXCEPTION_TRANSITIONS,
 } from './reconciliation.js';
 import { smtpHealth, testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer, resetMailerForTests } from './mailer.js';
 import { dispatchWebhook, generateWebhookSecret, webhookDeliveries, pingWebhook, redeliverWebhook, WEBHOOK_ALLOW_PRIVATE_HOSTS, type WebhookRegistration } from './webhooks.js';
@@ -90,7 +89,6 @@ import {
   syncConnections, listUserRepoPortfolios, placeRepoOrder, cancelRepoOrder, retryRepoOrder,
   repoPositionsFor, repoLedgerFor, repoRiskDashboard, wireRepoEventSink,
 } from './repoBroker.js';
-import type { RepoOrder } from '@sweeppro/shared';
 // Value imports from the shared lifecycle registry: guards + the agent-facing map.
 import { describeLifecycles, onboardingLifecycle, sweepLifecycle } from '@sweeppro/shared';
 import { syncProviderAccount, providerHealthSummary, wireBankSyncSink } from './bankSync.js';
@@ -99,7 +97,7 @@ import { startStatusAlerts, wireStatusNotify } from './statusAlerts.js';
 import { CONFIG } from './config.js';
 import { logger } from './logger.js';
 import { prisma } from './prisma.js';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'; // writeFileSync: SPA fallback only
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Convert Prisma Decimal / Date objects to plain JSON-safe primitives.
@@ -114,9 +112,9 @@ function plain<T>(obj: T): any {
   LoginSchema, RegisterSchema, ForgotPasswordSchema, ResetPasswordSchema,
   TotpEnrollSchema, TotpChallengeSchema, SweepRuleSchema, PatchSweepRuleSchema, WebhookSchema,
   sweepRuleBandError, sweepRuleTypeError,
-  AdminSettingsSchema, AdminRoleUpdateSchema, ManagerClientSchema, VestingSchema,
-  ScenarioSchema, PaginationSchema, ApiKeyCreateSchema, UpdateProfileSchema,
-  LinkBankAccountSchema, PatchBankAccountSchema, ChangePasswordSchema,
+  AdminSettingsSchema,
+  PaginationSchema, ApiKeyCreateSchema,
+  LinkBankAccountSchema, ChangePasswordSchema,
   ManualSweepSchema, ChatMessageSchema, TeamInviteSchema, TeamMemberEmailSchema,
   RoleCreateSchema, BulkUserImportSchema, ReportGenerateSchema, WalletOpSchema,
   ContactLogSchema, PrescreenSchema, BankVerificationSchema, OnboardingDraftSchema, PlaidTokenSchema,
@@ -136,7 +134,7 @@ import { isTestKeyAllowedMutation, isMoneyMovementRequest } from './testKeyPolic
 import { buildSystemStatus } from './systemStatus.js';
 import {
   createVerificationSession, getStatusForUser, refreshAndApply,
-  verifyWebhookSignature, processWebhookEvent, diditConfigured, verificationCallback,
+  verifyWebhookSignature, processWebhookEvent, diditConfigured,
   DiditError,
 } from './didit.js';
 import {
@@ -950,10 +948,6 @@ function check(id: string, stage: number, label: string, status: OnboardingCheck
 function normalizeName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
-
-/** EDD-only document slots — required on (re)submission when enhanced due
- *  diligence is triggered by the risk tier or screening hits. */
-const EDD_DOCUMENT_CATEGORIES: OnboardingDocumentCategory[] = ['source_of_wealth', 'bank_letter'];
 
 /** Names/entities fed to the rules-based AML screen. */
 function screeningSubjects(input: Pick<OnboardingSubmitInput, 'entityType' | 'personal' | 'corporate'>): ScreenSubject[] {
@@ -2539,7 +2533,6 @@ app.post('/api/wallets/:id/operations', auth, requireVerifiedOrRestricted, requi
     // Approvals route UP to the org owner (from the team roster) so the
     // maker/checker approver is not the requester whenever a second human exists.
     // Only this requester's own roster counts — not other orgs' teams.
-    const teamRow = teams.find(t => t.ownerId === req.userId && t.role !== 'owner' && t.status === 'active');
     const approvalOwnerId = req.userId!; // owner stays the requester; SoD is enforced at decision time
     const settings = await dualAuthSettingsFor(approvalOwnerId);
     if (settings.enabled && amount >= settings.threshold) {
@@ -3196,7 +3189,7 @@ app.get('/api/repo/providers', auth, requireApiScope('read:repo'), async (_req: 
       anchorRatePct: c.rateAnchorKey ? anchorMap.get(c.rateAnchorKey) ?? null : null,
     }));
     res.json({ providers: conns, market: { stale: snap.stale, fetchedAt: snap.fetchedAt } });
-  } catch (e) {
+  } catch {
     // Provider registry still answers even when the market feed is down.
     await syncConnections();
     res.json({ providers: repoProviderConnections, market: null });
@@ -3787,7 +3780,7 @@ app.post('/api/ai/scenario', auth, async (req: Request, res) => {
 });
 
 // ---- User audit trail ----
-let userAudit = seedUserAudit();
+const userAudit = seedUserAudit();
 
 app.get('/api/audit', auth, (req: Request, res) => {
   const q = validateQuery(req, res, PaginationSchema); if (!q) return;
@@ -3941,7 +3934,7 @@ app.post('/api/billing/plan', auth, async (req: Request, res) => {
 // ---- Executive reports ----
 // Template catalog lives in reportCatalog.ts so the scheduled delivery job can
 // resolve user-chosen templates without a circular import.
-import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
+import { REPORT_TEMPLATES } from './reportCatalog.js';
 
 // In-memory report history — userId tracked alongside for per-user scoping
 // (GeneratedReport itself has no userId field).
@@ -4358,60 +4351,6 @@ async function latestDiditDecisionFor(userId: string) {
   } catch { return null; }
 }
 
-/**
- * Apply a KYC-provider verdict (Didit/Persona) to the USER ACCOUNT.
- *
- * When the user has an OPEN onboarding application the provider verdict only
- * updates that application's identity check — it must NOT flip
- * `user.status`, or a completed Didit session would activate the account and
- * bypass the KYC/KYB + bank-source workflow entirely (RequireVerified only
- * looks at user.status). With no open application (legacy/seeded users) the
- * historic behaviour is preserved: approved → active, declined → rejected.
- */
-async function applyProviderIdentityVerdict(
-  userId: string,
-  verdict: 'approved' | 'declined',
-  provider: 'didit' | 'persona',
-): Promise<void> {
-  const application = db.onboardingApplications.find(a => a.userId === userId);
-  const open = !!application && !['approved', 'rejected'].includes(application.status);
-  if (open && application) {
-    const now = new Date().toISOString();
-    const id = 'identity-provider';
-    const existing = application.checks.find(c => c.id === id);
-    const detail = verdict === 'approved'
-      ? `Identity verified via ${provider === 'didit' ? 'Didit' : 'Persona'} — remaining onboarding checks still apply`
-      : `Identity check declined via ${provider === 'didit' ? 'Didit' : 'Persona'} — compliance review required`;
-    if (existing) {
-      existing.status = verdict === 'approved' ? 'passed' : 'flagged';
-      existing.detail = detail;
-      existing.checkedAt = now;
-    } else {
-      application.checks.push(check(id, 2, `Identity verification (${provider === 'didit' ? 'Didit' : 'Persona'})`, verdict === 'approved' ? 'passed' : 'flagged', detail));
-    }
-    application.updatedAt = now;
-    if (verdict === 'declined' && !application.submittedAt) {
-      application.reviewNotes = 'Identity provider declined the verification — the applicant may retry or compliance may review.';
-    }
-    notify(userId, 'compliance',
-      verdict === 'approved' ? 'Identity verified' : 'Identity check failed',
-      verdict === 'approved'
-        ? 'Your identity verification passed. Complete the remaining onboarding steps to activate your account.'
-        : 'Your identity verification was not approved. You can retry verification or contact support.');
-    return;
-  }
-  const status = verdict === 'approved' ? 'active' : 'rejected';
-  await prisma.user.update({ where: { id: userId }, data: { status } }).catch(() => {});
-  const memU = db.users.find(u => u.id === userId);
-  if (memU) memU.status = status;
-  if (status === 'rejected') applyNonApprovedLimits(userId);
-  notify(userId, 'compliance',
-    verdict === 'approved' ? 'Identity verified' : 'Identity check failed',
-    verdict === 'approved'
-      ? `Your identity verification was approved. All ${brandName()} features are now unlocked.`
-      : 'Your identity verification was not approved. Please contact support if you believe this is an error.');
-}
-
 // ---- Account settings (real, per-user persistence) ----
 const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
   name: '', email: '', organization: '',
@@ -4694,7 +4633,7 @@ app.get('/api/manager/market-rates', ...managerOnly, async (_req, res) => {
 });
 
 // Pool allocation rules (automatic fund distribution) & rebalancing
-let allocationRules: import('@sweeppro/shared').AllocationRule[] = [
+const allocationRules: import('@sweeppro/shared').AllocationRule[] = [
   { id: 'ar1', portfolioId: 'p4', priority: 1, maxSharePct: 60, active: true },
   { id: 'ar2', portfolioId: 'p1', priority: 2, maxSharePct: 50, active: true },
   { id: 'ar3', portfolioId: 'p3', priority: 3, maxSharePct: 30, active: true },
@@ -5684,7 +5623,7 @@ app.post('/oauth/token', (req: Request, res) => {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import {
-  ssoConfigs, getSsoForOrg, getSsoById, ssoConfigView, upsertSsoConfig,
+  ssoConfigs, ssoConfigView, upsertSsoConfig,
   ssoConfigsLoad, ssoConfigsSerializable,
   buildSamlAuthnRequest, consumeSamlResponse, ssoMetadataSpXml,
   buildOidcAuthorizeUrl, exchangeOidcCode, checkSsoDomainPolicy,
@@ -5692,14 +5631,14 @@ import {
 } from './sso.js';
 import {
   scimConnections, upsertScimConnection, scimView, authenticateScim,
-  listScimUsers, getScimUser, makeScimUser, replaceScimUser, patchScimUser, deleteScimUser,
+  makeScimUser, replaceScimUser, patchScimUser, deleteScimUser,
   wireScimAudit,
 } from './scim.js';
 
 wireScimAudit(appendAudit);
 
 // Helpers shared by both flows
-function ssoJitProvision(identity: SsoIdentity, config: SsoConfig, req: Request): User {
+function ssoJitProvision(identity: SsoIdentity, config: SsoConfig, _req: Request): User {
   const email = identity.email;
   const existing = db.users.find(u => u.email.toLowerCase() === email);
   if (existing) {
@@ -5792,7 +5731,6 @@ app.get('/sso/metadata/:org', (req: Request, res) => {
 // ── SSO sign-in initiation (per org) ─────────────────────────────────────────
 
 app.get('/sso/:org', (req: Request, res) => {
-  const org = req.params.org.replace(/-/g, ' ').replace(/\b\w/g, m => m.toUpperCase());
   const config = ssoConfigs.find(c => {
     const key = c.organization.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
     return key === req.params.org || c.organization.toLowerCase() === req.params.org.toLowerCase();
@@ -5965,7 +5903,7 @@ app.get('/scim/v2/Users', scimRoute((conn, req, res) => {
 
 app.post('/scim/v2/Users', scimRoute((conn, req, res) => {
   const body = req.body as Record<string, unknown>;
-  const parsed = (() => { try { return requireScimParse(body); } catch (e) { return null; } })();
+  const parsed = (() => { try { return requireScimParse(body); } catch { return null; } })();
   if (!parsed) {
     return res.status(400).json({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '400', detail: 'A valid userName (or primary email) is required' });
   }

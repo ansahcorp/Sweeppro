@@ -140,7 +140,7 @@ export default function AccountSettingsPage() {
   });
 
   // ── Email verification + magic-link sign-in ────────────────────────────────
-  const { data: emailState, refetch: refetchEmailState } = useQuery({
+  const { data: emailState } = useQuery({
     queryKey: ['email-state'],
     queryFn: () => api.get<{ email: string; emailVerified: boolean; magicLinkEnabled: boolean }>('/auth/email/status'),
   });

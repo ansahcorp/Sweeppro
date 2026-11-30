@@ -111,7 +111,6 @@ export function Combobox({ value, onChange, options, placeholder = 'Select…', 
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const pos = open ? dropdownPosition(boxRef.current) : null;

@@ -10,7 +10,7 @@ import { requireFeature, setPlanForUser } from './planFeatures.js';
 import { fxMid as liveFxMid, usdPerUnit, fxStatus } from './fx.js';
 import crypto from 'node:crypto';
 import {
-  CashPositionSnapshot, AlertRule, ApprovalRequest, Beneficiary, FxQuote,
+  CashPositionSnapshot, ApprovalRequest, Beneficiary, FxQuote,
   RepoSettlementCalendar, RepoSettlementItem,
   Goal, GoalProgress,
 } from '@sweeppro/shared';
@@ -18,14 +18,14 @@ import { prisma } from './prisma.js';
 import { db, sha, PLANS, brandName } from './store.js';
 import { dailySeries, forecast, optimizeThreshold } from './forecast.js';
 import { repoTrades, repoPositionsFor, repoLedger } from './repoBroker.js';
-import { dispatchWebhook, generateWebhookSecret } from './webhooks.js';
+import { dispatchWebhook } from './webhooks.js';
 import { sendEmail, sendNotificationEmail, authEmailHtml } from './mailer.js';
 import { logger } from './logger.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { kvGet, kvSet } from './kv.js';
 import { mirrorWalletBalance, mirrorWalletTxInsert, mirrorSweepInsert, mirrorAccountPatch, mirrorPortfolioPatch, toPlainJson } from './dataLayer.js';
-import { validate, validateQuery, PaginationSchema, zEmail, zId, zName, zCurrency, zAmount, GoalCreateSchema, GoalPatchSchema, PushSubscriptionSchema } from './validate.js';
-import { sendPushToUser, webPushConfigured, publicKey } from './push.js';
+import { validate, validateQuery, PaginationSchema, GoalCreateSchema, GoalPatchSchema, PushSubscriptionSchema } from './validate.js';
+import { webPushConfigured, publicKey } from './push.js';
 import type { AppNotification } from '@sweeppro/shared';
 
 /** Fire-and-forget notification email (branded HTML, graceful on failure). */
@@ -1305,6 +1305,13 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 // ── API changelog ───────────────────────────────────────────────────────────
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
+  {
+    version: '2026-11.8', date: '2026-12-02', title: 'API docs reorganized by service + system-settings endpoints undocumented',
+    changes: [
+      { type: 'changed', text: 'The OpenAPI document is reorganized into service-domain tag groups (Platform, Auth, Accounts, Rules, Transactions, Portfolios, Wallets, Payments, FX, Repo, Reports, Analytics, Integrations, Webhooks, Developers, …) with a rebuilt tag index; admin operations are tagged domain-first with Admin secondary.' },
+      { type: 'removed', text: 'System-settings endpoints are no longer documented in either spec — they are managed through the admin UI, not the API: GET/PATCH /api/admin/settings, GET/PATCH /api/admin/global-settings (+ /test/email|sms probes), GET/PATCH /api/admin/config, PATCH /api/admin/config/flags/{id}, PUT/DELETE /api/admin/integrations/{provider}/config and POST /api/admin/integrations/{provider}/test. The routes themselves are unchanged; they are now listed in the spec-contract ALLOWED_UNDOCUMENTED registry with reasons.' },
+    ],
+  },
   {
     version: '2026-11.7', date: '2026-12-02', title: 'Rate-limit coverage for cost/abuse surfaces + UI dialog alignment',
     changes: [

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CircleCheck } from 'lucide-react';
 import type { DiditStatusDto } from '@sweeppro/shared';
 import { api } from '../../api';
-import { Badge, PageHeader, Spinner } from '../../components/ui';
+import { PageHeader, Spinner } from '../../components/ui';
 import { StateBadge } from '../../components/StateBadge';
 import { useBranding } from '../../branding';
 

@@ -81,7 +81,7 @@ function ConfigModal({ provider, onClose }: { provider: ProviderWithConfig; onCl
 
   const startOAuth = useMutation({
     mutationFn: async (): Promise<OAuthHandoff> => {
-      const { url, state } = await api.get<{ url: string; state: string }>(`/integrations/${provider.id}/auth`);
+      const { url } = await api.get<{ url: string; state: string }>(`/integrations/${provider.id}/auth`);
       const w = window.open(url, 'provider-oauth', 'popup=true,width=520,height=680');
       if (!w) throw new Error('Popup blocked — allow popups for this site and try again.');
       popupRef.current = w;

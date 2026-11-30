@@ -206,7 +206,6 @@ export default function BankLinks() {
         .catch(() => { /* provider may still be syncing — keep polling */ });
     }, 5000);
     return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seSession, seAccounts]);
 
   // ── Mono live flow (Mono Connect widget via CDN UMD build) ─────────────────

@@ -729,7 +729,7 @@ export async function runNightlyReconciliation(now: Date = new Date()): Promise<
 
   for (const acct of db.bankAccounts) {
     report.accountsChecked++;
-    let baseline = await kvGet<ReconcileBaseline>(BASELINE_KEY(acct.id));
+    const baseline = await kvGet<ReconcileBaseline>(BASELINE_KEY(acct.id));
     if (!baseline) {
       // First observation: establish the baseline (books start = balance shown).
       await kvSet(BASELINE_KEY(acct.id), { balance: acct.balance, at: now.toISOString() } satisfies ReconcileBaseline);
@@ -756,7 +756,7 @@ export async function runNightlyReconciliation(now: Date = new Date()): Promise<
   // recorded wallet transaction since the baseline.
   for (const wallet of db.wallets) {
     report.walletsChecked++;
-    let baseline = await kvGet<ReconcileBaseline>(BASELINE_KEY(`w:${wallet.id}`));
+    const baseline = await kvGet<ReconcileBaseline>(BASELINE_KEY(`w:${wallet.id}`));
     if (!baseline) {
       await kvSet(BASELINE_KEY(`w:${wallet.id}`), { balance: wallet.balance, at: now.toISOString() } satisfies ReconcileBaseline);
       report.accountsBaselined++;

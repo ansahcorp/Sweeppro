@@ -12,7 +12,6 @@ const PROVIDER_BADGE: Record<string, 'green' | 'gray' | 'blue'> = { live: 'green
 
 // Collateral quality → badge color (rank 1 = best). Matches the API-side
 // COLLATERAL_RANK tiers (sovereign → sub-sovereign → agency/covered → GC → other).
-const RANK_TONE: Record<number, 'green' | 'blue' | 'gold' | 'gray'> = { 1: 'green', 2: 'blue', 3: 'blue', 4: 'gold', 9: 'gray' };
 function rankLabel(rank: number): string {
   return ({ 1: 'Sovereign', 2: 'Sub-sov / curve', 3: 'Agency / covered', 4: 'General collateral', 9: 'Other' })[rank] ?? 'Other';
 }

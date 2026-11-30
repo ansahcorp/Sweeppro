@@ -4,7 +4,7 @@ import type { Portfolio, PortfolioType } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { utilizationPct } from '@sweeppro/shared';
-import { Badge, Modal, PageHeader, Spinner, TablePager, fmtMoney, fmtMoneyShort, usePagedRows } from '../../components/ui';
+import { Badge, Modal, PageHeader, Spinner, TablePager, fmtMoneyShort, usePagedRows } from '../../components/ui';
 
 const TYPE_LABEL: Record<PortfolioType, string> = {
   money_market: 'Money Market', bonds: 'Bonds', short_term: 'Short-Term Instruments', treasury: 'Overnight Treasury',

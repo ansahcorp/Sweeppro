@@ -108,7 +108,7 @@ interface ReportData {
 }
 
 function collectData(input: ReportWindowInput): ReportData {
-  const { templateId, from, to, userId, plan } = input;
+  const { from, to, userId, plan } = input;
   const fromTs = new Date(from).getTime();
   const toTs = new Date(`${to}T23:59:59Z`).getTime();
   const windowDays = Math.max(1, Math.round((toTs - fromTs) / 86_400_000));
@@ -1185,7 +1185,7 @@ function recommendation(ctx: PdfCtx, r: { priority: string; title: string; detai
   doc.y = detailTop + doc.heightOfString(r.detail, { width: ctx.width - 58 }) + 12;
 }
 
-async function renderPdf(input: ReportWindowInput, d: ReportData, text: string): Promise<string> {
+async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string): Promise<string> {
   // Fetch/decode the admin logo ONCE per render (cached per URL) — never per page.
   const logoImage = await loadLogoImage();
   return new Promise(resolve => {

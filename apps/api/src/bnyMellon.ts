@@ -145,7 +145,7 @@ const simTransfers = new Map<string, BnyTransfer>();
 // bound to its creator here (persisted, so it survives restarts and covers
 // live-mode transfers whose records live at BNY, not locally).
 const TRANSFER_OWNERS_KEY = 'bnyTransferOwners';
-let transferOwners: Record<string, string> = readExtra<Record<string, string>>(TRANSFER_OWNERS_KEY, {});
+const transferOwners: Record<string, string> = readExtra<Record<string, string>>(TRANSFER_OWNERS_KEY, {});
 
 function noteTransferOwner(id: string, userId: string): void {
   transferOwners[id] = userId;

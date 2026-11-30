@@ -165,12 +165,10 @@ export function parseScimUserBody(body: Record<string, unknown>): {
   return { userName, name: name.slice(0, 120), active, externalId };
 }
 
-const SCIM_BASE = '/scim/v2/Users';
-
 export function makeScimUser(
   conn: ScimConnection,
   parsed: { userName: string; name: string; active: boolean; externalId?: string },
-  baseUrl: string,
+  _baseUrl: string,
 ): User {
   const now = new Date().toISOString();
   const u: User = {

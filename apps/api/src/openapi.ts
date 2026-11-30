@@ -46,22 +46,34 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
     { url: 'http://localhost:4000/api', description: 'Legacy alias — identical surface, deprecated for new integrations' },
   ],
   tags: [
-    { name: 'Auth',          description: 'Authentication, 2FA, and password management' },
-    { name: 'Accounts',      description: 'Linked bank accounts' },
-    { name: 'Rules',         description: 'Sweep rules and schedules' },
-    { name: 'Transactions',  description: 'Sweep transaction history' },
-    { name: 'Portfolios',    description: 'Investment portfolios' },
+    { name: 'Platform',      description: 'Platform metadata, feature flags, audit ledger, waitlist, health' },
+    { name: 'General',       description: 'Public unauthenticated projections' },
+    { name: 'Auth',          description: 'Authentication, 2FA, passkeys, and password management' },
+    { name: 'Onboarding',    description: 'KYC/KYB onboarding application flow' },
+    { name: 'Accounts',      description: 'Linked bank accounts and provider status' },
+    { name: 'Rules',         description: 'Sweep rules, schedules, and alert rules' },
+    { name: 'Transactions',  description: 'Sweep transactions and transaction history' },
+    { name: 'Portfolios',    description: 'Investment portfolios and rate configuration' },
+    { name: 'Manager',       description: 'Liquidity-manager endpoints (role: liquidity_manager) — callable with a manager API key; money movement stays user-initiated' },
+    { name: 'Wallets',       description: 'Multi-currency wallets, ledger operations, and escrow holds' },
+    { name: 'Payments',      description: 'Beneficiaries, goals, billing, and approvals workflow' },
+    { name: 'FX',            description: 'Foreign-exchange rates and quotes' },
+    { name: 'Repo',          description: 'Institutional repo execution (BNY / Clearstream / TMX-CCMS / DTCC-FICC) — orders, positions, ledger, risk' },
+    { name: 'Reports',       description: 'Executive reports, settlements, and tax exports' },
     { name: 'Analytics',     description: 'Predictive forecasting, scenario modeling, and anomaly detection' },
     { name: 'Dashboard',     description: 'User and manager dashboard summaries' },
-    { name: 'Wallets',       description: 'Multi-currency wallet management' },
-    { name: 'Webhooks',      description: 'Event notification webhooks' },
-    { name: 'Integrations',  description: 'Bank, accounting, and market-data integrations' },
-    { name: 'Reports',       description: 'Executive report generation and delivery' },
-    { name: 'Repo',          description: 'Institutional repo execution (BNY / Clearstream / TMX-CCMS / DTCC-FICC) — orders, positions, ledger, risk' },
-    { name: 'Settings',      description: 'Account and platform settings' },
+    { name: 'Integrations',  description: 'Bank, accounting, payment, and market-data integrations' },
+    { name: 'Notifications', description: 'Push notifications and alert delivery' },
+    { name: 'Webhooks',      description: 'Outbound event-notification webhooks' },
+    { name: 'Reconciliation', description: 'Reconciliation exceptions and matching' },
+    { name: 'Legal',         description: 'Public legal documents' },
     { name: 'OAuth',         description: 'SweepPro OAuth 2.0 provider — register apps and mint tokens' },
+    { name: 'Developers',    description: 'Developer portal — API keys, scopes, changelog' },
+    { name: 'Settings',      description: 'Account and platform settings' },
+    { name: 'MCP',           description: 'Model Context Protocol endpoint and token management (internal)' },
+    { name: 'AI',            description: 'AI administrator approvals and action log (internal)' },
+    { name: 'Compliance',    description: 'KYC/AML compliance operations (internal)' },
     { name: 'Admin',         description: 'Admin-only endpoints (role: admin) — documented in the internal reference only' },
-    { name: 'Manager',       description: 'Liquidity-manager endpoints (role: liquidity_manager) — callable with a manager API key; money movement stays user-initiated' },
   ],
   components: {
     securitySchemes: {
@@ -381,6 +393,80 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
             description: 'Lifecycle registry',
             content: { 'application/json': { schema: { type: 'object', properties: { lifecycles: { type: 'array', items: { type: 'object' } } } } } },
           },
+        },
+      },
+    },
+
+    // ── Waitlist (maintenance mode) ──────────────────────────────────────────
+    '/api/waitlist': {
+      post: {
+        tags: ['Platform'], operationId: 'joinWaitlist', security: [],
+        summary: 'Join the launch waitlist (used while PUBLIC_MAINTENANCE is on)',
+        description: 'Public endpoint that records an email for the launch waitlist. Deduplicated by email — a repeat submission returns 200 with alreadyRegistered instead of an error. Rate-limited to 5 requests per 10 minutes per IP. When maintenance mode is off the endpoint still accepts signups.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['email'],
+            properties: {
+              email:   { type: 'string', format: 'email', example: 'treasurer@fund.example' },
+              name:    { type: 'string', example: 'Ada Treasurer' },
+              company: { type: 'string', example: 'Acme Capital' },
+            },
+          }}},
+        },
+        responses: {
+          201: { description: 'Added to the waitlist', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' } } } } } },
+          200: { description: 'Already on the waitlist', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' }, alreadyRegistered: { type: 'boolean' } } } } } },
+          400: { description: 'Invalid email', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+          429: { description: 'Rate limit exceeded', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+        },
+      },
+    },
+
+    // ── Platform surface ──────────────────────────────────────────────────────
+    '/api/features': {
+      get: {
+        tags: ['Platform'], operationId: 'getFeatures',
+        summary: 'Feature-flag registry for the caller\'s plan',
+        description: 'Returns every registry key with its enabled state for the caller\'s plan tier. Disabled features return 403 `PLAN_FEATURE_DISABLED` when invoked.',
+        responses: { 200: { description: 'Feature map' } },
+      },
+    },
+    '/api/audit': {
+      get: {
+        tags: ['Platform'], operationId: 'listAuditLog',
+        summary: 'The caller\'s hash-chained audit ledger entries',
+        responses: { 200: { description: 'Audit entries' } },
+      },
+    },
+    '/api/audit/export': {
+      get: {
+        tags: ['Platform'], operationId: 'exportAuditLog',
+        summary: 'Plain-text export of the caller\'s audit ledger',
+        responses: { 200: { description: 'text/plain audit export' } },
+      },
+    },
+    '/health': {
+      get: {
+        tags: ['Platform'], operationId: 'healthCheck', security: [],
+        summary: 'API health check',
+        responses: {
+          200: { description: 'Healthy', content: { 'application/json': { schema: { type: 'object', properties: { status: { type: 'string', example: 'ok' }, uptime: { type: 'number' }, timestamp: { type: 'string', format: 'date-time' } } }}}},
+        },
+      },
+    },
+
+    // ── Public branding (unauthenticated projection) ─────────────────────
+    '/api/public/branding': {
+      get: {
+        tags: ['General'], operationId: 'getPublicBranding',
+        summary: 'Public branding projection for the auth pages (name, tagline, hero headline, colors, uploaded logo/favicon)',
+        description: 'Decorative fields only — never SMTP/SMS/security/API settings. Lets the login hero and favicon follow Admin → Global Settings → Branding.',
+        responses: {
+          200: { description: 'Public branding', content: { 'application/json': { schema: { type: 'object', properties: {
+            platformName: { type: 'string' }, tagline: { type: 'string' }, logoUrl: { type: 'string' }, faviconUrl: { type: 'string' },
+            primaryColor: { type: 'string' }, accentColor: { type: 'string' }, loginHeroHeadline: { type: 'string' },
+          } } } } },
         },
       },
     },
@@ -804,6 +890,45 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         responses: { 204: { description: 'Rule deleted' } },
       },
     },
+    '/api/alert-rules': {
+      get: {
+        tags: ['Rules'], operationId: 'listAlertRules',
+        summary: 'List the caller\'s alert rules',
+        responses: { 200: { description: 'Alert rules' } },
+      },
+      post: {
+        tags: ['Rules'], operationId: 'createAlertRule',
+        summary: 'Create an alert rule (plan feature: alerts_engine)',
+        description: 'Triggers: balance threshold, sweep failure, rate move, large transaction.',
+        'x-feature': 'alerts_engine',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 201: { description: 'Created' }, 400: { description: 'Validation error' } },
+      },
+    },
+    '/api/alert-rules/{id}': {
+      patch: {
+        tags: ['Rules'], operationId: 'updateAlertRule',
+        summary: 'Update an alert rule — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Updated' }, 404: { description: 'Not found' } },
+      },
+      delete: {
+        tags: ['Rules'], operationId: 'deleteAlertRule',
+        summary: 'Delete an alert rule — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
+      },
+    },
+
+    // ── Reports & exports ─────────────────────────────────────────────────────
+    '/api/rules/preview': {
+      post: {
+        tags: ['Rules'], operationId: 'previewRule',
+        summary: 'Projected annual interest for a candidate sweep threshold',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 200: { description: 'Projection' } },
+      },
+    },
 
     // ── Transactions ─────────────────────────────────────────────────────────
     '/api/transactions': {
@@ -861,6 +986,24 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
+    '/api/sweeps/{id}/retry': {
+      post: {
+        tags: ['Transactions'], operationId: 'retrySweep',
+        summary: 'Retry a failed sweep — owned rows only',
+        description: 'Only a sweep in `failed` may be retried (lifecycle event `retry`). Any other state returns 409: a settled sweep must not re-enter `swept_out` once the principal is back.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Retried sweep' }, 404: { description: 'Not found' }, 409: { description: 'Sweep is not in `failed` — retry is not a legal transition' } },
+      },
+    },
+    '/api/sweeps/{id}/cancel': {
+      post: {
+        tags: ['Transactions'], operationId: 'cancelSweep',
+        summary: 'Cancel a pending sweep — owned rows only',
+        description: 'Records `cancelled` (not `failed`). Only `pending` sweeps can be cancelled; an in-flight sweep returns at maturity, so cancelling it returns 409.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Cancelled' }, 404: { description: 'Not found' }, 409: { description: 'Sweep is not `pending` — cancel is not a legal transition' } },
+      },
+    },
 
     // ── Portfolios ───────────────────────────────────────────────────────────
     '/api/portfolios': {
@@ -890,6 +1033,572 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
           403: { description: 'Insufficient role' },
           404: { description: 'Not found' },
         },
+      },
+    },
+
+    // ── Wallet statement import / tax export ─────────────────────────────────
+    '/api/escrow/holds': {
+      get: {
+        tags: ['Wallets'], operationId: 'listEscrowHolds',
+        summary: 'List escrow holds with condition states',
+        description: 'Per-hold ledger behind wallet.escrowBalance. States: held, partially_released, released, disputed, expired.',
+        responses: { 200: { description: 'Holds' } },
+      },
+      post: {
+        tags: ['Wallets'], operationId: 'createEscrowHold',
+        summary: 'Create an escrow hold (optionally with milestones)',
+        description: 'Locks wallet funds under conditions. Milestone amounts must sum to the hold amount. Optional expiresInDays triggers automatic expiry and refund.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['walletId', 'amount'], properties: {
+          walletId: { type: 'string' }, amount: { type: 'number' }, counterparty: { type: 'string' },
+          conditions: { type: 'object' }, expiresAt: { type: 'string', format: 'date-time', nullable: true },
+          milestones: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, amount: { type: 'number' } } } },
+        } } } } },
+        responses: { 201: { description: 'Hold created' }, 400: { description: 'Invalid amount or milestones', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } } },
+      },
+    },
+    '/api/escrow/holds/{id}/release': {
+      post: {
+        tags: ['Wallets'], operationId: 'releaseEscrowHold',
+        summary: 'Release from a hold (full, partial, or by milestone index)',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
+          milestoneIndex: { type: 'integer', description: 'Release this milestone instead of an explicit amount' },
+          amount: { type: 'number', description: 'Explicit amount to release (ignored when milestoneIndex is set)' },
+          note: { type: 'string' },
+        } } } } },
+        responses: { 200: { description: 'Release result (released, remaining, state)' }, 400: { description: 'Hold not in a releasable state' } },
+      },
+    },
+    '/api/escrow/holds/{id}/dispute': {
+      post: {
+        tags: ['Wallets'], operationId: 'disputeEscrowHold',
+        summary: 'Dispute a hold — funds stay locked pending resolution',
+        responses: { 200: { description: 'Dispute recorded' }, 400: { description: 'Hold not active' } },
+      },
+    },
+    '/api/escrow/holds/{id}': {
+      delete: {
+        tags: ['Wallets'], operationId: 'refundEscrowHold',
+        summary: 'Refund an active hold back to the wallet (full refund)',
+        responses: { 200: { description: 'Refunded' }, 400: { description: 'Hold already released/expired' } },
+      },
+    },
+    '/api/wallets/{id}/operations': {
+      post: {
+        tags: ['Wallets'], operationId: 'walletOperation',
+        summary: 'Wallet operation (send / convert / escrow / deposit / withdraw) — scoped to the caller wallet',
+        description: 'Body: { type, amount, counterparty?, memo?, bankAccountId? }. `deposit` moves funds from a linked bank account into the wallet and `withdraw` moves them back — both require `bankAccountId` and a same-currency account (cross-currency goes wallet → convert). Bank-side balance changes persist via the account mirror. There is deliberately no `receive` op: inbound funds arrive only through deposits, partner settlements, or recorded ledger events — never a client-initiated credit.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 201: { description: 'Transaction' }, 202: { description: 'Queued for dual authorization' }, 404: { description: 'Wallet not found (foreign or unknown ids are indistinguishable)' } },
+      },
+    },
+    '/api/wallets/import': {
+      post: {
+        tags: ['Wallets'], operationId: 'importWalletStatement',
+        summary: 'Import a bank statement (OFX or CSV) into the wallet ledger',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['content'], properties: {
+          content: { type: 'string', description: 'Raw OFX or CSV text' },
+          format: { type: 'string', enum: ['ofx', 'csv'] },
+        } } } } },
+        responses: { 201: { description: 'Import summary', content: { 'application/json': { schema: { type: 'object', properties: { imported: { type: 'number' }, totalParsed: { type: 'number' }, sample: { type: 'array' } } } } } } },
+      },
+    },
+
+    // ── Wallets & money ledger ────────────────────────────────────────────────
+    '/api/wallets': {
+      get: {
+        tags: ['Wallets'], operationId: 'listWallets',
+        summary: 'List the caller\'s wallets (self-scoped for every role)',
+        description: 'Returns only the authenticated user\'s wallets. A default USD wallet is provisioned on first access. There is no cross-user wallet view — liquidity managers and admins see only their own wallets. Every money movement in the app (sweeps, repo trades, MyStocks, BNY wires, wallet ops) is recorded in the wallet transaction ledger.',
+        responses: {
+          200: { description: 'Wallets', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: {
+            id: { type: 'string' }, currency: { type: 'string' }, balance: { type: 'number' },
+            escrowBalance: { type: 'number' }, status: { type: 'string' },
+          } } } } } },
+        },
+      },
+    },
+    '/api/wallet-transactions': {
+      get: {
+        tags: ['Wallets'], operationId: 'listWalletTransactions',
+        summary: 'The caller\'s unified money ledger (newest first)',
+        description: 'Every money movement recorded against the caller\'s wallets: wallet ops (send/receive/convert/escrow/deposit/withdraw) plus ledger events for sweeps (sweep_out, sweep_in, income_in), repo trades (repo_out, repo_in) and venue transfers. Ledger events record history — they never mutate wallet balances directly.',
+        responses: {
+          200: { description: 'Transactions', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } },
+        },
+      },
+    },
+    '/api/beneficiaries/{id}': {
+      patch: {
+        tags: ['Payments'], operationId: 'updateBeneficiary',
+        summary: 'Update an address-book beneficiary — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Updated' }, 404: { description: 'Not found' } },
+      },
+      delete: {
+        tags: ['Payments'], operationId: 'deleteBeneficiary',
+        summary: 'Remove a beneficiary — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
+      },
+    },
+    '/api/goals': {
+      get: {
+        tags: ['Payments'], operationId: 'listGoals',
+        summary: 'List savings goals with server-derived funding progress',
+        description: 'Progress (funded/progressPct/monthsLeft/onTrack) is always computed from live wallet/account balances — never stored.',
+        responses: { 200: { description: 'Goals with progress' } },
+      },
+      post: {
+        tags: ['Payments'], operationId: 'createGoal',
+        summary: 'Create a savings goal (plan-gated: goals)',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name', 'currency', 'targetAmount'], properties: {
+          name: { type: 'string' }, currency: { type: 'string' }, targetAmount: { type: 'number' },
+          targetDate: { type: 'string', format: 'date' }, accountId: { type: 'string' },
+          monthlyPlanned: { type: 'number' }, note: { type: 'string' },
+        } } } } },
+        responses: { 201: { description: 'Created (with progress)' }, 400: { description: 'Validation or plan-limit error' } },
+      },
+    },
+    '/api/goals/{id}': {
+      patch: {
+        tags: ['Payments'], operationId: 'updateGoal',
+        summary: 'Update / archive a goal — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Updated (with progress)' }, 404: { description: 'Not found' } },
+      },
+      delete: {
+        tags: ['Payments'], operationId: 'deleteGoal',
+        summary: 'Delete a goal — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
+      },
+    },
+
+    // ── Approvals (maker/checker) ─────────────────────────────────────────────
+    '/api/approvals': {
+      get: {
+        tags: ['Payments'], operationId: 'listApprovals',
+        summary: 'List dual-authorization requests visible to the caller',
+        responses: { 200: { description: 'Approval requests' } },
+      },
+      post: {
+        tags: ['Payments'], operationId: 'createApproval',
+        summary: 'Submit an action for dual authorization (plan feature: dual_auth_approvals)',
+        'x-feature': 'dual_auth_approvals',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 201: { description: 'Queued for approval' }, 400: { description: 'Validation error' } },
+      },
+    },
+    '/api/approvals/settings': {
+      get: {
+        tags: ['Payments'], operationId: 'getApprovalSettings',
+        summary: 'Read the org\'s dual-authorization policy (threshold, delegates)',
+        responses: { 200: { description: 'Approval policy' } },
+      },
+      patch: {
+        tags: ['Payments'], operationId: 'updateApprovalSettings',
+        summary: 'Update the dual-authorization policy',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 200: { description: 'Updated' } },
+      },
+    },
+    '/api/approvals/{id}/decision': {
+      post: {
+        tags: ['Payments'], operationId: 'decideApproval',
+        summary: 'Approve or reject a pending request (separation of duties enforced)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['decision'], properties: { decision: { type: 'string', enum: ['approved', 'rejected'] }, note: { type: 'string' } } } } } },
+        responses: { 200: { description: 'Decided' }, 403: { description: 'Requester cannot self-approve / not an approver' }, 409: { description: 'Already decided or expired' } },
+      },
+    },
+    '/api/approvals/{id}/execute': {
+      post: {
+        tags: ['Payments'], operationId: 'executeApproval',
+        summary: 'Execute an approved request exactly once',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Executed' }, 409: { description: 'Not approved or already executed' } },
+      },
+    },
+
+    // ── Beneficiaries ─────────────────────────────────────────────────────────
+    '/api/beneficiaries': {
+      get: {
+        tags: ['Payments'], operationId: 'listBeneficiaries',
+        summary: 'List the caller\'s address-book beneficiaries (plan feature: beneficiary_directory)',
+        'x-feature': 'beneficiary_directory',
+        responses: { 200: { description: 'Beneficiaries' } },
+      },
+      post: {
+        tags: ['Payments'], operationId: 'createBeneficiary',
+        summary: 'Add a beneficiary — owned rows only',
+        'x-feature': 'beneficiary_directory',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 201: { description: 'Created' }, 400: { description: 'Validation error' } },
+      },
+    },
+    '/api/billing': {
+      get: {
+        tags: ['Payments'], operationId: 'getBilling',
+        summary: 'Current plan, fees and billing status',
+        responses: { 200: { description: 'Billing state' } },
+      },
+    },
+    '/api/billing/plan': {
+      post: {
+        tags: ['Payments'], operationId: 'changePlan',
+        summary: 'Change the subscription plan',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['planId'], properties: { planId: { type: 'string' } } } } } },
+        responses: { 200: { description: 'Plan changed' }, 400: { description: 'Unknown plan' } },
+      },
+    },
+    '/api/fx/status': {
+      get: {
+        tags: ['FX'], operationId: 'fxStatus',
+        summary: 'FX provider integration status',
+        description: 'Which provider prices FX rates right now (executive provider when credentials are configured, reference-mid fallback otherwise), rate freshness and currency coverage.',
+        responses: {
+          200: { description: 'Status', content: { 'application/json': { schema: { type: 'object', properties: {
+            source: { type: 'string', enum: ['live', 'baseline'] }, fetchedAt: { type: 'string', format: 'date-time' },
+            currencies: { type: 'number' }, provider: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, mode: { type: 'string', enum: ['live', 'reference'] }, configured: { type: 'boolean' }, envVars: { type: 'array', items: { type: 'string' } } } },
+          } } } } },
+        },
+      },
+    },
+
+
+    '/api/repo/providers': {
+      get: {
+        tags: ['Repo'], operationId: 'listRepoProviders',
+        summary: 'Repo provider connections & health',
+        description: 'Every institutional repo venue (BNY REST, Clearstream CmaX, TMX CDS CCMS, DTCC FICC) with live-vs-simulated mode, transport, required credential env vars, capabilities, and the live market-rate anchor used for pricing. API keys need the `read:repo` scope.',
+        responses: {
+          200: { description: 'Provider registry + current market anchor', content: { 'application/json': { schema: { type: 'object', properties: { providers: { type: 'array', items: { $ref: '#/components/schemas/RepoProviderConnection' } }, market: { type: 'object', nullable: true } } } } } },
+        },
+      },
+    },
+    '/api/repo/portfolios': {
+      get: {
+        tags: ['Repo'], operationId: 'listRepoPortfolios',
+        summary: 'Repo portfolio listing across providers',
+        description: 'Tri-party / GCF repo portfolios available to the caller across every configured provider, each with a live execution-rate quote (SOFR-anchored for USD venues, CORRA for CCMS). Scope: `read:repo`.',
+        responses: {
+          200: { description: 'Repo portfolios with quotes', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoPortfolio' } } } } },
+        },
+      },
+    },
+    '/api/repo/orders': {
+      post: {
+        tags: ['Repo'], operationId: 'placeRepoOrder',
+        summary: 'Place a repo order (sweep in / sweep out / term)',
+        description: 'Places an order against a repo portfolio. Validates venue limits, captures the execution-rate anchor at submit time, walks the order through the broker state machine (submitted → settled, or failed with a reason), books the trade and hash-chained ledger entries, and fires `repo.order.settled` webhooks. Send an `Idempotency-Key` header to make replays safe. Scope: `execute:repo.orders`.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['repoPortfolioId', 'side', 'amount'], properties: {
+          repoPortfolioId: { type: 'string', example: 'rp-bny-exec-1-u1' },
+          side: { type: 'string', enum: ['sweep_in', 'sweep_out', 'term_open', 'term_close'], example: 'sweep_in' },
+          amount: { type: 'number', example: 100000 },
+          idempotencyKey: { type: 'string', example: 'ord-20260903-0001' },
+        } } } } },
+        responses: {
+          201: { description: 'Order settled', content: { 'application/json': { schema: { $ref: '#/components/schemas/RepoOrder' } } } },
+          202: { description: 'Order submitted — awaiting venue confirmation' },
+          400: { $ref: '#/components/responses/BadRequest' },
+        },
+      },
+      get: {
+        tags: ['Repo'], operationId: 'listRepoOrders',
+        summary: 'Repo order history',
+        responses: { 200: { description: 'Orders (newest first)', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoOrder' } } } } } },
+      },
+    },
+    '/api/repo/orders/{id}/cancel': {
+      post: {
+        tags: ['Repo'], operationId: 'cancelRepoOrder',
+        summary: 'Cancel an un-settled repo order',
+        responses: { 200: { description: 'Cancelled order' }, 400: { $ref: '#/components/responses/BadRequest' } },
+      },
+    },
+    '/api/repo/orders/{id}/retry': {
+      post: {
+        tags: ['Repo'], operationId: 'retryRepoOrder',
+        summary: 'Retry a failed or cancelled repo order (within 24 h)',
+        responses: { 200: { description: 'Retried order' }, 400: { $ref: '#/components/responses/BadRequest' } },
+      },
+    },
+    '/api/repo/positions': {
+      get: {
+        tags: ['Repo'], operationId: 'getRepoPositions',
+        summary: 'Live repo positions per provider',
+        description: 'Cash available, repo principal outstanding, accrued interest, collateral posted and next maturity for each venue. Scope: `read:repo`.',
+        responses: { 200: { description: 'Positions', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoPosition' } } } } } },
+      },
+    },
+    '/api/repo/ledger': {
+      get: {
+        tags: ['Repo'], operationId: 'getRepoLedger',
+        summary: 'Repo trade ledger (hash-chained)',
+        description: 'Chronological, tamper-evident ledger of repo activity — order submissions, principal movements, interest credits. Supports `providerId`, `from`, `to`, `limit` query filters. Scope: `read:repo.ledger`.',
+        responses: { 200: { description: 'Ledger entries (newest first)', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoLedgerEntry' } } } } } },
+      },
+    },
+    '/api/repo/risk': {
+      get: {
+        tags: ['Repo'], operationId: 'getRepoRisk',
+        summary: 'Own repo risk dashboard',
+        responses: { 200: { description: 'Risk dashboard', content: { 'application/json': { schema: { $ref: '#/components/schemas/RepoRiskDashboard' } } } } },
+      },
+    },
+    '/api/repo/trades': {
+      get: {
+        tags: ['Repo'], operationId: 'listRepoTrades',
+        summary: 'Own repo trades (open + matured)',
+        description: 'Every repo trade belonging to the caller, newest first. Trades carry autoRollover (policy), rolloverCount and rolledIntoTradeId (chain of rolls). Scope: `read:repo`.',
+        responses: { 200: { description: 'Trades', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } } },
+      },
+    },
+    '/api/repo/trades/{id}/rollover': {
+      patch: {
+        tags: ['Repo'], operationId: 'setAutoRollover',
+        summary: 'Flip the auto-rollover policy on an open trade',
+        description: 'When the trade matures, the daily settlement job re-places the principal plus interest into a fresh trade at the live reference rate (enabled) or returns the funds (disabled). Applies at next maturity; the follow-on roll inherits the policy — disable it on the latest open trade to stop the chain. Scope: `execute:repo.orders`.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['autoRollover'], properties: { autoRollover: { type: 'boolean' } } } } } },
+        responses: {
+          200: { description: 'Updated trade', content: { 'application/json': { schema: { type: 'object' } } } },
+          400: { $ref: '#/components/responses/BadRequest' },
+          404: { $ref: '#/components/responses/NotFound' },
+        },
+      },
+    },
+    '/api/repo/rollovers/upcoming': {
+      get: {
+        tags: ['Repo'], operationId: 'listUpcomingRollovers',
+        summary: 'Upcoming auto-rollover events',
+        description: 'Open trades of the caller with autoRollover enabled, soonest maturity first, capped at 20. Each row carries the projected rolled amount (principal + accrued interest — the same formula the settlement job applies), days-until-maturity and the roll-chain depth. Powers the dashboard\'s upcoming-rolls card. Scope: `read:repo`.',
+        responses: {
+          200: { description: 'Upcoming rolls', content: { 'application/json': { schema: { type: 'object', properties: {
+            asOf: { type: 'string', format: 'date-time' },
+            upcoming: { type: 'array', items: { type: 'object', properties: {
+              tradeId: { type: 'string' }, providerId: { type: 'string' }, currency: { type: 'string' },
+              amount: { type: 'number' }, ratePct: { type: 'number' }, interestAmount: { type: 'number' },
+              rolledAmount: { type: 'number' }, maturityDate: { type: 'string', format: 'date' },
+              daysUntil: { type: 'number' }, rolloverCount: { type: 'number' }, openDate: { type: 'string', format: 'date' },
+            } } },
+            totals: { type: 'object', properties: {
+              count: { type: 'number' }, nextMaturityDate: { type: 'string', format: 'date' }, nextMaturityAmount: { type: 'number' },
+            } },
+          } } } } },
+        },
+      },
+    },
+    '/api/repo/settlement-calendar': {
+      get: {
+        tags: ['Repo'], operationId: 'repoSettlementCalendar',
+        summary: 'Upcoming repo maturities and 30-day settlement history',
+        responses: { 200: { description: 'Settlement calendar' } },
+      },
+    },
+    '/api/reports/tax-export.csv': {
+      get: {
+        tags: ['Reports'], operationId: 'exportTaxCsv',
+        summary: 'Download interest income as a CSV tax export for a year',
+        parameters: [{ name: 'year', in: 'query', schema: { type: 'integer', example: 2026 } }],
+        responses: { 200: { description: 'CSV file (attachment)' } },
+      },
+    },
+
+    // ── Reports ──────────────────────────────────────────────────────────────
+    '/api/reports/cashflow-13w': {
+      get: {
+        tags: ['Reports'], operationId: 'cashflow13Week',
+        summary: '13-week vectorized cash-flow report',
+        description: 'ISO-week buckets (13 weeks ending the current week), per-account beginning/inflow/outflow/ending balance per week, computed from real sweep history. USD-only totals; non-USD accounts are listed separately rather than summed. `?format=csv` streams the account×week matrix with a TOTAL row.',
+        parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'csv'] }, example: 'json' }],
+        responses: {
+          200: { description: 'Report payload (JSON default)', content: {
+            'application/json': { schema: { type: 'object', properties: {
+              generatedAt: { type: 'string', format: 'date-time' }, currency: { type: 'string', example: 'USD' }, weeks: { type: 'number', example: 13 },
+              accounts: { type: 'array', items: { type: 'object', properties: {
+                accountId: { type: 'string' }, name: { type: 'string' }, currency: { type: 'string' }, beginning: { type: 'number' },
+                weeks: { type: 'array', items: { type: 'object', properties: { week: { type: 'number' }, weekStart: { type: 'string', format: 'date' }, inflow: { type: 'number' }, outflow: { type: 'number' }, ending: { type: 'number' } } } },
+              } } },
+              totals: { type: 'object', properties: { beginning: { type: 'number' }, ending: { type: 'number' }, inflow: { type: 'number' }, outflow: { type: 'number' } } },
+            } } },
+            'text/csv': { description: 'CSV when format=csv' },
+          } },
+          400: { $ref: '#/components/responses/BadRequest' },
+        },
+      },
+    },
+    '/api/settlements/daily': {
+      get: {
+        tags: ['Reports'], operationId: 'dailySettlements',
+        summary: 'Daily settlement — aggregate summary + line items',
+        description: 'Stripe-style settlement view for one UTC day: every money event cleared from sweeps (deployment debit, principal settlement credit charged once at the plan fee, interest), wallet ledger operations, and repo trades (maturities, auto-rollover redeployments, fresh deployments). Each line item carries gross, fees, currency, the FX mid used and the FX translation effect; the summary aggregates gross/fees/fx/net in the USD base so `net = gross − fees + fx` holds exactly. The summary always covers the FULL day; line items paginate by cursor (page with `limit`, continue with `cursor = nextCursor` from the previous response) so days with more items than one page keep working.',
+        parameters: [
+          { name: 'date', in: 'query', schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-13' }, description: 'UTC settlement date (default: today)' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 2000, default: 500 }, description: 'Line-item page size. The summary is never affected by pagination.' },
+          { name: 'cursor', in: 'query', schema: { type: 'string' }, description: 'Opaque pagination cursor — the nextCursor value from the previous page; omit for the first page.' },
+        ],
+        responses: {
+          200: { description: 'Daily settlement report', content: {
+            'application/json': { schema: { type: 'object', properties: {
+              date: { type: 'string', format: 'date' }, generatedAt: { type: 'string', format: 'date-time' }, baseCurrency: { type: 'string', example: 'USD' },
+              summary: { type: 'object', properties: {
+                gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' },
+                credits: { type: 'number' }, debits: { type: 'number' },
+                itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
+              } },
+              items: { type: 'array', items: { type: 'object', properties: {
+                id: { type: 'string' }, source: { type: 'string', enum: ['sweep', 'wallet', 'repo'] }, type: { type: 'string' }, description: { type: 'string' },
+                direction: { type: 'string', enum: ['credit', 'debit'] }, gross: { type: 'number' }, fees: { type: 'number' }, net: { type: 'number' },
+                currency: { type: 'string' }, fxRate: { type: 'number' }, netUsd: { type: 'number' }, fxImpact: { type: 'number' }, at: { type: 'string', format: 'date-time' },
+              } } },
+              itemCap: { type: 'number', example: 500 },
+              itemTotal: { type: 'number', description: 'Total line items in the day — may exceed items.length while more pages remain' },
+              nextCursor: { type: 'string', nullable: true, description: 'Cursor for the next item page; absent/empty when this page is the last' },
+              fx: { type: 'object', properties: { source: { type: 'string', enum: ['live', 'baseline'] }, fetchedAt: { type: 'string', format: 'date-time' }, provider: { type: 'string' } } },
+            } } },
+          } },
+          400: { $ref: '#/components/responses/BadRequest' },
+        },
+      },
+    },
+    '/api/settlements/range': {
+      get: {
+        tags: ['Reports'], operationId: 'settlementsRange',
+        summary: 'Settlements range — per-day rollups (week/month chart feed)',
+        description: 'One aggregate summary per UTC day across an inclusive date range, plus the range totals. Each day\'s rollup uses the same gross/fees/fx/net math as the daily endpoint (and matches that day\'s summary exactly); empty days are included and zeroed so chart series stay aligned. Days beyond the 120-day cap are rejected — page week/month views instead. With `project=1`, pending sweeps and open repo trades whose expected settlement falls after `to` are appended as `projected: true` days (forward-looking maturity forecasts, kept out of `totals` and reported in `projectedTotals`). Scope: settlements read.',
+        parameters: [
+          { name: 'from', in: 'query', required: true, schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-01' }, description: 'First UTC day (inclusive)' },
+          { name: 'to', in: 'query', required: true, schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-31' }, description: 'Last UTC day (inclusive); must be ≥ from; span ≤ 120 days' },
+          { name: 'project', in: 'query', schema: { type: 'string', enum: ['0', '1'] }, description: '`1` appends forward-looking projected settlement days after `to` (default: history only)' },
+        ],
+        responses: {
+          200: { description: 'Range rollup', content: {
+            'application/json': { schema: { type: 'object', properties: {
+              from: { type: 'string', format: 'date' }, to: { type: 'string', format: 'date' }, generatedAt: { type: 'string', format: 'date-time' }, baseCurrency: { type: 'string', example: 'USD' },
+              maxDays: { type: 'number', example: 120 },
+              days: { type: 'array', description: 'Ascending, one entry per inclusive day; with project=1 projected forecast days append afterwards', items: { type: 'object', properties: {
+                date: { type: 'string', format: 'date' },
+                projected: { type: 'boolean', description: 'True for forward-looking maturity forecasts (never for cleared history)' },
+                summary: { type: 'object', properties: {
+                  gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' }, credits: { type: 'number' }, debits: { type: 'number' },
+                  itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
+                  bySource: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' } } },
+                } },
+              } } },
+              totals: { type: 'object', description: 'Σ of all day summaries — net = gross − fees + fx holds', properties: {
+                gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' }, credits: { type: 'number' }, debits: { type: 'number' },
+                itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
+                bySource: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' } } },
+              } },
+              projectedTotals: { type: 'object', nullable: true, description: 'Σ of the projected days (present only with project=1 and pending positions exist)', properties: {
+                gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' }, credits: { type: 'number' }, debits: { type: 'number' },
+                itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
+                bySource: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' } } },
+              } },
+              fx: { type: 'object', properties: { source: { type: 'string', enum: ['live', 'baseline'] }, fetchedAt: { type: 'string', format: 'date-time' }, provider: { type: 'string' } } },
+            } } },
+          } },
+          400: { $ref: '#/components/responses/BadRequest' },
+        },
+      },
+    },
+    '/api/settlements/daily.csv': {
+      get: {
+        tags: ['Reports'], operationId: 'dailySettlementsCsv',
+        summary: 'Daily settlement line items — CSV download',
+        description: 'Whole-day settlement line items as an RFC 4180 CSV attachment (sweeppro-settlements-<date>.csv). Same gross/fees/net/FX arithmetic as /api/settlements/daily — every row satisfies net = gross − fees and netUsd = net × fxRate — but the file is a dataset: no pagination, rows run oldest → newest chronologically. Carries the date, timestamp, source, type, description, direction, currency, gross, fees, net, fxRate and netUsd of each item.',
+        parameters: [
+          { name: 'date', in: 'query', schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-13' }, description: 'UTC settlement date (default: today)' },
+        ],
+        responses: {
+          200: { description: 'CSV file attachment', content: {
+            'text/csv': { schema: { type: 'string' } },
+          } },
+          400: { $ref: '#/components/responses/BadRequest' },
+        },
+      },
+    },
+    '/api/reports/templates': {
+      get: {
+        tags: ['Reports'], operationId: 'listReportTemplates',
+        summary: 'List available report templates',
+        responses: { 200: { description: 'Templates', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } }}}},
+      },
+    },
+    '/api/reports/delivery/history': {
+      get: {
+        tags: ['Reports'], operationId: 'getReportDeliveryHistory',
+        summary: 'Report delivery history (scheduled branded-PDF deliveries)',
+        description: 'Newest-first ledger of scheduled report deliveries for the caller: timestamp, recipients, PDF size and sent/failed status.',
+        responses: { 200: { description: 'Delivery records', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: {
+          at: { type: 'string', format: 'date-time' },
+          frequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'] },
+          template: { type: 'string' },
+          recipients: { type: 'array', items: { type: 'string' } },
+          pdfSizeBytes: { type: 'number' },
+          status: { type: 'string', enum: ['sent', 'failed'] },
+          error: { type: 'string' },
+        } } }}}}},
+      },
+    },
+    '/api/reports/generate': {
+      post: {
+        tags: ['Reports'], operationId: 'generateReport',
+        summary: 'Generate a report',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['templateId'],
+            properties: {
+              templateId: { type: 'string', enum: ['daily', 'monthly', 'tax', 'compliance'] },
+              from:       { type: 'string', format: 'date' },
+              to:         { type: 'string', format: 'date' },
+            },
+          }}},
+        },
+        responses: { 201: { description: 'Report generated', content: { 'application/json': { schema: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, content: { type: 'string' } } } }}}},
+      },
+    },
+    '/api/reports/{id}/pdf': {
+      get: {
+        tags: ['Reports'], operationId: 'downloadReportPdf',
+        summary: 'Download a generated report as a PDF file',
+        description: 'Serves the persisted PDF bytes (stored in KV at generation time) as an attachment. Returns 404 when the report is unknown or was generated before PDF persistence existed.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'PDF file', content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } } },
+          401: { description: 'Unauthenticated' },
+          404: { description: 'Report or PDF not found' },
+        },
+      },
+    },
+    '/api/export/{dataset}.csv': {
+      get: {
+        tags: ['Reports'], operationId: 'exportDataset',
+        summary: 'CSV export of a caller-scoped dataset (plan feature: csv_exports)',
+        description: 'Datasets: wallet-transactions, sweeps, audit, repo-ledger, beneficiaries. `beneficiaries` also has a dedicated `/api/export/beneficiaries.csv` route.',
+        'x-feature': 'csv_exports',
+        parameters: [{ name: 'dataset', in: 'path', required: true, schema: { type: 'string', enum: ['wallet-transactions', 'sweeps', 'audit', 'repo-ledger', 'beneficiaries'] } }],
+        responses: { 200: { description: 'text/csv export' }, 403: { description: 'Plan feature disabled' }, 404: { description: 'Unknown dataset' } },
+      },
+    },
+    '/api/reports/history': {
+      get: {
+        tags: ['Reports'], operationId: 'listReportHistory',
+        summary: 'Generated report history for the caller',
+        responses: { 200: { description: 'Report history' } },
+      },
+    },
+    '/api/reports/delivery': {
+      get: {
+        tags: ['Reports'], operationId: 'getReportDelivery',
+        summary: 'Report delivery schedule/preferences',
+        responses: { 200: { description: 'Delivery settings' } },
+      },
+      patch: {
+        tags: ['Reports'], operationId: 'updateReportDelivery',
+        summary: 'Update report delivery schedule/preferences',
+        responses: { 200: { description: 'Updated' } },
       },
     },
 
@@ -1004,6 +1713,40 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
+    '/api/ai/suggestions/{id}/apply': {
+      post: {
+        tags: ['Analytics'], operationId: 'applyAiSuggestion',
+        summary: 'Apply an AI suggestion — per-user apply state only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Applied' } },
+      },
+    },
+    '/api/ai/suggestions/{id}/dismiss': {
+      post: {
+        tags: ['Analytics'], operationId: 'dismissAiSuggestion',
+        summary: 'Dismiss an AI suggestion — per-user state only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Dismissed' } },
+      },
+    },
+
+    // ── Cash position & alerts ────────────────────────────────────────────────
+    '/api/cash-position': {
+      get: {
+        tags: ['Analytics'], operationId: 'getCashPosition',
+        summary: 'Consolidated cash position across banks, wallets, portfolios and repo',
+        description: 'Totals for available, invested and escrow balances plus a 7-day forecast overlay. Plan feature: `cash_position`.',
+        'x-feature': 'cash_position',
+        responses: { 200: { description: 'Cash position snapshot' }, 403: { description: 'Plan feature disabled' } },
+      },
+    },
+    '/api/ai/suggestions': {
+      get: {
+        tags: ['Analytics'], operationId: 'listAiSuggestions',
+        summary: 'List AI-generated optimization suggestions',
+        responses: { 200: { description: 'Suggestions' } },
+      },
+    },
 
     // ── Dashboard ────────────────────────────────────────────────────────────
     '/api/dashboard': {
@@ -1024,258 +1767,11 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
-
-    // ── Public branding (unauthenticated projection) ─────────────────────
-    '/api/public/branding': {
+    '/api/monitor': {
       get: {
-        tags: ['General'], operationId: 'getPublicBranding',
-        summary: 'Public branding projection for the auth pages (name, tagline, hero headline, colors, uploaded logo/favicon)',
-        description: 'Decorative fields only — never SMTP/SMS/security/API settings. Lets the login hero and favicon follow Admin → Global Settings → Branding.',
-        responses: {
-          200: { description: 'Public branding', content: { 'application/json': { schema: { type: 'object', properties: {
-            platformName: { type: 'string' }, tagline: { type: 'string' }, logoUrl: { type: 'string' }, faviconUrl: { type: 'string' },
-            primaryColor: { type: 'string' }, accentColor: { type: 'string' }, loginHeroHeadline: { type: 'string' },
-          } } } } },
-        },
-      },
-    },
-
-    // ── Legal documents (public visibility, admin-edited) ─────────────────────
-    '/api/legal-docs': {
-      get: {
-        tags: ['Legal'], operationId: 'listLegalDocs',
-        summary: 'List administrable legal documents',
-        description: 'Doc ids the /legal/* pages serve, each flagged when an admin-authored override exists.',
-        responses: {
-          200: { description: ' legal-doc overview', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, hasCustom: { type: 'boolean' } } } } } } },
-        },
-      },
-    },
-    '/api/legal-docs/{id}': {
-      get: {
-        tags: ['Legal'], operationId: 'getLegalDoc',
-        summary: 'Get one legal document (title/updated overrides and the admin-authored markdown body)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'terms' } }],
-        responses: {
-          200: { description: 'Legal document state', content: { 'application/json': { schema: { type: 'object', properties: {
-            id: { type: 'string' }, title: { type: 'string', nullable: true }, updated: { type: 'string', nullable: true },
-            body: { type: 'string' }, hasCustom: { type: 'boolean' },
-          } } } } },
-          404: { description: 'Unknown legal document id' },
-        },
-      },
-    },
-
-    // ── Webhooks ─────────────────────────────────────────────────────────────────
-    '/api/webhooks': {
-      get: {
-        tags: ['Webhooks'], operationId: 'listWebhooks',
-        summary: 'List registered webhook endpoints',
-        responses: {
-          200: { description: 'Webhooks', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/Webhook' } }}}},
-        },
-      },
-      post: {
-        tags: ['Webhooks'], operationId: 'createWebhook',
-        summary: 'Register a webhook endpoint',
-        description: 'The `secret` field in the response is shown only once. Store it securely — it is used to verify `X-SweepPro-Signature` on every delivery. Canonical event taxonomy: `sweep.executed` (a sweep executed — success or detected failure), `trade.filled` (a repo trade filled), `settlement.completed` (the daily settlement batch finished), `balance.updated` (an authoritative balance moved — wallet operations, rebased accounts). Legacy aliases (`sweep.completed`, `repo.order.settled`, `wallet.activity`, …) remain accepted and deliverable so existing consumers keep working; new integrations should subscribe to the canonical names.',
-        requestBody: {
-          required: true,
-          content: { 'application/json': { schema: {
-            type: 'object', required: ['url', 'events'],
-            properties: {
-              url:    { type: 'string', format: 'uri', example: 'https://your-app.com/webhooks/sweep' },
-              events: { type: 'array', items: { type: 'string' }, example: ['sweep.executed', 'trade.filled', 'settlement.completed', 'balance.updated'] },
-            },
-          }}},
-        },
-        responses: {
-          201: { description: 'Webhook registered (secret shown once)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Webhook' }}}},
-        },
-      },
-    },
-    '/api/webhooks/{id}': {
-      delete: {
-        tags: ['Webhooks'], operationId: 'deleteWebhook',
-        summary: 'Remove a webhook endpoint',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 204: { description: 'Deleted' } },
-      },
-      patch: {
-        tags: ['Webhooks'], operationId: 'updateWebhook',
-        summary: 'Pause / resume or change the subscribed events',
-        requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { active: { type: 'boolean' }, events: { type: 'array', items: { type: 'string' } } } } } } },
-        responses: { 200: { description: 'Updated webhook' } },
-      },
-    },
-    '/api/webhooks/{id}/deliveries': {
-      get: {
-        tags: ['Webhooks'], operationId: 'listWebhookDeliveries',
-        summary: 'Delivery history for a webhook endpoint (last 50 attempts)',
-        description: 'Each row records the event, HTTP status, retry count, latency, and final result — used to debug failed deliveries.',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Deliveries (newest first)' } },
-      },
-    },
-    '/api/webhooks/{id}/ping': {
-      post: {
-        tags: ['Webhooks'], operationId: 'pingWebhook',
-        summary: 'Send a test ping event to verify the endpoint',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Ping delivery result' } },
-      },
-    },
-    '/api/webhooks/{id}/redeliver/{deliveryId}': {
-      post: {
-        tags: ['Webhooks'], operationId: 'redeliverWebhook',
-        summary: 'Replay a previous delivery with its exact payload',
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
-          { name: 'deliveryId', in: 'path', required: true, schema: { type: 'string' } },
-        ],
-        responses: { 200: { description: 'Redelivery result' } },
-      },
-    },
-
-    // ── OAuth 2.0 provider (third-party apps authenticate users via SweepPro) ─
-    '/api/oauth/clients': {
-      get: {
-        tags: ['OAuth'], operationId: 'listOAuthClients',
-        summary: 'List my registered OAuth applications',
-        responses: { 200: { description: 'OAuth clients' } },
-      },
-      post: {
-        tags: ['OAuth'], operationId: 'registerOAuthClient',
-        summary: 'Register an OAuth 2.0 application',
-        description: 'Returns the client secret exactly once. Use authorization-code flow with PKCE against /oauth/authorize + /oauth/token.',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name', 'redirectUris'], properties: {
-          name: { type: 'string', example: 'My treasury dashboard' },
-          redirectUris: { type: 'array', items: { type: 'string', format: 'uri' } },
-          scopes: { type: 'array', items: { type: 'string' }, example: ['read:accounts', 'read:sweeps'] },
-          website: { type: 'string' }, description: { type: 'string' },
-        } } } } },
-        responses: { 201: { description: 'Client created (clientSecret shown once)' } },
-      },
-    },
-    '/oauth/authorize': {
-      get: {
-        tags: ['OAuth'], operationId: 'oauthAuthorize', security: [],
-        summary: 'OAuth authorization endpoint (consent screen)',
-        description: 'Redirect a user\'s browser here with response_type=code, client_id, redirect_uri, scope and state. On approval SweepPro redirects back with ?code=. PKCE: also pass code_challenge=S256(code_verifier).',
-        parameters: [
-          { name: 'client_id', in: 'query', required: true, schema: { type: 'string' } },
-          { name: 'redirect_uri', in: 'query', required: true, schema: { type: 'string' } },
-          { name: 'response_type', in: 'query', required: true, schema: { type: 'string', example: 'code' } },
-          { name: 'scope', in: 'query', schema: { type: 'string' } },
-          { name: 'state', in: 'query', schema: { type: 'string' } },
-          { name: 'code_challenge', in: 'query', schema: { type: 'string' } },
-          { name: 'code_challenge_method', in: 'query', schema: { type: 'string', enum: ['S256', 'plain'] } },
-        ],
-        responses: { 200: { description: 'Consent page (HTML)' } },
-      },
-    },
-    '/oauth/token': {
-      post: {
-        tags: ['OAuth'], operationId: 'oauthToken', security: [],
-        summary: 'OAuth token endpoint — authorization_code / refresh_token grants',
-        description: 'Exchange an authorization code (+ optional code_verifier) or rotate a refresh token for a new access/refresh pair. Returns an opaque Bearer access token valid for 60 minutes.',
-        requestBody: { required: true, content: { 'application/x-www-form-urlencoded': { schema: { type: 'object', required: ['grant_type', 'client_id'], properties: {
-          grant_type: { type: 'string', enum: ['authorization_code', 'refresh_token'] },
-          client_id: { type: 'string' }, client_secret: { type: 'string' },
-          code: { type: 'string' }, redirect_uri: { type: 'string' },
-          code_verifier: { type: 'string' }, refresh_token: { type: 'string' },
-        } } } } },
-        responses: { 200: { description: 'Token response', content: { 'application/json': { schema: { type: 'object', properties: {
-          access_token: { type: 'string' }, token_type: { type: 'string', example: 'Bearer' },
-          expires_in: { type: 'number' }, refresh_token: { type: 'string' }, scope: { type: 'string' },
-        } } } } } },
-      },
-    },
-    '/oauth/userinfo': {
-      get: {
-        tags: ['OAuth'], operationId: 'oauthUserinfo', security: [],
-        summary: 'Current user profile for a valid access token',
-        description: 'Call with `Authorization: Bearer <access_token>` to resolve who is authenticated.',
-        responses: { 200: { description: 'User profile', content: { 'application/json': { schema: { type: 'object', properties: {
-          sub: { type: 'string' }, name: { type: 'string' }, email: { type: 'string' }, organization: { type: 'string' }, scope: { type: 'string' },
-        } } } } } },
-      },
-    },
-
-    // ── Wallet statement import / tax export ─────────────────────────────────
-    '/api/escrow/holds': {
-      get: {
-        tags: ['Wallets'], operationId: 'listEscrowHolds',
-        summary: 'List escrow holds with condition states',
-        description: 'Per-hold ledger behind wallet.escrowBalance. States: held, partially_released, released, disputed, expired.',
-        responses: { 200: { description: 'Holds' } },
-      },
-      post: {
-        tags: ['Wallets'], operationId: 'createEscrowHold',
-        summary: 'Create an escrow hold (optionally with milestones)',
-        description: 'Locks wallet funds under conditions. Milestone amounts must sum to the hold amount. Optional expiresInDays triggers automatic expiry and refund.',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['walletId', 'amount'], properties: {
-          walletId: { type: 'string' }, amount: { type: 'number' }, counterparty: { type: 'string' },
-          conditions: { type: 'object' }, expiresAt: { type: 'string', format: 'date-time', nullable: true },
-          milestones: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, amount: { type: 'number' } } } },
-        } } } } },
-        responses: { 201: { description: 'Hold created' }, 400: { description: 'Invalid amount or milestones', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } } },
-      },
-    },
-    '/api/escrow/holds/{id}/release': {
-      post: {
-        tags: ['Wallets'], operationId: 'releaseEscrowHold',
-        summary: 'Release from a hold (full, partial, or by milestone index)',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
-          milestoneIndex: { type: 'integer', description: 'Release this milestone instead of an explicit amount' },
-          amount: { type: 'number', description: 'Explicit amount to release (ignored when milestoneIndex is set)' },
-          note: { type: 'string' },
-        } } } } },
-        responses: { 200: { description: 'Release result (released, remaining, state)' }, 400: { description: 'Hold not in a releasable state' } },
-      },
-    },
-    '/api/escrow/holds/{id}/dispute': {
-      post: {
-        tags: ['Wallets'], operationId: 'disputeEscrowHold',
-        summary: 'Dispute a hold — funds stay locked pending resolution',
-        responses: { 200: { description: 'Dispute recorded' }, 400: { description: 'Hold not active' } },
-      },
-    },
-    '/api/escrow/holds/{id}': {
-      delete: {
-        tags: ['Wallets'], operationId: 'refundEscrowHold',
-        summary: 'Refund an active hold back to the wallet (full refund)',
-        responses: { 200: { description: 'Refunded' }, 400: { description: 'Hold already released/expired' } },
-      },
-    },
-    '/api/approvals/policy': {
-      get: {
-        tags: ['Settings'], operationId: 'getApprovalPolicy',
-        summary: 'Approval policy — delegated approver emails',
-        responses: { 200: { description: 'Delegates' } },
-      },
-    },
-    '/api/approvals/policy/delegates': {
-      put: {
-        tags: ['Settings'], operationId: 'setApprovalDelegates',
-        summary: 'Replace the delegated approver email list (max 10)',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['emails'], properties: {
-          emails: { type: 'array', items: { type: 'string', format: 'email' } },
-        } } } } },
-        responses: { 200: { description: 'Updated delegates' }, 400: { description: 'Invalid body' } },
-      },
-    },
-    '/api/approvals/bulk-decision': {
-      post: {
-        tags: ['Settings'], operationId: 'bulkApprovalDecision',
-        summary: 'Bulk approve/reject up to 100 pending approvals',
-        description: 'Separation of duties is enforced per item — the requester cannot decide their own request, and only the org owner or delegated approver may act.',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['ids', 'decision'], properties: {
-          ids: { type: 'array', items: { type: 'string' }, maxItems: 100 },
-          decision: { type: 'string', enum: ['approve', 'reject'] },
-          note: { type: 'string' },
-        } } } } },
-        responses: { 200: { description: 'Per-item results with processed/ok counts' }, 400: { description: 'Invalid body' } },
+        tags: ['Dashboard'], operationId: 'getMonitor',
+        summary: 'Portfolio health monitor feed for the caller',
+        responses: { 200: { description: 'Monitor data' } },
       },
     },
     '/api/bank-statements': {
@@ -1305,162 +1801,6 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         summary: 'Per-account bank sync SLA dashboard',
         description: 'Last-sync age vs the 24h aggregator SLA, breach flags, and camt statement coverage over the last 7 days.',
         responses: { 200: { description: 'Sync health' } },
-      },
-    },
-    '/api/wallets/{id}/operations': {
-      post: {
-        tags: ['Wallets'], operationId: 'walletOperation',
-        summary: 'Wallet operation (send / convert / escrow / deposit / withdraw) — scoped to the caller wallet',
-        description: 'Body: { type, amount, counterparty?, memo?, bankAccountId? }. `deposit` moves funds from a linked bank account into the wallet and `withdraw` moves them back — both require `bankAccountId` and a same-currency account (cross-currency goes wallet → convert). Bank-side balance changes persist via the account mirror. There is deliberately no `receive` op: inbound funds arrive only through deposits, partner settlements, or recorded ledger events — never a client-initiated credit.',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 201: { description: 'Transaction' }, 202: { description: 'Queued for dual authorization' }, 404: { description: 'Wallet not found (foreign or unknown ids are indistinguishable)' } },
-      },
-    },
-    '/api/sweeps/{id}/retry': {
-      post: {
-        tags: ['Transactions'], operationId: 'retrySweep',
-        summary: 'Retry a failed sweep — owned rows only',
-        description: 'Only a sweep in `failed` may be retried (lifecycle event `retry`). Any other state returns 409: a settled sweep must not re-enter `swept_out` once the principal is back.',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Retried sweep' }, 404: { description: 'Not found' }, 409: { description: 'Sweep is not in `failed` — retry is not a legal transition' } },
-      },
-    },
-    '/api/sweeps/{id}/cancel': {
-      post: {
-        tags: ['Transactions'], operationId: 'cancelSweep',
-        summary: 'Cancel a pending sweep — owned rows only',
-        description: 'Records `cancelled` (not `failed`). Only `pending` sweeps can be cancelled; an in-flight sweep returns at maturity, so cancelling it returns 409.',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Cancelled' }, 404: { description: 'Not found' }, 409: { description: 'Sweep is not `pending` — cancel is not a legal transition' } },
-      },
-    },
-    '/api/beneficiaries/{id}': {
-      patch: {
-        tags: ['Payments'], operationId: 'updateBeneficiary',
-        summary: 'Update an address-book beneficiary — owned rows only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Updated' }, 404: { description: 'Not found' } },
-      },
-      delete: {
-        tags: ['Payments'], operationId: 'deleteBeneficiary',
-        summary: 'Remove a beneficiary — owned rows only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
-      },
-    },
-    '/api/goals': {
-      get: {
-        tags: ['Payments'], operationId: 'listGoals',
-        summary: 'List savings goals with server-derived funding progress',
-        description: 'Progress (funded/progressPct/monthsLeft/onTrack) is always computed from live wallet/account balances — never stored.',
-        responses: { 200: { description: 'Goals with progress' } },
-      },
-      post: {
-        tags: ['Payments'], operationId: 'createGoal',
-        summary: 'Create a savings goal (plan-gated: goals)',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name', 'currency', 'targetAmount'], properties: {
-          name: { type: 'string' }, currency: { type: 'string' }, targetAmount: { type: 'number' },
-          targetDate: { type: 'string', format: 'date' }, accountId: { type: 'string' },
-          monthlyPlanned: { type: 'number' }, note: { type: 'string' },
-        } } } } },
-        responses: { 201: { description: 'Created (with progress)' }, 400: { description: 'Validation or plan-limit error' } },
-      },
-    },
-    '/api/goals/{id}': {
-      patch: {
-        tags: ['Payments'], operationId: 'updateGoal',
-        summary: 'Update / archive a goal — owned rows only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Updated (with progress)' }, 404: { description: 'Not found' } },
-      },
-      delete: {
-        tags: ['Payments'], operationId: 'deleteGoal',
-        summary: 'Delete a goal — owned rows only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
-      },
-    },
-    '/api/push/subscriptions': {
-      get: {
-        tags: ['Notifications'], operationId: 'listPushSubscriptions',
-        summary: 'List this user’s browser push subscriptions (endpoint + device only)',
-        responses: { 200: { description: 'Subscriptions' } },
-      },
-      post: {
-        tags: ['Notifications'], operationId: 'registerPushSubscription',
-        summary: 'Register a browser push subscription (idempotent per endpoint)',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['endpoint'], properties: {
-          endpoint: { type: 'string', maxLength: 500 },
-          keys: { type: 'object', properties: { p256dh: { type: 'string' }, auth: { type: 'string' } } },
-          userAgent: { type: 'string' },
-        } } } } },
-        responses: { 201: { description: 'Registered' }, 503: { description: 'Push not configured on the platform' } },
-      },
-    },
-    '/api/push/subscriptions/{id}': {
-      delete: {
-        tags: ['Notifications'], operationId: 'deletePushSubscription',
-        summary: 'Remove a push subscription — owned rows only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
-      },
-    },
-    '/api/push/status': {
-      get: {
-        tags: ['Notifications'], operationId: 'getPushStatus',
-        summary: 'Whether web push is configured (VAPID public key present) for this platform',
-        responses: { 200: { description: 'Push configuration status' } },
-      },
-    },
-    '/api/ai/suggestions/{id}/apply': {
-      post: {
-        tags: ['Analytics'], operationId: 'applyAiSuggestion',
-        summary: 'Apply an AI suggestion — per-user apply state only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Applied' } },
-      },
-    },
-    '/api/ai/suggestions/{id}/dismiss': {
-      post: {
-        tags: ['Analytics'], operationId: 'dismissAiSuggestion',
-        summary: 'Dismiss an AI suggestion — per-user state only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Dismissed' } },
-      },
-    },
-    '/api/wallets/import': {
-      post: {
-        tags: ['Wallets'], operationId: 'importWalletStatement',
-        summary: 'Import a bank statement (OFX or CSV) into the wallet ledger',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['content'], properties: {
-          content: { type: 'string', description: 'Raw OFX or CSV text' },
-          format: { type: 'string', enum: ['ofx', 'csv'] },
-        } } } } },
-        responses: { 201: { description: 'Import summary', content: { 'application/json': { schema: { type: 'object', properties: { imported: { type: 'number' }, totalParsed: { type: 'number' }, sample: { type: 'array' } } } } } } },
-      },
-    },
-    '/api/users/directory': {
-      get: {
-        tags: ['Settings'], operationId: 'searchUserDirectory',
-        summary: 'Search the platform user directory (for people pickers)',
-        description: 'Minimal-PII directory of other platform users (id, name, email, role, organization). Powers the Messages people picker and team selectors; excludes the caller and never exposes financial data.',
-        parameters: [
-          { name: 'q', in: 'query', schema: { type: 'string' }, description: 'Case-insensitive substring match on name, email, or organization' },
-          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
-        ],
-        responses: { 200: { description: 'Directory page', content: { 'application/json': { schema: { type: 'object', properties: {
-          data: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, name: { type: 'string' }, email: { type: 'string' }, role: { type: 'string' }, organization: { type: 'string' }, status: { type: 'string' },
-          } } }, hasMore: { type: 'boolean' },
-        } } } } } },
-      },
-    },
-    '/api/reports/tax-export.csv': {
-      get: {
-        tags: ['Reports'], operationId: 'exportTaxCsv',
-        summary: 'Download interest income as a CSV tax export for a year',
-        parameters: [{ name: 'year', in: 'query', schema: { type: 'integer', example: 2026 } }],
-        responses: { 200: { description: 'CSV file (attachment)' } },
       },
     },
 
@@ -1555,18 +1895,6 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
-    '/api/admin/provider-key-state': {
-      get: {
-        tags: ['Admin', 'Integrations'], operationId: 'getProviderKeyState',
-        summary: 'Credential-encryption key-ring state across every provider/field',
-        description: 'Which ring key each credential entry is encrypted under, how many are unreadable, and how many await migration to the current master (rotation-window visibility). Admin only.',
-        responses: {
-          200: { description: 'Key-ring state report' },
-          401: { description: 'Unauthenticated' },
-          403: { description: 'Not an admin' },
-        },
-      },
-    },
     '/api/integrations/accounting/accounts': {
       get: {
         tags: ['Integrations'], operationId: 'getAccountingBooks',
@@ -1647,88 +1975,6 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
     '/api/bny/transfers/{id}': { get: { tags: ['Integrations'], operationId: 'getBnyTransfer', summary: 'Wire status by id.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Wire.' }, 404: { description: 'Unknown wire.' }, 502: { description: 'BNY API error.' } } } },
     '/api/bny/transfers/{id}/cancel': { post: { tags: ['Integrations'], operationId: 'cancelBnyTransfer', summary: 'Cancel a pending wire.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Cancelled wire.' }, 409: { description: 'Wire no longer cancellable.' }, 502: { description: 'BNY API error.' } } } },
     '/api/bny/fx/quote': { post: { tags: ['Integrations'], operationId: 'quoteBnyFx', summary: 'FX quote USD -> counter currency. Request body: { counter, amount }.', responses: { 200: { description: 'FX quote.' }, 400: { description: 'Invalid payload.' }, 502: { description: 'BNY API error.' } } } },
-
-
-    '/api/repo/providers': {
-      get: {
-        tags: ['Repo'], operationId: 'listRepoProviders',
-        summary: 'Repo provider connections & health',
-        description: 'Every institutional repo venue (BNY REST, Clearstream CmaX, TMX CDS CCMS, DTCC FICC) with live-vs-simulated mode, transport, required credential env vars, capabilities, and the live market-rate anchor used for pricing. API keys need the `read:repo` scope.',
-        responses: {
-          200: { description: 'Provider registry + current market anchor', content: { 'application/json': { schema: { type: 'object', properties: { providers: { type: 'array', items: { $ref: '#/components/schemas/RepoProviderConnection' } }, market: { type: 'object', nullable: true } } } } } },
-        },
-      },
-    },
-    '/api/repo/portfolios': {
-      get: {
-        tags: ['Repo'], operationId: 'listRepoPortfolios',
-        summary: 'Repo portfolio listing across providers',
-        description: 'Tri-party / GCF repo portfolios available to the caller across every configured provider, each with a live execution-rate quote (SOFR-anchored for USD venues, CORRA for CCMS). Scope: `read:repo`.',
-        responses: {
-          200: { description: 'Repo portfolios with quotes', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoPortfolio' } } } } },
-        },
-      },
-    },
-    '/api/repo/orders': {
-      post: {
-        tags: ['Repo'], operationId: 'placeRepoOrder',
-        summary: 'Place a repo order (sweep in / sweep out / term)',
-        description: 'Places an order against a repo portfolio. Validates venue limits, captures the execution-rate anchor at submit time, walks the order through the broker state machine (submitted → settled, or failed with a reason), books the trade and hash-chained ledger entries, and fires `repo.order.settled` webhooks. Send an `Idempotency-Key` header to make replays safe. Scope: `execute:repo.orders`.',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['repoPortfolioId', 'side', 'amount'], properties: {
-          repoPortfolioId: { type: 'string', example: 'rp-bny-exec-1-u1' },
-          side: { type: 'string', enum: ['sweep_in', 'sweep_out', 'term_open', 'term_close'], example: 'sweep_in' },
-          amount: { type: 'number', example: 100000 },
-          idempotencyKey: { type: 'string', example: 'ord-20260903-0001' },
-        } } } } },
-        responses: {
-          201: { description: 'Order settled', content: { 'application/json': { schema: { $ref: '#/components/schemas/RepoOrder' } } } },
-          202: { description: 'Order submitted — awaiting venue confirmation' },
-          400: { $ref: '#/components/responses/BadRequest' },
-        },
-      },
-      get: {
-        tags: ['Repo'], operationId: 'listRepoOrders',
-        summary: 'Repo order history',
-        responses: { 200: { description: 'Orders (newest first)', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoOrder' } } } } } },
-      },
-    },
-    '/api/repo/orders/{id}/cancel': {
-      post: {
-        tags: ['Repo'], operationId: 'cancelRepoOrder',
-        summary: 'Cancel an un-settled repo order',
-        responses: { 200: { description: 'Cancelled order' }, 400: { $ref: '#/components/responses/BadRequest' } },
-      },
-    },
-    '/api/repo/orders/{id}/retry': {
-      post: {
-        tags: ['Repo'], operationId: 'retryRepoOrder',
-        summary: 'Retry a failed or cancelled repo order (within 24 h)',
-        responses: { 200: { description: 'Retried order' }, 400: { $ref: '#/components/responses/BadRequest' } },
-      },
-    },
-    '/api/repo/positions': {
-      get: {
-        tags: ['Repo'], operationId: 'getRepoPositions',
-        summary: 'Live repo positions per provider',
-        description: 'Cash available, repo principal outstanding, accrued interest, collateral posted and next maturity for each venue. Scope: `read:repo`.',
-        responses: { 200: { description: 'Positions', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoPosition' } } } } } },
-      },
-    },
-    '/api/repo/ledger': {
-      get: {
-        tags: ['Repo'], operationId: 'getRepoLedger',
-        summary: 'Repo trade ledger (hash-chained)',
-        description: 'Chronological, tamper-evident ledger of repo activity — order submissions, principal movements, interest credits. Supports `providerId`, `from`, `to`, `limit` query filters. Scope: `read:repo.ledger`.',
-        responses: { 200: { description: 'Ledger entries (newest first)', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/RepoLedgerEntry' } } } } } },
-      },
-    },
-    '/api/repo/risk': {
-      get: {
-        tags: ['Repo'], operationId: 'getRepoRisk',
-        summary: 'Own repo risk dashboard',
-        responses: { 200: { description: 'Risk dashboard', content: { 'application/json': { schema: { $ref: '#/components/schemas/RepoRiskDashboard' } } } } },
-      },
-    },
     '/api/market/repo/backtest': {
       get: {
         tags: ['Integrations'], operationId: 'backtestSweepVsRepo',
@@ -1758,27 +2004,144 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
-
-    // ── Reports ──────────────────────────────────────────────────────────────
-    '/api/reports/cashflow-13w': {
+    '/api/integrations/mine/connect': {
+      post: {
+        tags: ['Integrations'], operationId: 'connectMyIntegration',
+        summary: 'Connect an accounting/market-data integration for the caller',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { 200: { description: 'Connected' }, 400: { description: 'Validation error' } },
+      },
+    },
+    '/api/integrations/mine/disconnect': {
+      post: {
+        tags: ['Integrations'], operationId: 'disconnectMyIntegration',
+        summary: 'Disconnect an integration for the caller',
+        responses: { 200: { description: 'Disconnected' } },
+      },
+    },
+    '/api/push/subscriptions': {
       get: {
-        tags: ['Reports'], operationId: 'cashflow13Week',
-        summary: '13-week vectorized cash-flow report',
-        description: 'ISO-week buckets (13 weeks ending the current week), per-account beginning/inflow/outflow/ending balance per week, computed from real sweep history. USD-only totals; non-USD accounts are listed separately rather than summed. `?format=csv` streams the account×week matrix with a TOTAL row.',
-        parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'csv'] }, example: 'json' }],
+        tags: ['Notifications'], operationId: 'listPushSubscriptions',
+        summary: 'List this user’s browser push subscriptions (endpoint + device only)',
+        responses: { 200: { description: 'Subscriptions' } },
+      },
+      post: {
+        tags: ['Notifications'], operationId: 'registerPushSubscription',
+        summary: 'Register a browser push subscription (idempotent per endpoint)',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['endpoint'], properties: {
+          endpoint: { type: 'string', maxLength: 500 },
+          keys: { type: 'object', properties: { p256dh: { type: 'string' }, auth: { type: 'string' } } },
+          userAgent: { type: 'string' },
+        } } } } },
+        responses: { 201: { description: 'Registered' }, 503: { description: 'Push not configured on the platform' } },
+      },
+    },
+    '/api/push/subscriptions/{id}': {
+      delete: {
+        tags: ['Notifications'], operationId: 'deletePushSubscription',
+        summary: 'Remove a push subscription — owned rows only',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
+      },
+    },
+    '/api/push/status': {
+      get: {
+        tags: ['Notifications'], operationId: 'getPushStatus',
+        summary: 'Whether web push is configured (VAPID public key present) for this platform',
+        responses: { 200: { description: 'Push configuration status' } },
+      },
+    },
+    '/api/alerts': {
+      get: {
+        tags: ['Notifications'], operationId: 'listAlerts',
+        summary: 'List triggered alerts for the caller',
+        responses: { 200: { description: 'Alerts' } },
+      },
+    },
+
+    // ── Webhooks ─────────────────────────────────────────────────────────────────
+    '/api/webhooks': {
+      get: {
+        tags: ['Webhooks'], operationId: 'listWebhooks',
+        summary: 'List registered webhook endpoints',
         responses: {
-          200: { description: 'Report payload (JSON default)', content: {
-            'application/json': { schema: { type: 'object', properties: {
-              generatedAt: { type: 'string', format: 'date-time' }, currency: { type: 'string', example: 'USD' }, weeks: { type: 'number', example: 13 },
-              accounts: { type: 'array', items: { type: 'object', properties: {
-                accountId: { type: 'string' }, name: { type: 'string' }, currency: { type: 'string' }, beginning: { type: 'number' },
-                weeks: { type: 'array', items: { type: 'object', properties: { week: { type: 'number' }, weekStart: { type: 'string', format: 'date' }, inflow: { type: 'number' }, outflow: { type: 'number' }, ending: { type: 'number' } } } },
-              } } },
-              totals: { type: 'object', properties: { beginning: { type: 'number' }, ending: { type: 'number' }, inflow: { type: 'number' }, outflow: { type: 'number' } } },
-            } } },
-            'text/csv': { description: 'CSV when format=csv' },
-          } },
-          400: { $ref: '#/components/responses/BadRequest' },
+          200: { description: 'Webhooks', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/Webhook' } }}}},
+        },
+      },
+      post: {
+        tags: ['Webhooks'], operationId: 'createWebhook',
+        summary: 'Register a webhook endpoint',
+        description: 'The `secret` field in the response is shown only once. Store it securely — it is used to verify `X-SweepPro-Signature` on every delivery. Canonical event taxonomy: `sweep.executed` (a sweep executed — success or detected failure), `trade.filled` (a repo trade filled), `settlement.completed` (the daily settlement batch finished), `balance.updated` (an authoritative balance moved — wallet operations, rebased accounts). Legacy aliases (`sweep.completed`, `repo.order.settled`, `wallet.activity`, …) remain accepted and deliverable so existing consumers keep working; new integrations should subscribe to the canonical names.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['url', 'events'],
+            properties: {
+              url:    { type: 'string', format: 'uri', example: 'https://your-app.com/webhooks/sweep' },
+              events: { type: 'array', items: { type: 'string' }, example: ['sweep.executed', 'trade.filled', 'settlement.completed', 'balance.updated'] },
+            },
+          }}},
+        },
+        responses: {
+          201: { description: 'Webhook registered (secret shown once)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Webhook' }}}},
+        },
+      },
+    },
+    '/api/webhooks/{id}': {
+      delete: {
+        tags: ['Webhooks'], operationId: 'deleteWebhook',
+        summary: 'Remove a webhook endpoint',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Deleted' } },
+      },
+      patch: {
+        tags: ['Webhooks'], operationId: 'updateWebhook',
+        summary: 'Pause / resume or change the subscribed events',
+        requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { active: { type: 'boolean' }, events: { type: 'array', items: { type: 'string' } } } } } } },
+        responses: { 200: { description: 'Updated webhook' } },
+      },
+    },
+    '/api/webhooks/{id}/deliveries': {
+      get: {
+        tags: ['Webhooks'], operationId: 'listWebhookDeliveries',
+        summary: 'Delivery history for a webhook endpoint (last 50 attempts)',
+        description: 'Each row records the event, HTTP status, retry count, latency, and final result — used to debug failed deliveries.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Deliveries (newest first)' } },
+      },
+    },
+    '/api/webhooks/{id}/ping': {
+      post: {
+        tags: ['Webhooks'], operationId: 'pingWebhook',
+        summary: 'Send a test ping event to verify the endpoint',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Ping delivery result' } },
+      },
+    },
+    '/api/webhooks/{id}/redeliver/{deliveryId}': {
+      post: {
+        tags: ['Webhooks'], operationId: 'redeliverWebhook',
+        summary: 'Replay a previous delivery with its exact payload',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'deliveryId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: { 200: { description: 'Redelivery result' } },
+      },
+    },
+
+    // ── Partner webhooks ─────────────────────────────────────────────────────
+    '/api/partner/mystocks/webhook': {
+      post: {
+        tags: ['Webhooks'], operationId: 'myStocksWebhook', security: [],
+        summary: 'MyStocks Africa partner webhook receiver',
+        description: 'Inbound event channel for the MyStocks partner integration (orders, KYC updates, market/incident events). Deliveries are authenticated by the `x-mystocks-signature` header — HMAC-SHA256 over the RAW request body keyed by the configured webhook secret. Verified deliveries are deduplicated on the delivery id (24 h window, matching the provider retry schedule) and recorded in the audit ledger. Must be acknowledged with 2xx within 8 seconds.',
+        parameters: [{ name: 'x-mystocks-signature', in: 'header', required: true, schema: { type: 'string' }, description: 'Hex HMAC-SHA256 of the raw body' }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: {
+          200: { description: 'Event accepted (or duplicate suppressed)', content: { 'application/json': { schema: { type: 'object', properties: { received: { type: 'boolean' }, action: { type: 'string', nullable: true } } } } } },
+          400: { description: 'Invalid JSON', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+          403: { description: 'Invalid signature', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
         },
       },
     },
@@ -1807,137 +2170,95 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         },
       },
     },
-    '/api/settlements/daily': {
+
+    // ── Legal documents (public visibility, admin-edited) ─────────────────────
+    '/api/legal-docs': {
       get: {
-        tags: ['Reports'], operationId: 'dailySettlements',
-        summary: 'Daily settlement — aggregate summary + line items',
-        description: 'Stripe-style settlement view for one UTC day: every money event cleared from sweeps (deployment debit, principal settlement credit charged once at the plan fee, interest), wallet ledger operations, and repo trades (maturities, auto-rollover redeployments, fresh deployments). Each line item carries gross, fees, currency, the FX mid used and the FX translation effect; the summary aggregates gross/fees/fx/net in the USD base so `net = gross − fees + fx` holds exactly. The summary always covers the FULL day; line items paginate by cursor (page with `limit`, continue with `cursor = nextCursor` from the previous response) so days with more items than one page keep working.',
-        parameters: [
-          { name: 'date', in: 'query', schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-13' }, description: 'UTC settlement date (default: today)' },
-          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 2000, default: 500 }, description: 'Line-item page size. The summary is never affected by pagination.' },
-          { name: 'cursor', in: 'query', schema: { type: 'string' }, description: 'Opaque pagination cursor — the nextCursor value from the previous page; omit for the first page.' },
-        ],
+        tags: ['Legal'], operationId: 'listLegalDocs',
+        summary: 'List administrable legal documents',
+        description: 'Doc ids the /legal/* pages serve, each flagged when an admin-authored override exists.',
         responses: {
-          200: { description: 'Daily settlement report', content: {
-            'application/json': { schema: { type: 'object', properties: {
-              date: { type: 'string', format: 'date' }, generatedAt: { type: 'string', format: 'date-time' }, baseCurrency: { type: 'string', example: 'USD' },
-              summary: { type: 'object', properties: {
-                gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' },
-                credits: { type: 'number' }, debits: { type: 'number' },
-                itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
-              } },
-              items: { type: 'array', items: { type: 'object', properties: {
-                id: { type: 'string' }, source: { type: 'string', enum: ['sweep', 'wallet', 'repo'] }, type: { type: 'string' }, description: { type: 'string' },
-                direction: { type: 'string', enum: ['credit', 'debit'] }, gross: { type: 'number' }, fees: { type: 'number' }, net: { type: 'number' },
-                currency: { type: 'string' }, fxRate: { type: 'number' }, netUsd: { type: 'number' }, fxImpact: { type: 'number' }, at: { type: 'string', format: 'date-time' },
-              } } },
-              itemCap: { type: 'number', example: 500 },
-              itemTotal: { type: 'number', description: 'Total line items in the day — may exceed items.length while more pages remain' },
-              nextCursor: { type: 'string', nullable: true, description: 'Cursor for the next item page; absent/empty when this page is the last' },
-              fx: { type: 'object', properties: { source: { type: 'string', enum: ['live', 'baseline'] }, fetchedAt: { type: 'string', format: 'date-time' }, provider: { type: 'string' } } },
-            } } },
-          } },
-          400: { $ref: '#/components/responses/BadRequest' },
+          200: { description: ' legal-doc overview', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, hasCustom: { type: 'boolean' } } } } } } },
         },
       },
     },
-    '/api/settlements/range': {
+    '/api/legal-docs/{id}': {
       get: {
-        tags: ['Reports'], operationId: 'settlementsRange',
-        summary: 'Settlements range — per-day rollups (week/month chart feed)',
-        description: 'One aggregate summary per UTC day across an inclusive date range, plus the range totals. Each day\'s rollup uses the same gross/fees/fx/net math as the daily endpoint (and matches that day\'s summary exactly); empty days are included and zeroed so chart series stay aligned. Days beyond the 120-day cap are rejected — page week/month views instead. With `project=1`, pending sweeps and open repo trades whose expected settlement falls after `to` are appended as `projected: true` days (forward-looking maturity forecasts, kept out of `totals` and reported in `projectedTotals`). Scope: settlements read.',
-        parameters: [
-          { name: 'from', in: 'query', required: true, schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-01' }, description: 'First UTC day (inclusive)' },
-          { name: 'to', in: 'query', required: true, schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-31' }, description: 'Last UTC day (inclusive); must be ≥ from; span ≤ 120 days' },
-          { name: 'project', in: 'query', schema: { type: 'string', enum: ['0', '1'] }, description: '`1` appends forward-looking projected settlement days after `to` (default: history only)' },
-        ],
+        tags: ['Legal'], operationId: 'getLegalDoc',
+        summary: 'Get one legal document (title/updated overrides and the admin-authored markdown body)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'terms' } }],
         responses: {
-          200: { description: 'Range rollup', content: {
-            'application/json': { schema: { type: 'object', properties: {
-              from: { type: 'string', format: 'date' }, to: { type: 'string', format: 'date' }, generatedAt: { type: 'string', format: 'date-time' }, baseCurrency: { type: 'string', example: 'USD' },
-              maxDays: { type: 'number', example: 120 },
-              days: { type: 'array', description: 'Ascending, one entry per inclusive day; with project=1 projected forecast days append afterwards', items: { type: 'object', properties: {
-                date: { type: 'string', format: 'date' },
-                projected: { type: 'boolean', description: 'True for forward-looking maturity forecasts (never for cleared history)' },
-                summary: { type: 'object', properties: {
-                  gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' }, credits: { type: 'number' }, debits: { type: 'number' },
-                  itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
-                  bySource: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' } } },
-                } },
-              } } },
-              totals: { type: 'object', description: 'Σ of all day summaries — net = gross − fees + fx holds', properties: {
-                gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' }, credits: { type: 'number' }, debits: { type: 'number' },
-                itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
-                bySource: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' } } },
-              } },
-              projectedTotals: { type: 'object', nullable: true, description: 'Σ of the projected days (present only with project=1 and pending positions exist)', properties: {
-                gross: { type: 'number' }, fees: { type: 'number' }, fx: { type: 'number' }, net: { type: 'number' }, credits: { type: 'number' }, debits: { type: 'number' },
-                itemCounts: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' }, total: { type: 'number' } } },
-                bySource: { type: 'object', properties: { sweep: { type: 'number' }, wallet: { type: 'number' }, repo: { type: 'number' } } },
-              } },
-              fx: { type: 'object', properties: { source: { type: 'string', enum: ['live', 'baseline'] }, fetchedAt: { type: 'string', format: 'date-time' }, provider: { type: 'string' } } },
-            } } },
-          } },
-          400: { $ref: '#/components/responses/BadRequest' },
-        },
-      },
-    },
-    '/api/settlements/daily.csv': {
-      get: {
-        tags: ['Reports'], operationId: 'dailySettlementsCsv',
-        summary: 'Daily settlement line items — CSV download',
-        description: 'Whole-day settlement line items as an RFC 4180 CSV attachment (sweeppro-settlements-<date>.csv). Same gross/fees/net/FX arithmetic as /api/settlements/daily — every row satisfies net = gross − fees and netUsd = net × fxRate — but the file is a dataset: no pagination, rows run oldest → newest chronologically. Carries the date, timestamp, source, type, description, direction, currency, gross, fees, net, fxRate and netUsd of each item.',
-        parameters: [
-          { name: 'date', in: 'query', schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', example: '2026-10-13' }, description: 'UTC settlement date (default: today)' },
-        ],
-        responses: {
-          200: { description: 'CSV file attachment', content: {
-            'text/csv': { schema: { type: 'string' } },
-          } },
-          400: { $ref: '#/components/responses/BadRequest' },
-        },
-      },
-    },
-    '/api/repo/trades': {
-      get: {
-        tags: ['Repo'], operationId: 'listRepoTrades',
-        summary: 'Own repo trades (open + matured)',
-        description: 'Every repo trade belonging to the caller, newest first. Trades carry autoRollover (policy), rolloverCount and rolledIntoTradeId (chain of rolls). Scope: `read:repo`.',
-        responses: { 200: { description: 'Trades', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } } },
-      },
-    },
-    '/api/repo/trades/{id}/rollover': {
-      patch: {
-        tags: ['Repo'], operationId: 'setAutoRollover',
-        summary: 'Flip the auto-rollover policy on an open trade',
-        description: 'When the trade matures, the daily settlement job re-places the principal plus interest into a fresh trade at the live reference rate (enabled) or returns the funds (disabled). Applies at next maturity; the follow-on roll inherits the policy — disable it on the latest open trade to stop the chain. Scope: `execute:repo.orders`.',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['autoRollover'], properties: { autoRollover: { type: 'boolean' } } } } } },
-        responses: {
-          200: { description: 'Updated trade', content: { 'application/json': { schema: { type: 'object' } } } },
-          400: { $ref: '#/components/responses/BadRequest' },
-          404: { $ref: '#/components/responses/NotFound' },
-        },
-      },
-    },
-    '/api/repo/rollovers/upcoming': {
-      get: {
-        tags: ['Repo'], operationId: 'listUpcomingRollovers',
-        summary: 'Upcoming auto-rollover events',
-        description: 'Open trades of the caller with autoRollover enabled, soonest maturity first, capped at 20. Each row carries the projected rolled amount (principal + accrued interest — the same formula the settlement job applies), days-until-maturity and the roll-chain depth. Powers the dashboard\'s upcoming-rolls card. Scope: `read:repo`.',
-        responses: {
-          200: { description: 'Upcoming rolls', content: { 'application/json': { schema: { type: 'object', properties: {
-            asOf: { type: 'string', format: 'date-time' },
-            upcoming: { type: 'array', items: { type: 'object', properties: {
-              tradeId: { type: 'string' }, providerId: { type: 'string' }, currency: { type: 'string' },
-              amount: { type: 'number' }, ratePct: { type: 'number' }, interestAmount: { type: 'number' },
-              rolledAmount: { type: 'number' }, maturityDate: { type: 'string', format: 'date' },
-              daysUntil: { type: 'number' }, rolloverCount: { type: 'number' }, openDate: { type: 'string', format: 'date' },
-            } } },
-            totals: { type: 'object', properties: {
-              count: { type: 'number' }, nextMaturityDate: { type: 'string', format: 'date' }, nextMaturityAmount: { type: 'number' },
-            } },
+          200: { description: 'Legal document state', content: { 'application/json': { schema: { type: 'object', properties: {
+            id: { type: 'string' }, title: { type: 'string', nullable: true }, updated: { type: 'string', nullable: true },
+            body: { type: 'string' }, hasCustom: { type: 'boolean' },
           } } } } },
+          404: { description: 'Unknown legal document id' },
         },
+      },
+    },
+
+    // ── OAuth 2.0 provider (third-party apps authenticate users via SweepPro) ─
+    '/api/oauth/clients': {
+      get: {
+        tags: ['OAuth'], operationId: 'listOAuthClients',
+        summary: 'List my registered OAuth applications',
+        responses: { 200: { description: 'OAuth clients' } },
+      },
+      post: {
+        tags: ['OAuth'], operationId: 'registerOAuthClient',
+        summary: 'Register an OAuth 2.0 application',
+        description: 'Returns the client secret exactly once. Use authorization-code flow with PKCE against /oauth/authorize + /oauth/token.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name', 'redirectUris'], properties: {
+          name: { type: 'string', example: 'My treasury dashboard' },
+          redirectUris: { type: 'array', items: { type: 'string', format: 'uri' } },
+          scopes: { type: 'array', items: { type: 'string' }, example: ['read:accounts', 'read:sweeps'] },
+          website: { type: 'string' }, description: { type: 'string' },
+        } } } } },
+        responses: { 201: { description: 'Client created (clientSecret shown once)' } },
+      },
+    },
+    '/oauth/authorize': {
+      get: {
+        tags: ['OAuth'], operationId: 'oauthAuthorize', security: [],
+        summary: 'OAuth authorization endpoint (consent screen)',
+        description: 'Redirect a user\'s browser here with response_type=code, client_id, redirect_uri, scope and state. On approval SweepPro redirects back with ?code=. PKCE: also pass code_challenge=S256(code_verifier).',
+        parameters: [
+          { name: 'client_id', in: 'query', required: true, schema: { type: 'string' } },
+          { name: 'redirect_uri', in: 'query', required: true, schema: { type: 'string' } },
+          { name: 'response_type', in: 'query', required: true, schema: { type: 'string', example: 'code' } },
+          { name: 'scope', in: 'query', schema: { type: 'string' } },
+          { name: 'state', in: 'query', schema: { type: 'string' } },
+          { name: 'code_challenge', in: 'query', schema: { type: 'string' } },
+          { name: 'code_challenge_method', in: 'query', schema: { type: 'string', enum: ['S256', 'plain'] } },
+        ],
+        responses: { 200: { description: 'Consent page (HTML)' } },
+      },
+    },
+    '/oauth/token': {
+      post: {
+        tags: ['OAuth'], operationId: 'oauthToken', security: [],
+        summary: 'OAuth token endpoint — authorization_code / refresh_token grants',
+        description: 'Exchange an authorization code (+ optional code_verifier) or rotate a refresh token for a new access/refresh pair. Returns an opaque Bearer access token valid for 60 minutes.',
+        requestBody: { required: true, content: { 'application/x-www-form-urlencoded': { schema: { type: 'object', required: ['grant_type', 'client_id'], properties: {
+          grant_type: { type: 'string', enum: ['authorization_code', 'refresh_token'] },
+          client_id: { type: 'string' }, client_secret: { type: 'string' },
+          code: { type: 'string' }, redirect_uri: { type: 'string' },
+          code_verifier: { type: 'string' }, refresh_token: { type: 'string' },
+        } } } } },
+        responses: { 200: { description: 'Token response', content: { 'application/json': { schema: { type: 'object', properties: {
+          access_token: { type: 'string' }, token_type: { type: 'string', example: 'Bearer' },
+          expires_in: { type: 'number' }, refresh_token: { type: 'string' }, scope: { type: 'string' },
+        } } } } } },
+      },
+    },
+    '/oauth/userinfo': {
+      get: {
+        tags: ['OAuth'], operationId: 'oauthUserinfo', security: [],
+        summary: 'Current user profile for a valid access token',
+        description: 'Call with `Authorization: Bearer <access_token>` to resolve who is authenticated.',
+        responses: { 200: { description: 'User profile', content: { 'application/json': { schema: { type: 'object', properties: {
+          sub: { type: 'string' }, name: { type: 'string' }, email: { type: 'string' }, organization: { type: 'string' }, scope: { type: 'string' },
+        } } } } } },
       },
     },
     '/api/scopes': {
@@ -1995,71 +2316,64 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
         responses: { 204: { description: 'Revoked' }, 404: { description: 'Not found' } },
       },
     },
-    '/api/fx/status': {
+    '/api/changelog': {
       get: {
-        tags: ['FX'], operationId: 'fxStatus',
-        summary: 'FX provider integration status',
-        description: 'Which provider prices FX rates right now (executive provider when credentials are configured, reference-mid fallback otherwise), rate freshness and currency coverage.',
-        responses: {
-          200: { description: 'Status', content: { 'application/json': { schema: { type: 'object', properties: {
-            source: { type: 'string', enum: ['live', 'baseline'] }, fetchedAt: { type: 'string', format: 'date-time' },
-            currencies: { type: 'number' }, provider: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, mode: { type: 'string', enum: ['live', 'reference'] }, configured: { type: 'boolean' }, envVars: { type: 'array', items: { type: 'string' } } } },
-          } } } } },
-        },
+        tags: ['Developers'], operationId: 'getChangelog',
+        summary: 'API changelog (this document, as JSON)',
+        responses: { 200: { description: 'Versioned change entries' } },
       },
     },
-    '/api/reports/templates': {
+    '/api/developer/usage': {
       get: {
-        tags: ['Reports'], operationId: 'listReportTemplates',
-        summary: 'List available report templates',
-        responses: { 200: { description: 'Templates', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } }}}},
+        tags: ['Developers'], operationId: 'getDeveloperUsage',
+        summary: 'API-key usage analytics for the caller',
+        responses: { 200: { description: 'Usage stats' } },
       },
     },
-    '/api/reports/delivery/history': {
+    '/api/approvals/policy': {
       get: {
-        tags: ['Reports'], operationId: 'getReportDeliveryHistory',
-        summary: 'Report delivery history (scheduled branded-PDF deliveries)',
-        description: 'Newest-first ledger of scheduled report deliveries for the caller: timestamp, recipients, PDF size and sent/failed status.',
-        responses: { 200: { description: 'Delivery records', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: {
-          at: { type: 'string', format: 'date-time' },
-          frequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'] },
-          template: { type: 'string' },
-          recipients: { type: 'array', items: { type: 'string' } },
-          pdfSizeBytes: { type: 'number' },
-          status: { type: 'string', enum: ['sent', 'failed'] },
-          error: { type: 'string' },
-        } } }}}}},
+        tags: ['Settings'], operationId: 'getApprovalPolicy',
+        summary: 'Approval policy — delegated approver emails',
+        responses: { 200: { description: 'Delegates' } },
       },
     },
-    '/api/reports/generate': {
+    '/api/approvals/policy/delegates': {
+      put: {
+        tags: ['Settings'], operationId: 'setApprovalDelegates',
+        summary: 'Replace the delegated approver email list (max 10)',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['emails'], properties: {
+          emails: { type: 'array', items: { type: 'string', format: 'email' } },
+        } } } } },
+        responses: { 200: { description: 'Updated delegates' }, 400: { description: 'Invalid body' } },
+      },
+    },
+    '/api/approvals/bulk-decision': {
       post: {
-        tags: ['Reports'], operationId: 'generateReport',
-        summary: 'Generate a report',
-        requestBody: {
-          required: true,
-          content: { 'application/json': { schema: {
-            type: 'object', required: ['templateId'],
-            properties: {
-              templateId: { type: 'string', enum: ['daily', 'monthly', 'tax', 'compliance'] },
-              from:       { type: 'string', format: 'date' },
-              to:         { type: 'string', format: 'date' },
-            },
-          }}},
-        },
-        responses: { 201: { description: 'Report generated', content: { 'application/json': { schema: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, content: { type: 'string' } } } }}}},
+        tags: ['Settings'], operationId: 'bulkApprovalDecision',
+        summary: 'Bulk approve/reject up to 100 pending approvals',
+        description: 'Separation of duties is enforced per item — the requester cannot decide their own request, and only the org owner or delegated approver may act.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['ids', 'decision'], properties: {
+          ids: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+          decision: { type: 'string', enum: ['approve', 'reject'] },
+          note: { type: 'string' },
+        } } } } },
+        responses: { 200: { description: 'Per-item results with processed/ok counts' }, 400: { description: 'Invalid body' } },
       },
     },
-    '/api/reports/{id}/pdf': {
+    '/api/users/directory': {
       get: {
-        tags: ['Reports'], operationId: 'downloadReportPdf',
-        summary: 'Download a generated report as a PDF file',
-        description: 'Serves the persisted PDF bytes (stored in KV at generation time) as an attachment. Returns 404 when the report is unknown or was generated before PDF persistence existed.',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: {
-          200: { description: 'PDF file', content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } } },
-          401: { description: 'Unauthenticated' },
-          404: { description: 'Report or PDF not found' },
-        },
+        tags: ['Settings'], operationId: 'searchUserDirectory',
+        summary: 'Search the platform user directory (for people pickers)',
+        description: 'Minimal-PII directory of other platform users (id, name, email, role, organization). Powers the Messages people picker and team selectors; excludes the caller and never exposes financial data.',
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string' }, description: 'Case-insensitive substring match on name, email, or organization' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
+        ],
+        responses: { 200: { description: 'Directory page', content: { 'application/json': { schema: { type: 'object', properties: {
+          data: { type: 'array', items: { type: 'object', properties: {
+            id: { type: 'string' }, name: { type: 'string' }, email: { type: 'string' }, role: { type: 'string' }, organization: { type: 'string' }, status: { type: 'string' },
+          } } }, hasMore: { type: 'boolean' },
+        } } } } } },
       },
     },
 
@@ -2078,321 +2392,6 @@ surface to \`/api\`, which remains as a deprecated-but-working alias.
       },
     },
 
-    // ── Waitlist (maintenance mode) ──────────────────────────────────────────
-    '/api/waitlist': {
-      post: {
-        tags: ['Platform'], operationId: 'joinWaitlist', security: [],
-        summary: 'Join the launch waitlist (used while PUBLIC_MAINTENANCE is on)',
-        description: 'Public endpoint that records an email for the launch waitlist. Deduplicated by email — a repeat submission returns 200 with alreadyRegistered instead of an error. Rate-limited to 5 requests per 10 minutes per IP. When maintenance mode is off the endpoint still accepts signups.',
-        requestBody: {
-          required: true,
-          content: { 'application/json': { schema: {
-            type: 'object', required: ['email'],
-            properties: {
-              email:   { type: 'string', format: 'email', example: 'treasurer@fund.example' },
-              name:    { type: 'string', example: 'Ada Treasurer' },
-              company: { type: 'string', example: 'Acme Capital' },
-            },
-          }}},
-        },
-        responses: {
-          201: { description: 'Added to the waitlist', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' } } } } } },
-          200: { description: 'Already on the waitlist', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' }, alreadyRegistered: { type: 'boolean' } } } } } },
-          400: { description: 'Invalid email', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-          429: { description: 'Rate limit exceeded', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-        },
-      },
-    },
-
-    // ── Partner webhooks ─────────────────────────────────────────────────────
-    '/api/partner/mystocks/webhook': {
-      post: {
-        tags: ['Webhooks'], operationId: 'myStocksWebhook', security: [],
-        summary: 'MyStocks Africa partner webhook receiver',
-        description: 'Inbound event channel for the MyStocks partner integration (orders, KYC updates, market/incident events). Deliveries are authenticated by the `x-mystocks-signature` header — HMAC-SHA256 over the RAW request body keyed by the configured webhook secret. Verified deliveries are deduplicated on the delivery id (24 h window, matching the provider retry schedule) and recorded in the audit ledger. Must be acknowledged with 2xx within 8 seconds.',
-        parameters: [{ name: 'x-mystocks-signature', in: 'header', required: true, schema: { type: 'string' }, description: 'Hex HMAC-SHA256 of the raw body' }],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: {
-          200: { description: 'Event accepted (or duplicate suppressed)', content: { 'application/json': { schema: { type: 'object', properties: { received: { type: 'boolean' }, action: { type: 'string', nullable: true } } } } } },
-          400: { description: 'Invalid JSON', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-          403: { description: 'Invalid signature', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-        },
-      },
-    },
-
-    // ── Wallets & money ledger ────────────────────────────────────────────────
-    '/api/wallets': {
-      get: {
-        tags: ['Wallets'], operationId: 'listWallets',
-        summary: 'List the caller\'s wallets (self-scoped for every role)',
-        description: 'Returns only the authenticated user\'s wallets. A default USD wallet is provisioned on first access. There is no cross-user wallet view — liquidity managers and admins see only their own wallets. Every money movement in the app (sweeps, repo trades, MyStocks, BNY wires, wallet ops) is recorded in the wallet transaction ledger.',
-        responses: {
-          200: { description: 'Wallets', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, currency: { type: 'string' }, balance: { type: 'number' },
-            escrowBalance: { type: 'number' }, status: { type: 'string' },
-          } } } } } },
-        },
-      },
-    },
-    '/api/wallet-transactions': {
-      get: {
-        tags: ['Wallets'], operationId: 'listWalletTransactions',
-        summary: 'The caller\'s unified money ledger (newest first)',
-        description: 'Every money movement recorded against the caller\'s wallets: wallet ops (send/receive/convert/escrow/deposit/withdraw) plus ledger events for sweeps (sweep_out, sweep_in, income_in), repo trades (repo_out, repo_in) and venue transfers. Ledger events record history — they never mutate wallet balances directly.',
-        responses: {
-          200: { description: 'Transactions', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } },
-        },
-      },
-    },
-
-    // ── Cash position & alerts ────────────────────────────────────────────────
-    '/api/cash-position': {
-      get: {
-        tags: ['Analytics'], operationId: 'getCashPosition',
-        summary: 'Consolidated cash position across banks, wallets, portfolios and repo',
-        description: 'Totals for available, invested and escrow balances plus a 7-day forecast overlay. Plan feature: `cash_position`.',
-        'x-feature': 'cash_position',
-        responses: { 200: { description: 'Cash position snapshot' }, 403: { description: 'Plan feature disabled' } },
-      },
-    },
-    '/api/alert-rules': {
-      get: {
-        tags: ['Rules'], operationId: 'listAlertRules',
-        summary: 'List the caller\'s alert rules',
-        responses: { 200: { description: 'Alert rules' } },
-      },
-      post: {
-        tags: ['Rules'], operationId: 'createAlertRule',
-        summary: 'Create an alert rule (plan feature: alerts_engine)',
-        description: 'Triggers: balance threshold, sweep failure, rate move, large transaction.',
-        'x-feature': 'alerts_engine',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { 201: { description: 'Created' }, 400: { description: 'Validation error' } },
-      },
-    },
-    '/api/alert-rules/{id}': {
-      patch: {
-        tags: ['Rules'], operationId: 'updateAlertRule',
-        summary: 'Update an alert rule — owned rows only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Updated' }, 404: { description: 'Not found' } },
-      },
-      delete: {
-        tags: ['Rules'], operationId: 'deleteAlertRule',
-        summary: 'Delete an alert rule — owned rows only',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 204: { description: 'Removed' }, 404: { description: 'Not found' } },
-      },
-    },
-    '/api/alerts': {
-      get: {
-        tags: ['Notifications'], operationId: 'listAlerts',
-        summary: 'List triggered alerts for the caller',
-        responses: { 200: { description: 'Alerts' } },
-      },
-    },
-
-    // ── Approvals (maker/checker) ─────────────────────────────────────────────
-    '/api/approvals': {
-      get: {
-        tags: ['Payments'], operationId: 'listApprovals',
-        summary: 'List dual-authorization requests visible to the caller',
-        responses: { 200: { description: 'Approval requests' } },
-      },
-      post: {
-        tags: ['Payments'], operationId: 'createApproval',
-        summary: 'Submit an action for dual authorization (plan feature: dual_auth_approvals)',
-        'x-feature': 'dual_auth_approvals',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { 201: { description: 'Queued for approval' }, 400: { description: 'Validation error' } },
-      },
-    },
-    '/api/approvals/settings': {
-      get: {
-        tags: ['Payments'], operationId: 'getApprovalSettings',
-        summary: 'Read the org\'s dual-authorization policy (threshold, delegates)',
-        responses: { 200: { description: 'Approval policy' } },
-      },
-      patch: {
-        tags: ['Payments'], operationId: 'updateApprovalSettings',
-        summary: 'Update the dual-authorization policy',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { 200: { description: 'Updated' } },
-      },
-    },
-    '/api/approvals/{id}/decision': {
-      post: {
-        tags: ['Payments'], operationId: 'decideApproval',
-        summary: 'Approve or reject a pending request (separation of duties enforced)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['decision'], properties: { decision: { type: 'string', enum: ['approved', 'rejected'] }, note: { type: 'string' } } } } } },
-        responses: { 200: { description: 'Decided' }, 403: { description: 'Requester cannot self-approve / not an approver' }, 409: { description: 'Already decided or expired' } },
-      },
-    },
-    '/api/approvals/{id}/execute': {
-      post: {
-        tags: ['Payments'], operationId: 'executeApproval',
-        summary: 'Execute an approved request exactly once',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Executed' }, 409: { description: 'Not approved or already executed' } },
-      },
-    },
-
-    // ── Beneficiaries ─────────────────────────────────────────────────────────
-    '/api/beneficiaries': {
-      get: {
-        tags: ['Payments'], operationId: 'listBeneficiaries',
-        summary: 'List the caller\'s address-book beneficiaries (plan feature: beneficiary_directory)',
-        'x-feature': 'beneficiary_directory',
-        responses: { 200: { description: 'Beneficiaries' } },
-      },
-      post: {
-        tags: ['Payments'], operationId: 'createBeneficiary',
-        summary: 'Add a beneficiary — owned rows only',
-        'x-feature': 'beneficiary_directory',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { 201: { description: 'Created' }, 400: { description: 'Validation error' } },
-      },
-    },
-
-    // ── Platform surface ──────────────────────────────────────────────────────
-    '/api/features': {
-      get: {
-        tags: ['Platform'], operationId: 'getFeatures',
-        summary: 'Feature-flag registry for the caller\'s plan',
-        description: 'Returns every registry key with its enabled state for the caller\'s plan tier. Disabled features return 403 `PLAN_FEATURE_DISABLED` when invoked.',
-        responses: { 200: { description: 'Feature map' } },
-      },
-    },
-    '/api/changelog': {
-      get: {
-        tags: ['Developers'], operationId: 'getChangelog',
-        summary: 'API changelog (this document, as JSON)',
-        responses: { 200: { description: 'Versioned change entries' } },
-      },
-    },
-    '/api/audit': {
-      get: {
-        tags: ['Platform'], operationId: 'listAuditLog',
-        summary: 'The caller\'s hash-chained audit ledger entries',
-        responses: { 200: { description: 'Audit entries' } },
-      },
-    },
-    '/api/audit/export': {
-      get: {
-        tags: ['Platform'], operationId: 'exportAuditLog',
-        summary: 'Plain-text export of the caller\'s audit ledger',
-        responses: { 200: { description: 'text/plain audit export' } },
-      },
-    },
-    '/api/billing': {
-      get: {
-        tags: ['Payments'], operationId: 'getBilling',
-        summary: 'Current plan, fees and billing status',
-        responses: { 200: { description: 'Billing state' } },
-      },
-    },
-    '/api/billing/plan': {
-      post: {
-        tags: ['Payments'], operationId: 'changePlan',
-        summary: 'Change the subscription plan',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['planId'], properties: { planId: { type: 'string' } } } } } },
-        responses: { 200: { description: 'Plan changed' }, 400: { description: 'Unknown plan' } },
-      },
-    },
-    '/api/developer/usage': {
-      get: {
-        tags: ['Developers'], operationId: 'getDeveloperUsage',
-        summary: 'API-key usage analytics for the caller',
-        responses: { 200: { description: 'Usage stats' } },
-      },
-    },
-    '/api/monitor': {
-      get: {
-        tags: ['Dashboard'], operationId: 'getMonitor',
-        summary: 'Portfolio health monitor feed for the caller',
-        responses: { 200: { description: 'Monitor data' } },
-      },
-    },
-    '/api/ai/suggestions': {
-      get: {
-        tags: ['Analytics'], operationId: 'listAiSuggestions',
-        summary: 'List AI-generated optimization suggestions',
-        responses: { 200: { description: 'Suggestions' } },
-      },
-    },
-
-    // ── Reports & exports ─────────────────────────────────────────────────────
-    '/api/rules/preview': {
-      post: {
-        tags: ['Rules'], operationId: 'previewRule',
-        summary: 'Projected annual interest for a candidate sweep threshold',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { 200: { description: 'Projection' } },
-      },
-    },
-    '/api/export/{dataset}.csv': {
-      get: {
-        tags: ['Reports'], operationId: 'exportDataset',
-        summary: 'CSV export of a caller-scoped dataset (plan feature: csv_exports)',
-        description: 'Datasets: wallet-transactions, sweeps, audit, repo-ledger, beneficiaries. `beneficiaries` also has a dedicated `/api/export/beneficiaries.csv` route.',
-        'x-feature': 'csv_exports',
-        parameters: [{ name: 'dataset', in: 'path', required: true, schema: { type: 'string', enum: ['wallet-transactions', 'sweeps', 'audit', 'repo-ledger', 'beneficiaries'] } }],
-        responses: { 200: { description: 'text/csv export' }, 403: { description: 'Plan feature disabled' }, 404: { description: 'Unknown dataset' } },
-      },
-    },
-    '/api/repo/settlement-calendar': {
-      get: {
-        tags: ['Repo'], operationId: 'repoSettlementCalendar',
-        summary: 'Upcoming repo maturities and 30-day settlement history',
-        responses: { 200: { description: 'Settlement calendar' } },
-      },
-    },
-    '/api/reports/history': {
-      get: {
-        tags: ['Reports'], operationId: 'listReportHistory',
-        summary: 'Generated report history for the caller',
-        responses: { 200: { description: 'Report history' } },
-      },
-    },
-    '/api/reports/delivery': {
-      get: {
-        tags: ['Reports'], operationId: 'getReportDelivery',
-        summary: 'Report delivery schedule/preferences',
-        responses: { 200: { description: 'Delivery settings' } },
-      },
-      patch: {
-        tags: ['Reports'], operationId: 'updateReportDelivery',
-        summary: 'Update report delivery schedule/preferences',
-        responses: { 200: { description: 'Updated' } },
-      },
-    },
-    '/api/integrations/mine/connect': {
-      post: {
-        tags: ['Integrations'], operationId: 'connectMyIntegration',
-        summary: 'Connect an accounting/market-data integration for the caller',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { 200: { description: 'Connected' }, 400: { description: 'Validation error' } },
-      },
-    },
-    '/api/integrations/mine/disconnect': {
-      post: {
-        tags: ['Integrations'], operationId: 'disconnectMyIntegration',
-        summary: 'Disconnect an integration for the caller',
-        responses: { 200: { description: 'Disconnected' } },
-      },
-    },
-
-    // ── Health ───────────────────────────────────────────────────────────────
-    '/health': {
-      get: {
-        tags: [], operationId: 'healthCheck', security: [],
-        summary: 'API health check',
-        responses: {
-          200: { description: 'Healthy', content: { 'application/json': { schema: { type: 'object', properties: { status: { type: 'string', example: 'ok' }, uptime: { type: 'number' }, timestamp: { type: 'string', format: 'date-time' } } }}}},
-        },
-      },
-    },
   },
 };
 
@@ -2433,7 +2432,7 @@ const PUBLIC_DENY_PATHS = new Set([
   '/api/billing/stripe/webhook',   // inbound billing webhook
   '/api/verification/didit/callback', // inbound KYC provider callback
 ]);
-const INTERNAL_TAGS = ['Admin'];
+const INTERNAL_TAGS = ['Admin', 'MCP', 'AI', 'Compliance'];
 
 function partitionPaths(paths: AnyRecord): { publicPaths: AnyRecord; internalOnlyPaths: AnyRecord } {
   const publicPaths: AnyRecord = {};
@@ -2481,7 +2480,7 @@ const managerOps: AnyRecord = {
 const adminOps: AnyRecord = {
   '/api/admin/legal-docs/{id}': {
     patch: {
-      tags: ['Admin'], operationId: 'updateLegalDoc',
+      tags: ['Legal', 'Admin'], operationId: 'updateLegalDoc',
       summary: 'Admin-edit a legal document (CMS for the /legal/* pages)',
       description: 'Patch the title, updated stamp and/or markdown body. An EMPTY body reverts that page to the built-in default legal text. Audited (`legal_doc.updated`).',
       security: [{ BearerAuth: [] }],
@@ -2500,10 +2499,10 @@ const adminOps: AnyRecord = {
   '/api/admin/audit': { get: { tags: ['Admin'], operationId: 'listAuditLog', summary: 'Hash-chained audit ledger (all users)', responses: { 200: { description: 'Audit entries' } } } },
   '/api/admin/audit/events': { get: { tags: ['Admin'], operationId: 'listAuditEvents', summary: 'Paginated audit event feed with derived category/status (admin Audit Trail table)', parameters: [{ name: 'category', in: 'query', schema: { type: 'string' } }, { name: 'status', in: 'query', schema: { type: 'string' } }, { name: 'cursor', in: 'query', schema: { type: 'string' } }, { name: 'limit', in: 'query', schema: { type: 'integer' } }], responses: { 200: { description: 'Audit events page' } } } },
   '/api/admin/audit/export': { get: { tags: ['Admin'], operationId: 'exportAuditLog', summary: 'Plain-text export of the full audit ledger', responses: { 200: { description: 'text/plain audit export' } } } },
-  '/api/admin/onboarding': { get: { tags: ['Admin'], operationId: 'listOnboardingCases', summary: 'KYC/KYB queue with application + user details', responses: { 200: { description: 'Onboarding cases' } } } },
+  '/api/admin/onboarding': { get: { tags: ['Compliance', 'Admin'], operationId: 'listOnboardingCases', summary: 'KYC/KYB queue with application + user details', responses: { 200: { description: 'Onboarding cases' } } } },
     '/api/admin/onboarding/{id}/bank-confirm': {
       post: {
-        tags: ['Admin'], operationId: 'confirmOnboardingBank',
+        tags: ['Compliance', 'Admin'], operationId: 'confirmOnboardingBank',
         summary: 'Manually confirm bank account control for an onboarding case',
         description: 'Compliance confirms ownership/control of the applicant\'s bank account when provider verification is unavailable. Marks the linked bank account verified, records a passed bank-deposit check, and auto-approves tier-1 applications still in bank_verification.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
@@ -2518,7 +2517,7 @@ const adminOps: AnyRecord = {
     },
     '/api/admin/onboarding/{id}/rescreen': {
       post: {
-        tags: ['Admin'], operationId: 'rescreenOnboarding',
+        tags: ['Compliance', 'Admin'], operationId: 'rescreenOnboarding',
         summary: 'Re-run rules-based AML screening on a stored onboarding application',
         description: 'Re-evaluates sanctions/PEP/adverse-media watchlist matching against the stored application data — used after requesting information or when watchlists are updated.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
@@ -2532,7 +2531,7 @@ const adminOps: AnyRecord = {
     },
     '/api/admin/report-deliveries': {
       get: {
-        tags: ['Admin'], operationId: 'getAdminReportDeliveries',
+        tags: ['Reports', 'Admin'], operationId: 'getAdminReportDeliveries',
         summary: 'Per-user report-delivery overview (platform-wide)',
         description: 'Single-admin reference for the report delivery cron: each user\'s schedule state and last 10 delivery attempts (timestamp, recipients, PDF size, status).',
         responses: { 200: { description: 'Per-user delivery overviews', content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: {
@@ -2547,7 +2546,7 @@ const adminOps: AnyRecord = {
     },
     '/api/admin/report-deliveries/{userId}/redeliver': {
       post: {
-        tags: ['Admin'], operationId: 'redeliverReport',
+        tags: ['Reports', 'Admin'], operationId: 'redeliverReport',
         summary: 'Manually re-deliver a FAILED scheduled report from the history ledger',
         description: 'Regenerates the failed report fresh against the failed attempt\'s original frequency window and recipients (the failed PDF was never stored), recovers the template intent from the recorded name when possible, sends immediately with the retry-with-backoff machinery bypassed, and appends one delivery-history record (`(manual redelivery)` template suffix). Audited.',
         parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'string' } }],
@@ -2564,18 +2563,15 @@ const adminOps: AnyRecord = {
         },
       },
     },
-    '/api/admin/global-settings': {
-    get: { tags: ['Admin'], operationId: 'getGlobalSettings', summary: 'Read platform-wide settings', responses: { 200: { description: 'Global settings' } } },
-    patch: { tags: ['Admin'], operationId: 'updateGlobalSettings', summary: 'Update platform-wide settings (branding, security, limits)', responses: { 200: { description: 'Updated settings' } } },
-  },
-  '/api/admin/config': {
-    get: { tags: ['Admin'], operationId: 'getSystemConfig', summary: 'System configuration + feature flags', responses: { 200: { description: 'System config' } } },
-    patch: { tags: ['Admin'], operationId: 'updateSystemConfig', summary: 'Update system-wide limits and processing rules', responses: { 200: { description: 'Updated config' } } },
-  },
-  '/api/admin/health': { get: { tags: ['Admin'], operationId: 'getPlatformHealth', summary: 'Service health, error rate, and uptime series', responses: { 200: { description: 'Health data' } } } },
+  // NOTE: platform system-settings endpoints (GET/PATCH /api/admin/settings,
+  // GET/PATCH /api/admin/global-settings, GET/PATCH /api/admin/config,
+  // PATCH …/config/flags/:id, POST …/test/email|sms, PUT/DELETE
+  // …/integrations/{provider}/config, POST …/integrations/{provider}/test)
+  // are intentionally undocumented — managed through the admin UI, not the API.
+  '/api/admin/health': { get: { tags: ['Platform', 'Admin'], operationId: 'getPlatformHealth', summary: 'Service health, error rate, and uptime series', responses: { 200: { description: 'Health data' } } } },
   '/api/admin/smtp-health': {
     get: {
-      tags: ['Admin', 'Integrations'], operationId: 'getSmtpHealth',
+      tags: ['Integrations', 'Admin'], operationId: 'getSmtpHealth',
       summary: 'SMTP transport health (provider, endpoint, credentials, last verify)',
       description: 'Effective outbound-email transport state for the admin Health panel: named provider preset, endpoint (host/port/TLS), whether SMTP credentials are PRESENT (boolean only — values never leave the process), transport readiness and the last verify handshake result.',
       responses: { 200: { description: 'SMTP health snapshot', content: { 'application/json': { schema: { type: 'object', properties: {
@@ -2592,50 +2588,47 @@ const adminOps: AnyRecord = {
       } } } } } }, // closes: properties, schema, app/json, content, 200, responses
     },
   },
-  '/api/admin/waitlist': { get: { tags: ['Admin'], operationId: 'listWaitlist', summary: 'Export the launch waitlist (maintenance-mode signups)', responses: { 200: { description: 'Waitlist entries' } } } },
-  '/api/admin/compliance': { get: { tags: ['Admin'], operationId: 'getComplianceData', summary: 'Policies, violations, and screening results', responses: { 200: { description: 'Compliance data' } } } },
+  '/api/admin/waitlist': { get: { tags: ['Platform', 'Admin'], operationId: 'listWaitlist', summary: 'Export the launch waitlist (maintenance-mode signups)', responses: { 200: { description: 'Waitlist entries' } } } },
+  '/api/admin/compliance': { get: { tags: ['Compliance', 'Admin'], operationId: 'getComplianceData', summary: 'Policies, violations, and screening results', responses: { 200: { description: 'Compliance data' } } } },
   '/api/admin/roles': {
     get: { tags: ['Admin'], operationId: 'listRoles', summary: 'Role definitions and permissions', responses: { 200: { description: 'Roles' } } },
     post: { tags: ['Admin'], operationId: 'createRole', summary: 'Create a custom role', responses: { 201: { description: 'Created role' } } },
   },
-  '/api/admin/repo/trades': { get: { tags: ['Admin', 'Repo'], operationId: 'listAllRepoTrades', summary: 'Every repo trade across the platform', responses: { 200: { description: 'Trades' } } } },
-  // Provider runtime configuration
-  '/api/admin/integrations/providers': { get: { tags: ['Admin', 'Integrations'], operationId: 'listProviderConfig', summary: 'Provider catalog with configuration + live status', responses: { 200: { description: 'Providers' } } } },
-  '/api/admin/integrations/{provider}/config': {
-    put: { tags: ['Admin', 'Integrations'], operationId: 'saveProviderConfig', summary: 'Save encrypted provider credentials', parameters: [{ name: 'provider', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { values: { type: 'object' } } } } } }, responses: { 200: { description: 'Saved' } } },
-    delete: { tags: ['Admin', 'Integrations'], operationId: 'clearProviderConfig', summary: 'Clear stored provider credentials', parameters: [{ name: 'provider', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Cleared' } } },
-  },
-  '/api/admin/integrations/{provider}/test': { post: { tags: ['Admin', 'Integrations'], operationId: 'testProviderConnection', summary: 'Run a live connectivity test against the provider', parameters: [{ name: 'provider', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Test result' } } } },
+  '/api/admin/repo/trades': { get: { tags: ['Repo', 'Admin'], operationId: 'listAllRepoTrades', summary: 'Every repo trade across the platform', responses: { 200: { description: 'Trades' } } } },
+  // Provider runtime configuration — read-only views stay documented; the
+  // credential write/test probes under …/{provider}/config|test are managed
+  // through the admin UI and intentionally undocumented (see ALLOWED_UNDOCUMENTED).
+  '/api/admin/integrations/providers': { get: { tags: ['Integrations', 'Admin'], operationId: 'listProviderConfig', summary: 'Provider catalog with configuration + live status', responses: { 200: { description: 'Providers' } } } },
   // Platform webhooks
   '/api/admin/webhooks': {
-    get: { tags: ['Admin', 'Webhooks'], operationId: 'listPlatformWebhooks', summary: 'Platform-scoped webhook endpoints', responses: { 200: { description: 'Webhooks' } } },
-    post: { tags: ['Admin', 'Webhooks'], operationId: 'createPlatformWebhook', summary: 'Register a platform webhook for internal events', responses: { 201: { description: 'Created' } } },
+    get: { tags: ['Webhooks', 'Admin'], operationId: 'listPlatformWebhooks', summary: 'Platform-scoped webhook endpoints', responses: { 200: { description: 'Webhooks' } } },
+    post: { tags: ['Webhooks', 'Admin'], operationId: 'createPlatformWebhook', summary: 'Register a platform webhook for internal events', responses: { 201: { description: 'Created' } } },
   },
   '/api/admin/webhooks/{id}': {
-    patch: { tags: ['Admin', 'Webhooks'], operationId: 'updatePlatformWebhook', summary: 'Pause / resume or re-scope a platform webhook', responses: { 200: { description: 'Updated' } } },
-    delete: { tags: ['Admin', 'Webhooks'], operationId: 'deletePlatformWebhook', summary: 'Remove a platform webhook', responses: { 204: { description: 'Deleted' } } },
+    patch: { tags: ['Webhooks', 'Admin'], operationId: 'updatePlatformWebhook', summary: 'Pause / resume or re-scope a platform webhook', responses: { 200: { description: 'Updated' } } },
+    delete: { tags: ['Webhooks', 'Admin'], operationId: 'deletePlatformWebhook', summary: 'Remove a platform webhook', responses: { 204: { description: 'Deleted' } } },
   },
-  '/api/admin/webhooks/{id}/deliveries': { get: { tags: ['Admin', 'Webhooks'], operationId: 'listPlatformWebhookDeliveries', summary: 'Platform webhook delivery history', responses: { 200: { description: 'Deliveries' } } } },
-  '/api/admin/webhooks/{id}/ping': { post: { tags: ['Admin', 'Webhooks'], operationId: 'pingPlatformWebhook', summary: 'Ping a platform webhook endpoint', responses: { 200: { description: 'Ping result' } } } },
-  '/api/admin/provider-key-state': { get: { tags: ['Admin', 'Integrations'], operationId: 'getProviderKeyState', summary: 'Credential-encryption key-ring state across every provider/field (unreadable + pending-migration counts)', responses: { 200: { description: 'Key-ring state report' }, 403: { description: 'Not an admin' } } } },
+  '/api/admin/webhooks/{id}/deliveries': { get: { tags: ['Webhooks', 'Admin'], operationId: 'listPlatformWebhookDeliveries', summary: 'Platform webhook delivery history', responses: { 200: { description: 'Deliveries' } } } },
+  '/api/admin/webhooks/{id}/ping': { post: { tags: ['Webhooks', 'Admin'], operationId: 'pingPlatformWebhook', summary: 'Ping a platform webhook endpoint', responses: { 200: { description: 'Ping result' } } } },
+  '/api/admin/provider-key-state': { get: { tags: ['Integrations', 'Admin'], operationId: 'getProviderKeyState', summary: 'Credential-encryption key-ring state across every provider/field (unreadable + pending-migration counts)', responses: { 200: { description: 'Key-ring state report' }, 403: { description: 'Not an admin' } } } },
   // Manager-domain writes that are admin-only (managers read status, admins attest outcomes)
-  '/api/manager/clients/{id}/kyc/initiate': { post: { tags: ['Admin', 'Compliance'], operationId: 'initiateClientKyc', summary: 'Start a KYC check for a client (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', properties: { provider: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with kycStatus=in_progress' }, 404: { description: 'Client not found' } } } },
-  '/api/manager/clients/{id}/kyc/complete': { post: { tags: ['Admin', 'Compliance'], operationId: 'completeClientKyc', summary: 'Record a KYC outcome (verified/failed) with provider reference (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['result', 'provider'], properties: { result: { type: 'string', enum: ['verified', 'failed'] }, provider: { type: 'string' }, reference: { type: 'string' }, notes: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with updated KYC status' }, 400: { description: 'Invalid payload' }, 404: { description: 'Client not found' } } } },
-  '/api/manager/clients/{id}/aml/screen': { post: { tags: ['Admin', 'Compliance'], operationId: 'screenClientAml', summary: 'Record an AML screening outcome (clear/flagged) (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['result'], properties: { result: { type: 'string', enum: ['clear', 'flagged'] }, notes: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with updated AML status' }, 400: { description: 'Invalid payload' }, 404: { description: 'Client not found' } } } },
+  '/api/manager/clients/{id}/kyc/initiate': { post: { tags: ['Compliance', 'Admin'], operationId: 'initiateClientKyc', summary: 'Start a KYC check for a client (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', properties: { provider: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with kycStatus=in_progress' }, 404: { description: 'Client not found' } } } },
+  '/api/manager/clients/{id}/kyc/complete': { post: { tags: ['Compliance', 'Admin'], operationId: 'completeClientKyc', summary: 'Record a KYC outcome (verified/failed) with provider reference (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['result', 'provider'], properties: { result: { type: 'string', enum: ['verified', 'failed'] }, provider: { type: 'string' }, reference: { type: 'string' }, notes: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with updated KYC status' }, 400: { description: 'Invalid payload' }, 404: { description: 'Client not found' } } } },
+  '/api/manager/clients/{id}/aml/screen': { post: { tags: ['Compliance', 'Admin'], operationId: 'screenClientAml', summary: 'Record an AML screening outcome (clear/flagged) (admin)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['result'], properties: { result: { type: 'string', enum: ['clear', 'flagged'] }, notes: { type: 'string' } } } } } }, responses: { 200: { description: 'Client with updated AML status' }, 400: { description: 'Invalid payload' }, 404: { description: 'Client not found' } } } },
   // ── MCP surface + AI administrator ──
   '/mcp': {
     post: { tags: ['MCP'], operationId: 'mcpRequest', summary: 'MCP Streamable HTTP endpoint (stateless JSON-RPC: tools/list, tools/call)', description: 'Authenticate with an admin JWT or a scoped `mcp_` token. Money-risk tools require the `money:write` scope; AI-admin calls always produce approval requests instead of executing.', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: { 200: { description: 'JSON-RPC response' }, 401: { description: 'Missing/invalid credential' } } },
     get: { tags: ['MCP'], operationId: 'mcpStream', summary: 'MCP GET (405 in stateless mode)', responses: { 405: { description: 'Stateless endpoint — POST only' } } },
     delete: { tags: ['MCP'], operationId: 'mcpDelete', summary: 'MCP session delete (405 in stateless mode)', responses: { 405: { description: 'Stateless endpoint' } } },
   },
-  '/api/admin/mcp-token': { post: { tags: ['Admin', 'MCP'], operationId: 'mintMcpToken', summary: 'Mint an mcp_ system token (raw token returned once)', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { label: { type: 'string' }, scopes: { type: 'array', items: { type: 'string', enum: ['read', 'write', 'money:write', 'admin'] } } } } } } }, responses: { 201: { description: 'Token minted' } } } },
-  '/api/admin/mcp-tokens': { get: { tags: ['Admin', 'MCP'], operationId: 'listMcpTokens', summary: 'List MCP tokens (hashes never exposed)', responses: { 200: { description: 'Tokens' } } } },
-  '/api/admin/mcp-tokens/{id}': { delete: { tags: ['Admin', 'MCP'], operationId: 'revokeMcpToken', summary: 'Revoke an MCP token', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 204: { description: 'Revoked' }, 404: { description: 'Not found' } } } },
-  '/api/admin/ai-approvals': { get: { tags: ['Admin', 'AI'], operationId: 'listAiApprovals', summary: 'AI-admin approval queue (money-movement requests)', parameters: [{ name: 'status', in: 'query', schema: { type: 'string' } }], responses: { 200: { description: 'Approvals' } } } },
-  '/api/admin/ai-approvals/{id}/approve': { post: { tags: ['Admin', 'AI'], operationId: 'approveAiRequest', summary: 'Approve and execute an AI-admin request exactly once', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Executed' }, 409: { description: 'Already decided' } } } },
-  '/api/admin/ai-approvals/{id}/deny': { post: { tags: ['Admin', 'AI'], operationId: 'denyAiRequest', summary: 'Deny an AI-admin request', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Denied' }, 409: { description: 'Already decided' } } } },
-  '/api/admin/ai-actions': { get: { tags: ['Admin', 'AI'], operationId: 'listAiActions', summary: 'AI-administrator action log', parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }], responses: { 200: { description: 'Actions' } } } },
-  '/api/admin/ai-admin/status': { get: { tags: ['Admin', 'AI'], operationId: 'getAiAdminStatus', summary: 'AI administrator service status (enabled, brain, interval)', responses: { 200: { description: 'Status' } } } },
+  '/api/admin/mcp-token': { post: { tags: ['MCP', 'Admin'], operationId: 'mintMcpToken', summary: 'Mint an mcp_ system token (raw token returned once)', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { label: { type: 'string' }, scopes: { type: 'array', items: { type: 'string', enum: ['read', 'write', 'money:write', 'admin'] } } } } } } }, responses: { 201: { description: 'Token minted' } } } },
+  '/api/admin/mcp-tokens': { get: { tags: ['MCP', 'Admin'], operationId: 'listMcpTokens', summary: 'List MCP tokens (hashes never exposed)', responses: { 200: { description: 'Tokens' } } } },
+  '/api/admin/mcp-tokens/{id}': { delete: { tags: ['MCP', 'Admin'], operationId: 'revokeMcpToken', summary: 'Revoke an MCP token', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 204: { description: 'Revoked' }, 404: { description: 'Not found' } } } },
+  '/api/admin/ai-approvals': { get: { tags: ['AI', 'Admin'], operationId: 'listAiApprovals', summary: 'AI-admin approval queue (money-movement requests)', parameters: [{ name: 'status', in: 'query', schema: { type: 'string' } }], responses: { 200: { description: 'Approvals' } } } },
+  '/api/admin/ai-approvals/{id}/approve': { post: { tags: ['AI', 'Admin'], operationId: 'approveAiRequest', summary: 'Approve and execute an AI-admin request exactly once', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Executed' }, 409: { description: 'Already decided' } } } },
+  '/api/admin/ai-approvals/{id}/deny': { post: { tags: ['AI', 'Admin'], operationId: 'denyAiRequest', summary: 'Deny an AI-admin request', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Denied' }, 409: { description: 'Already decided' } } } },
+  '/api/admin/ai-actions': { get: { tags: ['AI', 'Admin'], operationId: 'listAiActions', summary: 'AI-administrator action log', parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }], responses: { 200: { description: 'Actions' } } } },
+  '/api/admin/ai-admin/status': { get: { tags: ['AI', 'Admin'], operationId: 'getAiAdminStatus', summary: 'AI administrator service status (enabled, brain, interval)', responses: { 200: { description: 'Status' } } } },
 };
 
 /** Public developer spec — user + liquidity-manager integration surface. */

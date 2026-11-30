@@ -106,9 +106,6 @@ function liveIfConfigured(providerId: RepoProviderId): boolean {
 /** True when credentials exist for a provider that has NO live REST adapter —
  *  surfaced as 'degraded' so the UI can say "credentials detected, transport
  *  onboarding pending" instead of pretending a connection is live. */
-function credsPresentNoAdapter(providerId: RepoProviderId): boolean {
-  return providerId !== 'bny' && liveIfConfigured(providerId);
-}
 
 /** Refresh connection health from the environment and market-data liveness. */
 export async function syncConnections(): Promise<void> {

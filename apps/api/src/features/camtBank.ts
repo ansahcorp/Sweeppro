@@ -136,7 +136,6 @@ export function parseCamt(xmlText: string): ParsedStatement {
   const statementType = localName(containerKey) === 'BkToCstmAcctRpt' ? 'camt.052' : 'camt.053';
   const container = findFirst(root[containerKey], 'Stmt', 'Rpt') as Record<string, unknown> | undefined;
 
-  const id = findFirst(root, 'Id');
   const ibanRaw = findFirst(container ?? root, 'IBAN');
   const iban = ibanRaw ? textOf(ibanRaw) : null;
   const ccyNode = findFirst(container ?? root, 'Ccy');
@@ -222,10 +221,7 @@ camtRouter.post('/api/bank-statements', authOf, async (req: Aug, res: Response) 
 
   if (parsed.entries.length === 0) return res.status(400).json({ error: 'Statement parsed but contains no entries — refusing to import empty data' });
 
-  // Duplicate-guard: same account + statement type + period + hash set → skip.
-  const fingerprint = crypto.createHash('sha256')
-    .update(`${accountId}|${parsed.statementType}|${parsed.periodStart}|${parsed.periodEnd}|${parsed.entries.map(e => e.hash).join('')}`)
-    .digest('hex');
+  // Duplicate-guard: same account + statement type + period + entry count → skip.
   const dupe = await withDbTimeout(prisma.bankStatement.findFirst({ where: { bankAccountId: accountId, iban: parsed.iban, periodEnd: parsed.periodEnd ? new Date(parsed.periodEnd) : null, entryCount: parsed.entries.length } }).catch(() => null), 'bankStatement dupe');
   if (dupe) return res.status(409).json({ error: 'Duplicate statement (same period and entry count already imported)', existingId: dupe.id });
 

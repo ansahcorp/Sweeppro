@@ -77,7 +77,7 @@ export function Sparkline({ data, dataKey = 'v', positive = true, height = 36 }:
 }
 
 /** Smooth area chart with theme defaults (used across dashboards). */
-export function TrendArea({ data, dataKey, xKey, height = 260, money = true, color = 'rgb(var(--c-accent))' }: {
+export function TrendArea({ data, dataKey, height = 260, money = true, color = 'rgb(var(--c-accent))' }: {
   data: Record<string, number | string>[];
   dataKey: string;
   xKey: string;

@@ -178,7 +178,7 @@ function ReportDeliveryPanel() {
   const redeliver = useMutation({
     mutationFn: ({ userId, at }: { userId: string; at: string }) =>
       api.post<{ ok: boolean; error?: string; template?: string }>('/admin/report-deliveries/' + encodeURIComponent(userId) + '/redeliver', { at }),
-    onSuccess: (r, vars) => {
+    onSuccess: (r, _vars) => {
       setRedelivering('');
       setFlash({ ok: r.ok, message: r.ok ? `Redelivered — ${r.template ?? 'report'} sent` : `Redelivery failed: ${r.error ?? 'unknown'}` });
       qc.invalidateQueries({ queryKey: ['admin-report-deliveries'] });

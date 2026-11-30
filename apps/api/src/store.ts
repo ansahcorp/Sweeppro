@@ -335,7 +335,7 @@ export const PLANS: Plan[] = [
     featureFlags: { predictive_forecasting: true, wallet_operations: true, escrow_holds: true, beneficiary_directory: true, fx_quotes: true, alerts_engine: true, cash_position: true, csv_exports: true, sweep_rules: true, repo_trading: true, repo_market_data: true, dual_auth_approvals: true, audit_trail: true, role_management: true, developer_api: true, webhooks: true, sandbox_keys: true, integrations: true, executive_reports: true, ai_concierge: true } },
 ];
 
-export let billing: { planId: Plan['id']; cards: BillingInfo['cards'] } = {
+export const billing: { planId: Plan['id']; cards: BillingInfo['cards'] } = {
   planId: 'professional',
   cards: [
     { id: 'c1', brand: 'Visa', last4: '4242', exp: '12/2026', primary: true },

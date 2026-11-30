@@ -2,7 +2,7 @@
 // specContract.test.ts asserts with these; regen-spec-baseline.ts generates the
 // baseline with the same functions — one source of truth for "documented".
 
-import type { Express } from 'express-serve-static-core';
+import type { Express } from 'express';
 import { openApiSpec, adminOpenApiSpec } from '../openapi.js';
 
 export interface RouteHit { method: string; path: string }
@@ -58,6 +58,16 @@ export const ALLOWED_UNDOCUMENTED: { match: RegExp; reason: string }[] = [
   { match: /^GET \/api\/admin\/openapi\.json$/, reason: 'internal spec document' },
   { match: /^GET \/docs$/, reason: 'Scalar UI page (HTML, not an API resource)' },
   { match: /^(GET|POST|PUT|DELETE|PATCH) \/v1($|\/)/, reason: 'versioned rewrite of an /api route (normalized and checked as /api/…)' },
+  // Platform system settings — branding, app configuration, feature flags and
+  // provider test-connection probes are managed through the admin UI
+  // (Admin → Global Settings / Integrations), deliberately not API surface.
+  { match: /^(GET|PATCH) \/api\/admin\/global-settings$/, reason: 'platform system settings — admin-UI managed, intentionally undocumented' },
+  { match: /^POST \/api\/admin\/global-settings\/test\/(email|sms)$/, reason: 'settings test-connection probes — admin-UI managed, intentionally undocumented' },
+  { match: /^(GET|PATCH) \/api\/admin\/config$/, reason: 'system configuration + feature flags — admin-UI managed, intentionally undocumented' },
+  { match: /^PATCH \/api\/admin\/config\/flags\/\{id\}$/, reason: 'feature-flag toggle — admin-UI managed, intentionally undocumented' },
+  { match: /^(GET|PATCH) \/api\/admin\/settings$/, reason: 'platform sweep/maintenance settings — admin-UI managed, intentionally undocumented' },
+  { match: /^(PUT|DELETE) \/api\/admin\/integrations\/\{provider\}\/config$/, reason: 'provider credential storage — admin-UI managed, intentionally undocumented' },
+  { match: /^POST \/api\/admin\/integrations\/\{provider\}\/test$/, reason: 'provider connectivity probe — admin-UI managed, intentionally undocumented' },
 ];
 
 export function allowlisted(method: string, path: string): string | undefined {
