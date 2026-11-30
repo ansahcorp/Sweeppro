@@ -62,13 +62,13 @@ export default function SiteFooter() {
   };
 
   return (
-    <footer className="border-t border-border bg-raised/60 text-text dark:bg-surface">
-      <div className="mx-auto max-w-6xl px-6 py-14">
+    <footer className="site-footer border-t border-border">
+      <div className="relative mx-auto max-w-6xl px-6 py-16">
         {/* Newsletter band */}
         <div className="card mb-12 flex flex-col items-start justify-between gap-6 p-6 md:flex-row md:items-center">
           <div>
-            <h3 className="font-heading text-lg font-bold">The Treasury Brief</h3>
-            <p className="mt-1 text-sm text-muted">Monthly liquidity strategy, rate analysis, and product updates. No spam.</p>
+            <h3 className="font-heading text-xl font-extrabold tracking-tight">The Treasury Brief</h3>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">Monthly liquidity strategy, rate analysis, and product updates. No spam.</p>
           </div>
           {subscribed ? (
             <div className="inline-flex items-center gap-1.5 rounded-xl bg-accent/10 px-4 py-2.5 text-sm font-semibold text-accent"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /> Subscribed — see you in the next issue.</div>
@@ -85,9 +85,9 @@ export default function SiteFooter() {
           <div className="sm:col-span-2 lg:col-span-2">
             <Link to="/" className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-bold text-white">{brandInitial}</div>
-              <span className="font-bold tracking-tight">{brand.platformName}</span>
+              <span className="font-heading text-lg font-extrabold tracking-tight">{brand.platformName}</span>
             </Link>
-            <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted">
+            <p className="mt-3.5 max-w-xs text-[13px] leading-relaxed text-muted">
               Engine-powered liquidity management. Idle cash becomes earning assets overnight —
               returned with interest by morning.
             </p>
@@ -100,7 +100,7 @@ export default function SiteFooter() {
           ))}
         </div>
 
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 text-sm text-muted md:flex-row">
+        <div className="mt-14 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 text-xs text-muted md:flex-row">
           <div>© 2026 {brand.platformName} Inc. All rights reserved.</div>
           <div className="flex flex-wrap items-center gap-5">
             <Link to="/legal/terms" className="transition hover:text-text">Terms</Link>
@@ -170,7 +170,7 @@ function FooterLinks({ col, index }: { col: Column; index: number }) {
       open={open}
       onToggle={toggle}
       label={col.title}
-      triggerClassName="text-xs font-bold uppercase tracking-widest text-muted lg:cursor-default"
+      triggerClassName="text-[11px] font-bold uppercase tracking-[0.14em] text-muted lg:cursor-default"
       contentClassName="mt-4"
       chevronClassName="text-[10px] lg:hidden"
       // Desktop (≥lg) always shows every column, so the panel must ignore state.
@@ -178,7 +178,7 @@ function FooterLinks({ col, index }: { col: Column; index: number }) {
       <ul className="space-y-2.5">
         {col.links.map(l => (
           <li key={l.label}>
-            <Link to={l.to} className="text-sm text-muted transition hover:text-text">{l.label}</Link>
+            <Link to={l.to} className="text-[13px] leading-relaxed text-muted transition hover:text-text">{l.label}</Link>
           </li>
         ))}
       </ul>
