@@ -698,10 +698,15 @@ export const SWEEP_INTEREST_SHARE_TIERS = [
 
 /** Resolve the share percentage for a swept amount. Amounts below the lowest
  *  band floor resolve to that band's rate (the $100k product minimum is a
- *  platform setting, not enforced here). */
-export function sweepInterestSharePct(amount: number): number {
-  let pct: number = SWEEP_INTEREST_SHARE_TIERS[0].sharePct;
-  for (const t of SWEEP_INTEREST_SHARE_TIERS) if (amount >= t.minAmount) pct = t.sharePct;
+ *  platform setting, not enforced here). `tiers` defaults to the published
+ *  band table; the API passes the admin-configured bands from settings. */
+export function sweepInterestSharePct(
+  amount: number,
+  tiers: readonly { minAmount: number; sharePct: number }[] = SWEEP_INTEREST_SHARE_TIERS,
+): number {
+  const sorted = [...tiers].sort((a, b) => a.minAmount - b.minAmount);
+  let pct = sorted[0]?.sharePct ?? SWEEP_INTEREST_SHARE_TIERS[0].sharePct;
+  for (const t of sorted) if (amount >= t.minAmount) pct = t.sharePct;
   return pct;
 }
 
@@ -1315,6 +1320,11 @@ export interface PricingSettings {
   largeVolumeThreshold: number;
   largeVolumeFeePct: number;
   plans: PricingPlanConfig[];
+  /** Admin-editable sweep share bands: SweepPro's % of interest earned,
+   *  resolved by swept amount (ascending minAmount). Absent → the published
+   *  SWEEP_INTEREST_SHARE_TIERS defaults apply. New sweeps lock the resolved
+   *  share at placement; edits never re-rate existing sweeps. */
+  shareTiers?: { minAmount: number; sharePct: number }[];
 }
 
 export interface LegalSettings {

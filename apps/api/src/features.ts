@@ -12,10 +12,10 @@ import crypto from 'node:crypto';
 import {
   CashPositionSnapshot, ApprovalRequest, Beneficiary, FxQuote,
   RepoSettlementCalendar, RepoSettlementItem,
-  Goal, GoalProgress, sweepInterestSharePct,
+  Goal, GoalProgress,
 } from '@sweeppro/shared';
 import { prisma } from './prisma.js';
-import { db, sha, PLANS, brandName } from './store.js';
+import { db, sha, PLANS, brandName, sharePctForSweep } from './store.js';
 import { dailySeries, forecast, optimizeThreshold } from './forecast.js';
 import { repoTrades, repoPositionsFor, repoLedger } from './repoBroker.js';
 import { dispatchWebhook } from './webhooks.js';
@@ -878,7 +878,7 @@ export async function executeApprovedRequest(approval: ExecutableApproval): Prom
     const sweepTxId = `sw${Date.now()}`;
     const sweepTx = {
       id: sweepTxId, userId: requesterId, accountId, portfolioId: portfolio.id,
-      amount, interestAmount: interest, sharePct: sweepInterestSharePct(amount), status: 'swept_out' as const, sweptOutAt: now,
+      amount, interestAmount: interest, sharePct: sharePctForSweep(amount), status: 'swept_out' as const, sweptOutAt: now,
       hash: sha(`sweep:${amount}:${sweepTxId}`),
     };
     // Persist through the unified layer (MySQL + memory mirror in sync).
@@ -1305,6 +1305,13 @@ export async function sandboxKeyByHash(tokenHash: string): Promise<{ id: string;
 // ── API changelog ───────────────────────────────────────────────────────────
 
 export const API_CHANGELOG: { version: string; date: string; title: string; changes: { type: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed'; text: string }[] }[] = [
+  {
+    version: '2026-11.10', date: '2026-12-03', title: 'Admin-configurable pricing — plan names, sweep bands, interest shares',
+    changes: [
+      { type: 'added', text: 'Global Settings → Pricing now edits the revenue model itself: sweep share bands (min swept amount → % of interest) are admin-configurable rows, sanitized and sorted on save into globalSettings.pricing.shareTiers. Every placement and fee reader resolves through the live bands; band edits apply to new sweeps only — in-flight sweeps keep their locked sharePct. Plan names now propagate to live billing on save (previously only features/feePct did).' },
+      { type: 'changed', text: 'GET /api/admin/global-settings pricing section carries shareTiers?: { minAmount, sharePct }[]; PATCH /api/admin/global-settings accepts and sanitizes it (clamped 0–100%, sorted ascending, max 10 bands). Absent → published defaults (50%/40%/30% on $100k/$1M/$10M+).' },
+    ],
+  },
   {
     version: '2026-11.9', date: '2026-12-03', title: 'Revenue-share pricing — SweepPro takes a tiered share of sweep interest',
     changes: [

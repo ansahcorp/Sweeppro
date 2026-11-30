@@ -18,12 +18,11 @@
 // liquidity-bucket chart so the document is genuinely visual.
 
 import PDFDocument from 'pdfkit';
-import { db, globalSettings, brandName } from './store.js';
+import { db, globalSettings, brandName, sharePctForSweep } from './store.js';
 import { repoTrades, repoOrders } from './repoBroker.js';
 import { CONFIG } from './config.js';
 import { assertSafeOutboundUrl } from './ssrfGuard.js';
 import type { Plan } from '@sweeppro/shared';
-import { sweepInterestSharePct } from '@sweeppro/shared';
 
 // System version, surfaced in the report's system info footer.
 import { SETTLED_SWEEP_STATUSES } from './settlements.js';
@@ -131,7 +130,7 @@ function collectData(input: ReportWindowInput): ReportData {
   const settled = mine.filter(s => SETTLED_SWEEP_STATUSES.has(s.status));
   const settledVolume = settled.reduce((a, s) => a + s.amount, 0);
   const settledInterest = settled.reduce((a, s) => a + s.interestAmount, 0);
-  const fees = Math.round(settled.reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100, 0));
+  const fees = Math.round(settled.reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100, 0));
   const sharePct = settledInterest > 0 ? Math.round((fees / settledInterest) * 10000) / 100 : 0;
 
   const accounts = db.bankAccounts.filter(a => a.userId === userId);
@@ -658,7 +657,7 @@ function buildTextReport(input: ReportWindowInput, d: ReportData): string {
     const prevInterest = prevMine.reduce((a, s) => a + s.interestAmount, 0);
     const prevFees = Math.round(prevMine
       .filter(s => SETTLED_SWEEP_STATUSES.has(s.status))
-      .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100, 0));
+      .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100, 0));
 
     const wow = (cur: number, prev: number): string => {
       if (prev === 0) return cur > 0 ? 'n/a (no prior-week activity)' : 'flat (0)';
@@ -1492,7 +1491,7 @@ async function renderPdf(input: ReportWindowInput, d: ReportData, _text: string)
       const prevInterest = prevMine.reduce((a, s) => a + s.interestAmount, 0);
       const prevFees = Math.round(prevMine
         .filter(s => SETTLED_SWEEP_STATUSES.has(s.status))
-        .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100, 0));
+        .reduce((a, s) => a + s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100, 0));
       const wow = (cur: number, prev: number): string => {
         if (prev === 0) return cur > 0 ? 'n/a' : 'flat';
         const c = Math.round(((cur - prev) / prev) * 1000) / 10;

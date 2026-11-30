@@ -27,10 +27,9 @@
 //                         omitted) + range totals, one entry per day inclusive,
 //                         for charting.
 
-import { db } from './store.js';
+import { db, sharePctForSweep } from './store.js';
 import { repoTrades } from './repoBroker.js';
 import { fxMid, fxStatus } from './fx.js';
-import { sweepInterestSharePct } from '@sweeppro/shared';
 import type {
   DailySettlementReport, DailySettlementSummary, SettlementLineItem,
   SettlementRangeDay, SettlementRangeReport, SweepStatus,
@@ -48,7 +47,7 @@ const fin = (n: number, fallback = 0): number => (Number.isFinite(n) ? n : fallb
  *  the transaction at placement, with a band-table fallback for legacy rows
  *  that predate the sharePct column. */
 const sweepSharePct = (s: { amount: number; sharePct?: number }): number =>
-  s.sharePct ?? sweepInterestSharePct(s.amount);
+  s.sharePct ?? sharePctForSweep(s.amount);
 /** Repo trades placed by sweep rules carry sharePct; manual repo orders do
  *  not — the repo-trading product bears no sweep revenue share. */
 const repoSharePct = (tr: { sharePct?: number }): number => tr.sharePct ?? 0;

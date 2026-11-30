@@ -515,7 +515,7 @@ export const healthData: HealthData = {
 };
 
 // ---- Global settings (platform-wide configuration) ----
-import { GlobalSettings } from '@sweeppro/shared';
+import { GlobalSettings, SWEEP_INTEREST_SHARE_TIERS, sweepInterestSharePct } from '@sweeppro/shared';
 
 export const globalSettings: GlobalSettings = {
   branding: {
@@ -554,6 +554,7 @@ export const globalSettings: GlobalSettings = {
   },
   pricing: {
     currency: 'USD', billingDayOfMonth: 1, largeVolumeThreshold: 50_000_000, largeVolumeFeePct: 0.04,
+    shareTiers: SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t })),
     plans: [
       { id: 'core', name: 'Core', feePct: 0.15, minMonthlyFee: 0, features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links', 'Real-time monitoring', 'Email support'], featureFlags: { developer_api: false } },
       { id: 'professional', name: 'Professional', feePct: 0.10, minMonthlyFee: 0, features: ['Everything in Core', 'Multi-portfolio allocation', 'Predictive forecasting engine', 'Wallet operations', 'Priority support'], featureFlags: {} },
@@ -571,6 +572,22 @@ export const globalSettings: GlobalSettings = {
   },
   aiAdmin: { enabled: true },
 };
+
+/** Admin-configured sweep share bands (Global Settings → Pricing). Falls back
+ *  to the published SWEEP_INTEREST_SHARE_TIERS when settings predate the
+ *  field or an admin clears the list. */
+export function configuredShareTiers(): { minAmount: number; sharePct: number }[] {
+  const t = globalSettings.pricing?.shareTiers;
+  return Array.isArray(t) && t.length ? t : SWEEP_INTEREST_SHARE_TIERS.map(x => ({ ...x }));
+}
+
+/** Resolve SweepPro's interest share for a swept amount under the live
+ *  admin-configured bands. Every placement path (nightly engine, manual
+ *  sweep, approval execution) and every fee reader (billing, settlements,
+ *  reports, admin revenue) must go through this so edits apply consistently. */
+export function sharePctForSweep(amount: number): number {
+  return sweepInterestSharePct(amount, configuredShareTiers());
+}
 
 /** Live platform display name — Admin → Global Settings → Branding. Falls back
  *  to the product default so emails, PDFs, notifications and UI chrome all

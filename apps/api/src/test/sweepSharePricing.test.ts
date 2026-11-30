@@ -7,7 +7,7 @@ import request from 'supertest';
 import type { DailySettlementReport } from '@sweeppro/shared';
 import { sweepInterestSharePct } from '@sweeppro/shared';
 import { app } from '../index.js';
-import { db } from '../store.js';
+import { db, globalSettings, sharePctForSweep } from '../store.js';
 import { repoTrades } from '../repoBroker.js';
 
 let token = '';
@@ -29,6 +29,26 @@ describe('sweepInterestSharePct bands', () => {
     expect(sweepInterestSharePct(9_999_999)).toBe(40);
     expect(sweepInterestSharePct(10_000_000)).toBe(30);
     expect(sweepInterestSharePct(50_000_000)).toBe(30);
+  });
+
+  it('honors admin-configured bands via sharePctForSweep', () => {
+    const orig = globalSettings.pricing.shareTiers;
+    try {
+      globalSettings.pricing.shareTiers = [
+        { minAmount: 0, sharePct: 60 },
+        { minAmount: 1_000_000, sharePct: 25 },
+      ];
+      expect(sharePctForSweep(500_000)).toBe(60);
+      expect(sharePctForSweep(2_000_000)).toBe(25);
+      // Unsorted input still resolves deterministically (resolver sorts).
+      globalSettings.pricing.shareTiers = [
+        { minAmount: 1_000_000, sharePct: 25 },
+        { minAmount: 0, sharePct: 60 },
+      ];
+      expect(sharePctForSweep(2_000_000)).toBe(25);
+    } finally {
+      globalSettings.pricing.shareTiers = orig;
+    }
   });
 });
 
@@ -103,5 +123,24 @@ describe('settlement interest share', () => {
     const manualInt = body.items.find(i => i.type === 'repo_interest' && i.refs?.repoTradeId === `rt-manual-${stamp}`);
     expect(manualInt?.gross).toBe(150);
     expect(manualInt?.fees).toBe(0);
+  });
+
+  it('applies admin-configured bands to legacy sweeps but never overrides a locked share', async () => {
+    const orig = globalSettings.pricing.shareTiers;
+    try {
+      globalSettings.pricing.shareTiers = [{ minAmount: 0, sharePct: 10 }];
+      const res = await request(app).get(`/api/settlements/daily?date=${date}&limit=2000`).set(auth());
+      expect(res.status).toBe(200);
+      const body = res.body as DailySettlementReport;
+
+      // Legacy row (no locked sharePct) resolves through the live bands.
+      const legacyInt = body.items.find(i => i.type === 'sweep_interest' && i.refs?.sweepId === `sw-legacy-${stamp}`);
+      expect(legacyInt?.fees).toBe(r2(100 * 0.10));
+      // The locked 30% survives a band-table change.
+      const lockedInt = body.items.find(i => i.type === 'sweep_interest' && i.refs?.sweepId === `sw-lock-${stamp}`);
+      expect(lockedInt?.fees).toBe(r2(800 * 0.30));
+    } finally {
+      globalSettings.pricing.shareTiers = orig;
+    }
   });
 });

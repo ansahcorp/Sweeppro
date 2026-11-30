@@ -3,7 +3,7 @@
 // run multiple times. Wire into startup via startJobs().
 
 import cron from 'node-cron';
-import { db, sha, brandName } from './store.js';
+import { db, sha, brandName, sharePctForSweep } from './store.js';
 import { sendEmail, sendNotificationEmail } from './mailer.js';
 import { generateReport } from './reports.js';
 import { kvGet, kvSet } from './kv.js';
@@ -15,7 +15,6 @@ import { CONFIG } from './config.js';
 import { REPORT_TEMPLATES, resolveDeliveryTemplate } from './reportCatalog.js';
 import { mirrorSweepInsert, mirrorSweepUpdate, mirrorPortfolioPatch, mirrorAccountPatch, mirrorRulePatch } from './dataLayer.js';
 import { recordMoneyEvent } from './walletLedger.js';
-import { sweepInterestSharePct } from '@sweeppro/shared';
 import type { DeliverySettings, Plan, ReportDeliveryRecord } from '@sweeppro/shared';
 
 // ── Job event sink ────────────────────────────────────────────────────────────
@@ -212,7 +211,7 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         idempotencyKey: `sweep-${rule.id}-${isNow.toISOString()}-${repoPortfolioId}-${placed}`,
         // Lock the revenue share now — bookTrade carries it onto the trade and
         // every rollover leg inherits it.
-        sharePct: sweepInterestSharePct(amt),
+        sharePct: sharePctForSweep(amt),
       });
       if (error || ['failed', 'rejected', 'cancelled'].includes(order.status)) {
         console.log(`[jobs] Sweep repo placement refused: ${rule.id} → ${repoPortfolioId} (${error ?? order.rejectionReason ?? order.status})`);
@@ -240,7 +239,7 @@ export async function runNightlySweeps(now: Date = new Date()): Promise<void> {
         ruleId: rule.id,
         amount: amt,
         interestAmount,
-        sharePct: sweepInterestSharePct(amt),
+        sharePct: sharePctForSweep(amt),
         status: 'swept_out' as const,
         portfolioId,
         accountId: account.id,

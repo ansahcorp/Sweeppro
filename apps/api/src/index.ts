@@ -10,13 +10,12 @@ import {
   Role, User, WebhookInfo,
   type AccountSettings, type ActiveSession, type DeliverySettings, type PublicBranding, type ReportDeliveryRecord,
   type OnboardingRiskAnswers, type OnboardingScreening, type AuditEvent,
-  sweepInterestSharePct,
 } from '@sweeppro/shared';
 import {
   screenOnboardingSubjects, screeningRequiresEdd, hasSanctionsHit,
   type ScreenSubject,
 } from './amlScreening.js';
-import { db, passwords, sha, brandName, PLANS, billing, anomalies, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS } from './store.js';
+import { db, passwords, sha, brandName, PLANS, billing, anomalies, seedUserAudit, reconciliationExceptions, stagesFor, portfolioAnalytics, rateConfigs, vestingConfigs, riskLimits, managerClients, systemConfigData, roleDefs, PERMISSIONS, complianceData, healthData, globalSettings, featureFlags, NON_APPROVED_LIMITS, sharePctForSweep } from './store.js';
 import { bankAccountUpdate } from './bankAccounts.js';
 import { allowEmailSend } from './emailThrottle.js';
 import { canEditPortfolio } from './portfolioAccess.js';
@@ -1770,7 +1769,7 @@ app.post('/api/sweeps/manual', auth, requireVerifiedOrRestricted, withIdempotenc
     prisma.sweepTransaction.create({
       data: {
         id: txId, userId: req.userId!, accountId, portfolioId,
-        amount, interestAmount: interest, sharePct: sweepInterestSharePct(amount),
+        amount, interestAmount: interest, sharePct: sharePctForSweep(amount),
         status: 'swept_out', sweptOutAt: new Date(),
       },
     }),
@@ -3824,7 +3823,7 @@ async function billingInfo(userId: string): Promise<BillingInfo> {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const shareOf = (s: { amount: unknown; sharePct?: unknown }): number => {
     const locked = s.sharePct == null ? NaN : toAmt(s.sharePct);
-    return Number.isFinite(locked) ? locked : sweepInterestSharePct(toAmt(s.amount));
+    return Number.isFinite(locked) ? locked : sharePctForSweep(toAmt(s.amount));
   };
   const stmt = (s: (typeof monthTxs)[number]) => {
     const volume = toAmt(s.amount);
@@ -4927,7 +4926,7 @@ app.get('/api/admin/dashboard', auth, requireRole('admin'), (_req, res) => {
   // and locked sharePct as /api/billing — never a per-transaction or AUM fee).
   const settledSweeps = db.sweepTransactions.filter(s => SETTLED_SWEEP_STATUSES.has(s.status));
   const shareFee = (s: (typeof settledSweeps)[number]) =>
-    s.interestAmount * (s.sharePct ?? sweepInterestSharePct(s.amount)) / 100;
+    s.interestAmount * (s.sharePct ?? sharePctForSweep(s.amount)) / 100;
   const totalFees = Math.round(settledSweeps.reduce((a, s) => a + shareFee(s), 0));
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
   const thisMonth = Math.round(settledSweeps
@@ -5138,10 +5137,26 @@ app.patch('/api/admin/global-settings', auth, requireRole('admin'), (req: Reques
       plan.minMonthlyFee = Math.max(0, Math.round(Number(plan.minMonthlyFee) || 0));
       plan.features = Array.isArray(plan.features) ? plan.features.map(String).slice(0, 20) : [];
     }
+    // Share bands: clamp into range, drop malformed rows, sort ascending so the
+    // resolver's band walk is deterministic. Capped at 10 tiers.
+    if (body.pricing.shareTiers !== undefined) {
+      body.pricing.shareTiers = (Array.isArray(body.pricing.shareTiers) ? body.pricing.shareTiers : [])
+        .map((t: { minAmount?: unknown; sharePct?: unknown }) => ({
+          minAmount: Math.max(0, Number(t?.minAmount) || 0),
+          sharePct: Math.min(100, Math.max(0, Number(t?.sharePct) || 0)),
+        }))
+        .filter((t: { minAmount: number; sharePct: number }) => Number.isFinite(t.minAmount) && Number.isFinite(t.sharePct))
+        .sort((a: { minAmount: number }, b: { minAmount: number }) => a.minAmount - b.minAmount)
+        .slice(0, 10);
+      // The generic assign above already copied the raw array reference —
+      // point the live settings at the sanitized replacement.
+      globalSettings.pricing.shareTiers = body.pricing.shareTiers;
+    }
     applyPlanFeatureFlags(plans);
     for (const plan of plans) {
       const live = PLANS.find(p => p.id === plan.id);
       if (live) {
+        live.name = plan.name || live.name;
         live.feePct = plan.feePct;
         live.features = plan.features;
       }

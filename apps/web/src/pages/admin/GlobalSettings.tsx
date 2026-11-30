@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import type { GlobalSettings } from '@sweeppro/shared';
-import { PLAN_FEATURES } from '@sweeppro/shared';
+import { PLAN_FEATURES, SWEEP_INTEREST_SHARE_TIERS } from '@sweeppro/shared';
 import { api } from '../../api';
 import { Combobox } from '../../components/Combobox';
 import { Badge, PageHeader, Spinner } from '../../components/ui';
@@ -142,6 +142,12 @@ export default function GlobalSettingsPage() {
   const submit = (e: FormEvent) => { e.preventDefault(); setTestResult(null); save.mutate(section); };
   const set = <K extends Section>(key: K, patch: Partial<GlobalSettings[K]>) =>
     setForm(f => f ? { ...f, [key]: { ...f[key], ...patch } } : f);
+  // Effective share bands: persisted admin config, else the published defaults.
+  const shareTiers = form.pricing.shareTiers?.length
+    ? form.pricing.shareTiers
+    : SWEEP_INTEREST_SHARE_TIERS.map(t => ({ ...t }));
+  const setShareTiers = (tiers: { minAmount: number; sharePct: number }[]) =>
+    set('pricing', { shareTiers: tiers });
 
   return (
     <div>
@@ -597,7 +603,48 @@ export default function GlobalSettingsPage() {
             </div>
             <div className="rounded-[10px] border border-border bg-raised px-4 py-3 text-xs text-muted">
               <span className="font-semibold text-foreground">Revenue model: share of interest.</span>{' '}
-              SweepPro earns a share of the interest each sweep generates — 50% on $100k–$999k sweeps, 40% on $1M–$10M, 30% on $10M+. The share is locked when the sweep is placed and applies only to interest actually credited; principal is never charged. Plan tiers below control feature access, not pricing.
+              SweepPro earns a share of the interest each sweep generates, tiered by swept amount. The share is
+              locked when each sweep is placed and applies only to interest actually credited; principal is never
+              charged. Band edits apply to new sweeps only — in-flight sweeps keep their locked rate. Plan tiers
+              below control feature access, not pricing.
+            </div>
+            {/* Sweep share bands — each band editable independently */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="font-bold">Sweep share bands</div>
+                <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs"
+                  onClick={() => setShareTiers([...shareTiers, { minAmount: 0, sharePct: 50 }])}>
+                  + Add band
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                {shareTiers.map((t, i) => (
+                  <div key={i} className="contents">
+                    <div>
+                      <label className="label">Min sweep amount</label>
+                      <input className="input" type="number" min={0} step={10000} value={t.minAmount}
+                        onChange={e => setShareTiers(shareTiers.map((x, j) => j === i ? { ...x, minAmount: Number(e.target.value) } : x))} />
+                    </div>
+                    <div>
+                      <label className="label">Our share of interest (%)</label>
+                      <input className="input" type="number" min={0} max={100} step={1} value={t.sharePct}
+                        onChange={e => setShareTiers(shareTiers.map((x, j) => j === i ? { ...x, sharePct: Number(e.target.value) } : x))} />
+                    </div>
+                    <div className="flex items-end pb-1">
+                      <button type="button" className="btn-ghost !px-2 !py-1.5 text-xs text-red-500"
+                        disabled={shareTiers.length <= 1}
+                        title={shareTiers.length <= 1 ? 'At least one band is required' : 'Remove band'}
+                        onClick={() => setShareTiers(shareTiers.filter((_, j) => j !== i))}>
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-muted">
+                Bands resolve by swept amount, lowest matching threshold wins — e.g. min $100k @ 50%, min $1M @ 40%,
+                min $10M @ 30%. Sorted automatically on save.
+              </p>
             </div>
             <div className="space-y-4">
               <div className="font-bold">Plans (feature gating)</div>
@@ -642,7 +689,7 @@ export default function GlobalSettingsPage() {
                   </div>
                 </div>
               ))}
-              <p className="text-xs text-muted">Saving pricing propagates fee percentages and feature toggles to live billing immediately — disabled features are rejected server-side (HTTP 403 with code <code>PLAN_FEATURE_DISABLED</code>).</p>
+              <p className="text-xs text-muted">Saving pricing propagates plan names, share bands and feature toggles immediately — new sweeps lock the resolved share at placement, and disabled features are rejected server-side (HTTP 403 with code <code>PLAN_FEATURE_DISABLED</code>).</p>
             </div>
           </>
         )}
