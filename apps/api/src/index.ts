@@ -2828,7 +2828,8 @@ app.get('/api/ai/forecast', auth, requireFeature('predictive_forecasting'), asyn
   // Industry-standard horizons: 7d operational, 30d tactical, 90d ≈ 13-week
   // strategic (the horizon Kyriba/Trovata treasury suites default to).
   const days = Math.min(90, Math.max(7, parseInt(String(req.query.days)) || 30));
-  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
+  const since = new Date(Date.now() - 400 * 86_400_000);
+  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId!, sweptOutAt: { gte: since } }, orderBy: { sweptOutAt: 'asc' } });
   const mine = plain(rawTxs) as import('@sweeppro/shared').SweepTransaction[];
   const series = dailySeries(mine, 'amount');
   if (series.length < 5) return res.status(400).json({ error: 'Not enough transaction history to run the forecast engine' });
@@ -2874,7 +2875,8 @@ app.get('/api/ai/forecast', auth, requireFeature('predictive_forecasting'), asyn
 // per week, plus total row. JSON by default; ?format=csv streams the
 // account×week matrix as a downloadable CSV.
 app.get('/api/reports/cashflow-13w', auth, requireFeature('executive_reports'), async (req: Request, res) => {
-  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
+  const since = new Date(Date.now() - 120 * 86_400_000);
+  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId!, sweptOutAt: { gte: since } }, orderBy: { sweptOutAt: 'asc' } });
   const txs = plain(rawTxs) as import('@sweeppro/shared').SweepTransaction[];
   const accounts = db.bankAccounts.filter(a => a.userId === req.userId);
   if (txs.length === 0 || accounts.length === 0) {
@@ -2976,8 +2978,9 @@ app.get('/api/reports/cashflow-13w', auth, requireFeature('executive_reports'), 
 });
 
 app.get('/api/ai/recommendation', auth, async (req: Request, res) => {
+  const since400 = new Date(Date.now() - 400 * 86_400_000);
   const [rawTxs, rawRules, rawPortfolios] = await Promise.all([
-    prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } }),
+    prisma.sweepTransaction.findMany({ where: { userId: req.userId!, sweptOutAt: { gte: since400 } }, orderBy: { sweptOutAt: 'asc' } }),
     prisma.sweepRule.findMany({ where: { userId: req.userId!, active: true }, take: 1 }),
     prisma.portfolio.findMany({ orderBy: { targetApy: 'desc' } }),
   ]);
@@ -3003,7 +3006,8 @@ app.get('/api/ai/recommendation', auth, async (req: Request, res) => {
 });
 
 app.get('/api/ai/anomalies', auth, async (req: Request, res) => {
-  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
+  const since = new Date(Date.now() - 400 * 86_400_000);
+  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId!, sweptOutAt: { gte: since } }, orderBy: { sweptOutAt: 'asc' } });
   const mine = plain(rawTxs) as import('@sweeppro/shared').SweepTransaction[];
   const computed = detectAnomalies(mine);
   res.json(computed.length ? computed : anomalies);

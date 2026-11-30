@@ -234,6 +234,7 @@ model SweepTransaction {
   @@index([ruleId])
   @@index([status])
   @@index([sweptOutAt])
+  @@index([userId, sweptOutAt])
 }
 
 enum SweepStatus {
@@ -275,6 +276,7 @@ model MoneyInstruction {
   @@index([userId])
   @@index([status])
   @@index([accountId])
+  @@index([userId, status])
 }
 
 // ── Wallets ───────────────────────────────────────────────────────────────────

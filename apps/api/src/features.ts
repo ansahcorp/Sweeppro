@@ -143,7 +143,8 @@ featureRouter.get('/api/cash-position', authOf, requireFeature('cash_position'),
   let forecastOut: CashPositionSnapshot['forecast'] = [];
   let forecastAvailable = false;
   try {
-    const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId }, orderBy: { sweptOutAt: 'asc' } });
+    const since = new Date(Date.now() - 400 * 86_400_000);
+    const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId, sweptOutAt: { gte: since } }, orderBy: { sweptOutAt: 'asc' } });
     const series = dailySeries(plain(rawTxs) as never[], 'amount');
     if (series.length >= 5) {
       const f = forecast(series, 7);
@@ -370,7 +371,8 @@ featureRouter.post('/api/rules/preview', authOf, async (req: Aug, res: Response)
   const portfolios = db.portfolios as unknown as import('@sweeppro/shared').Portfolio[];
   const portfolio = portfolios.find(p => p.id === b.portfolioId) ?? portfolios[0];
   const apy = num(portfolio?.targetApy, 0.051);
-  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId! }, orderBy: { sweptOutAt: 'asc' } });
+  const since = new Date(Date.now() - 400 * 86_400_000);
+  const rawTxs = await prisma.sweepTransaction.findMany({ where: { userId: req.userId!, sweptOutAt: { gte: since } }, orderBy: { sweptOutAt: 'asc' } });
   const series = dailySeries(plain(rawTxs) as never[], 'amount');
   if (series.length < 5) {
     // Not enough history for the simulator — give a transparent static estimate
