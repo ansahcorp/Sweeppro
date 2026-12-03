@@ -1265,7 +1265,7 @@ export async function stripeWebhookHandler(req: Request, res: Response): Promise
   if (!parts.t || !parts.v1) { res.status(400).json({ error: 'Malformed signature' }); return; }
   const expected = crypto.createHmac('sha256', secret).update(`${parts.t}.${raw.toString('utf8')}`).digest('hex');
   const a = Buffer.from(expected); const b = Buffer.from(parts.v1);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { res.status(400).json({ error: 'Invalid signature' }); return; }
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { logger.warn({ ip: req.ip }, 'Stripe webhook signature verification failed'); res.status(400).json({ error: 'Invalid signature' }); return; }
 
   const event = JSON.parse(raw.toString('utf8')) as { id?: string; type: string; data: { object: Record<string, unknown> } };
   // Dedup on Stripe's event id (present on every delivery).

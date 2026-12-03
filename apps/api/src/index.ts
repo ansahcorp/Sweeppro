@@ -83,7 +83,7 @@ import {
   listReconciliationExceptions, transitionReconciliationException,
   wireReconciliationSink, EXCEPTION_TRANSITIONS,
 } from './reconciliation.js';
-import { smtpHealth, testEmailConfig, testSmsConfig, sendNotificationEmail, verifyMailer, resetMailerForTests } from './mailer.js';
+import { smtpHealth, testEmailConfig, testSmsConfig, sendEmail, sendNotificationEmail, authEmailHtml, verifyMailer, resetMailerForTests } from './mailer.js';
 import { dispatchWebhook, generateWebhookSecret, webhookDeliveries, pingWebhook, redeliverWebhook, WEBHOOK_ALLOW_PRIVATE_HOSTS, type WebhookRegistration } from './webhooks.js';
 import { assertSafeOutboundUrl, SsrfError } from './ssrfGuard.js';
 import { openApiSpec, adminOpenApiSpec } from './openapi.js';
@@ -170,6 +170,15 @@ Sentry.init({
 });
 
 const app = express();
+// Reverse-proxy awareness: rate limits, the IP allowlist and audit IPs all key
+// on req.ip. Behind a load balancer/proxy the socket IP is the proxy's, which
+// collapses every client into one bucket (and breaks the allowlist). Set
+// TRUST_PROXY to the number of trusted hops (usually 1) in production; leave
+// unset when the app is directly exposed so X-Forwarded-For can't be spoofed.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set('trust proxy', Number.isFinite(hops) && hops > 0 ? hops : 1);
+}
 // Security: restrictive CORS (no wildcard), hardened security headers
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:4173')
   .split(',').map(o => o.trim()).filter(Boolean);
@@ -269,6 +278,11 @@ app.use((req, res, next) => {
   next();
 });
 
+const BCRYPT_COST = 12;
+// Precomputed bcrypt hash used to equalize login timing for unknown accounts
+// (prevents user-enumeration via response latency). Generated once at boot so
+// it's guaranteed to be a valid bcrypt string compareSync can chew on.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), BCRYPT_COST);
 export const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 if (!process.env.JWT_SECRET) logger.warn('JWT_SECRET not set — using a random per-boot secret (sessions reset on restart)');
 
@@ -704,14 +718,24 @@ app.post('/api/auth/login', async (req, res) => {
   const dbUser = await findUserByEmail(email.toLowerCase());
   // Check lockout before any expensive bcrypt comparison
   if (dbUser && isAccountLocked(dbUser.id)) {
+    appendAudit('anonymous', 'auth.login.locked', 'user', dbUser.id, `Locked account login attempt for ${email}`);
     return res.status(423).json({ error: 'Account is temporarily locked due to too many failed login attempts. Please try again later.' });
   }
   if (!dbUser || !password || !dbUser.password || !bcrypt.compareSync(password, dbUser.password.hash)) {
-    if (dbUser) recordFailedAttempt(dbUser.id);
+    if (dbUser) {
+      recordFailedAttempt(dbUser.id);
+      appendAudit(dbUser.id, 'auth.login.failed', 'user', dbUser.id, `Failed password login for ${email} from ${ip}`);
+    } else {
+      // Unknown account — still run a bcrypt compare so response timing
+      // doesn't reveal whether the email is registered.
+      bcrypt.compareSync(password ?? 'x', DUMMY_PASSWORD_HASH);
+      appendAudit('anonymous', 'auth.login.failed', 'user', email.toLowerCase(), `Failed login for unknown account from ${ip}`);
+    }
     return res.status(401).json({ error: 'Invalid credentials' });
   }
   clearFailedAttempts(dbUser.id);
   if (dbUser.status === 'suspended') {
+    appendAudit(dbUser.id, 'auth.login.suspended', 'user', dbUser.id, `Suspended account login attempt from ${ip}`);
     return res.status(403).json({ error: 'Account is suspended — contact your administrator' });
   }
   // 'rejected' users may sign in: money-moving endpoints cap them at
@@ -725,6 +749,7 @@ app.post('/api/auth/login', async (req, res) => {
     return res.json({ requires2fa: true, challengeId });
   }
   const token = issueToken(user, req);
+  appendAudit(dbUser.id, 'auth.login', 'user', dbUser.id, `Password login from ${ip}`);
   res.json({ token, user } satisfies AuthResponse);
 });
 
@@ -767,6 +792,7 @@ app.post('/api/auth/2fa/verify', async (req, res) => {
   }
   if (!valid) {
     recordFailedAttempt(challenge.userId);
+    appendAudit(challenge.userId, 'auth.2fa.failed', 'user', challenge.userId, 'Invalid TOTP/backup code during login challenge');
     return res.status(401).json({ error: 'Invalid verification code' });
   }
   twoFactorChallenges.delete(challengeId);
@@ -775,6 +801,7 @@ app.post('/api/auth/2fa/verify', async (req, res) => {
   if (!dbUser2fa) return res.status(404).json({ error: 'Not found' });
   const user2fa: User = toUser(dbUser2fa);
   const token = issueToken(user2fa, req);
+  appendAudit(user2fa.id, 'auth.login', 'user', user2fa.id, 'Login completed after 2FA challenge');
   res.json({ token, user: user2fa } satisfies AuthResponse);
 });
 
@@ -838,14 +865,14 @@ app.post('/api/auth/register', async (req, res) => {
         role: 'user',
         organization: organization?.trim() || 'Personal',
         status: 'onboarding',
-        password: { create: { hash: bcrypt.hashSync(password, 10) } },
+        password: { create: { hash: bcrypt.hashSync(password, BCRYPT_COST) } },
       },
     });
   } catch {
     // Database unavailable — register into the in-memory store so onboarding still works
     const memUser: User = { id: `u${Date.now()}`, name: name.trim(), email: normalized, role: 'user', organization: organization?.trim() || 'Personal', createdAt: new Date().toISOString(), status: 'onboarding' };
     db.users.push(memUser);
-    passwords[normalized] = bcrypt.hashSync(password, 10);
+    passwords[normalized] = bcrypt.hashSync(password, BCRYPT_COST);
     dbUser = memUser;
   }
   // Every account owns an explicit plan row — entitlements read it. Best-effort:
@@ -875,8 +902,21 @@ app.post('/api/auth/forgot', async (req, res) => {
   const token = crypto.randomBytes(24).toString('hex');
   resetTokens.set(token, { userId: user.id, expires: Date.now() + 30 * 60_000 });
   notify(user.id, 'security', 'Password reset requested', 'A password reset link was sent to your email address.');
-  // Token delivered via email only — never in the HTTP response
-  res.json({ ok: true });
+  // Deliver the link by email only — never in the HTTP response (except the
+  // dev-mode demo token below, which is non-production only).
+  const base = process.env.APP_BASE_URL ?? process.env.WEB_PUBLIC_URL ?? 'http://localhost:5173';
+  const url = `${base}/reset/${token}`;
+  const r = await sendEmail({
+    to: user.email,
+    subject: `${brandName()} — Reset your password`,
+    text: `Reset your ${brandName()} password:\n${url}\n\nThe link expires in 30 minutes and can be used once. If you didn't request this, ignore this email.`,
+    html: authEmailHtml(`Reset your ${brandName()} password`, url, 'The link expires in 30 minutes and can be used once. If you didn\'t request this, ignore this email.'),
+  });
+  if (!r.ok) logger.error({ err: r.error }, 'password-reset delivery failed');
+  // Dev mode: SMTP isn't configured so the mailer only logs — surface the link
+  // so the flow stays testable. Never in production.
+  const demoResetToken = r.status === 'logged' && process.env.NODE_ENV !== 'production' ? token : undefined;
+  res.json({ ok: true, ...(demoResetToken ? { demoResetToken } : {}) });
 });
 
 app.post('/api/auth/reset', async (req, res) => {
@@ -896,13 +936,13 @@ app.post('/api/auth/reset', async (req, res) => {
   try {
     await prisma.passwordHash.upsert({
       where: { userId: entry.userId },
-      create: { userId: entry.userId, hash: bcrypt.hashSync(password, 10) },
-      update: { hash: bcrypt.hashSync(password, 10) },
+      create: { userId: entry.userId, hash: bcrypt.hashSync(password, BCRYPT_COST) },
+      update: { hash: bcrypt.hashSync(password, BCRYPT_COST) },
     });
   } catch {
     // Database unavailable — update the in-memory password store instead
     const u = await findUserById(entry.userId);
-    if (u) passwords[u.email] = bcrypt.hashSync(password, 10);
+    if (u) passwords[u.email] = bcrypt.hashSync(password, BCRYPT_COST);
   }
   resetTokens.delete(token);
   // A password reset must kill existing sessions — same revocation the
@@ -2075,7 +2115,10 @@ app.post('/api/partner/mystocks/webhook', async (req: Request, res) => {
   const raw = ((req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}))).toString('utf-8');
   const signature = req.headers['x-mystocks-signature'] as string | undefined;
   const result = handleMyStocksWebhookEvent(raw, signature);
-  if (!result.ok) return res.status(403).json({ error: 'Invalid signature' });
+  if (!result.ok) {
+    logger.warn({ ip: req.ip }, 'MyStocks webhook signature verification failed');
+    return res.status(403).json({ error: 'Invalid signature' });
+  }
   res.json({ received: true, action: result.action ?? null });
 });
 
@@ -4616,7 +4659,7 @@ app.post('/api/settings/account/password', auth, async (req: Request, res) => {
   }
   const pwErr = validatePassword(newPassword);
   if (pwErr) return res.status(400).json({ error: pwErr });
-  const newHash = bcrypt.hashSync(newPassword, 10);
+  const newHash = bcrypt.hashSync(newPassword, BCRYPT_COST);
   await prisma.passwordHash.upsert({
     where: { userId: dbUser.id },
     create: { userId: dbUser.id, hash: newHash },
@@ -5153,7 +5196,7 @@ app.post('/api/admin/users/:id/reset-password', auth, requireRole('admin'), (req
   const u = db.users.find(x => x.id === req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
   const temp = `Tmp-${crypto.randomBytes(6).toString('hex')}`;
-  passwords[u.email] = bcrypt.hashSync(temp, 10);
+  passwords[u.email] = bcrypt.hashSync(temp, BCRYPT_COST);
   appendAudit(req.userId!, 'user.password.reset', 'user', u.id);
   // Deliver temporary password via email only — never in the HTTP response
   sendNotificationEmail(u.email, 'Temporary password', `Your temporary password is: ${temp}\n\nPlease sign in and change it immediately.`).catch(() => {});
@@ -5181,7 +5224,7 @@ app.post('/api/admin/users/bulk', auth, requireRole('admin'), (req: Request, res
       organization: r.organization ?? '—', createdAt: new Date().toISOString(), status: 'active',
     };
     db.users.push(u);
-    passwords[u.email] = bcrypt.hashSync('demo1234', 10);
+    passwords[u.email] = bcrypt.hashSync('demo1234', BCRYPT_COST);
     created.push(u);
   }
   appendAudit(req.userId!, 'users.bulk.imported', 'user', `${created.length} created`);
@@ -5279,6 +5322,16 @@ app.patch('/api/admin/global-settings', auth, requireRole('admin'), (req: Reques
   for (const key of Object.keys(body) as (keyof GlobalSettings)[]) {
     if (key in globalSettings) {
       Object.assign(globalSettings[key] as object, body[key]);
+    }
+  }
+  // Branding URLs are served to every visitor (login hero, favicon, emails) —
+  // constrain them to https or raster data-URIs so a bad value can't become a
+  // javascript:/data:text/html payload in a consumer context.
+  const SAFE_ASSET_URL = /^(https:\/\/|data:image\/(png|jpe?g|webp|svg\+xml);base64,)/i;
+  for (const f of ['logoUrl', 'faviconUrl'] as const) {
+    const v = globalSettings.branding[f];
+    if (typeof v === 'string' && v && !SAFE_ASSET_URL.test(v)) {
+      globalSettings.branding[f] = '';
     }
   }
   // Pricing changes propagate to the live billing plans (incl. feature toggles)

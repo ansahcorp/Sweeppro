@@ -37,10 +37,11 @@ async function downloadPdf(r: GeneratedReport) {
 
 /** Open a print-friendly window rendering the report body. */
 function printReport(r: GeneratedReport) {
+  const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const body = esc(r.content);
   const w = window.open('', '_blank', 'width=900,height=1000');
   if (!w) return;
-  const esc = r.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  w.document.write(`<!doctype html><html><head><title>${brandName()} — ${r.name}</title>
+  w.document.write(`<!doctype html><html><head><title>${esc(brandName())} — ${esc(r.name)}</title>
 <style>
   body{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#111827;margin:40px auto;max-width:760px;line-height:1.55}
   h1{font-family:system-ui,sans-serif;font-size:20px;margin:0 0 4px}
@@ -48,9 +49,9 @@ function printReport(r: GeneratedReport) {
   pre{white-space:pre-wrap;margin:0}
   @media print{body{margin:16mm}}
 </style></head><body>
-<h1>${brandName()} — ${r.name}</h1>
-<div class="sub">${r.from} → ${r.to} · generated ${new Date(r.generatedAt).toUTCString()}</div>
-<pre>${esc}</pre>
+<h1>${esc(brandName())} — ${esc(r.name)}</h1>
+<div class="sub">${esc(r.from)} → ${esc(r.to)} · generated ${new Date(r.generatedAt).toUTCString()}</div>
+<pre>${body}</pre>
 <script>window.onload = () => setTimeout(() => window.print(), 150);</script>
 </body></html>`);
   w.document.close();
