@@ -35,20 +35,23 @@ const PORTALS: { icon: LucideIcon; title: string; desc: string }[] = [
 
 const PLANS = [
   {
-    id: 'core', name: 'Core', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
+    id: 'core', name: 'Core',
+    note: 'share tiered by sweep size · locked at placement',
     features: ['Unlimited sweep rules', 'Overnight money-market portfolios', 'Bank links via Plaid, Salt Edge & Mono', 'Real-time monitoring', 'Email support'],
-    cta: 'Start free', min: 'Sweeps from $100k · share locked at placement',
+    cta: 'Start free', min: 'From $100k',
   },
   {
-    id: 'professional', name: 'Professional', fee: '50–30%', feeNote: 'of interest earned · tiered by sweep size',
+    id: 'professional', name: 'Professional',
+    note: 'share tiered by sweep size · locked at placement',
     features: ['Everything in Core', 'Multi-portfolio allocation (bonds & credit)', 'Predictive forecasting engine', 'Threshold optimizer & anomaly detection', 'Wallet operations (send, convert, escrow)', 'Priority support'],
-    cta: 'Most popular', min: 'Sweeps from $100k · share locked at placement',
+    cta: 'Start free', min: 'From $100k',
     featured: true,
   },
   {
-    id: 'enterprise', name: 'Enterprise', fee: 'Custom', feeNote: 'share floors below 30% on mandate',
+    id: 'enterprise', name: 'Enterprise',
+    note: 'custom share floors on mandate',
     features: ['Everything in Professional', 'Custom portfolio mandates', 'Dedicated liquidity manager', 'API access & webhooks', 'SLA guarantee & white-glove onboarding'],
-    cta: 'Talk to sales', min: 'Custom share floors available',
+    cta: 'Talk to sales', min: 'Custom terms',
   },
 ];
 
@@ -83,16 +86,19 @@ export default function Landing() {
     const t = planPricing(id)?.shareTiers;
     return Array.isArray(t) && t.length ? t : DEFAULT_BANDS;
   };
-  const feeRangeFor = (id: string) => {
-    const pcts = bandsFor(id).map(b => b.sharePct);
-    return pcts.length ? `${Math.max(...pcts)}–${Math.min(...pcts)}%` : null;
+  // What the user keeps = 100% − our share band. Collapses to a single number
+  // when a plan has one flat band (no more "50–50%" artefacts).
+  const keepRangeFor = (id: string): string | null => {
+    const keeps = bandsFor(id).map(b => 100 - b.sharePct);
+    if (!keeps.length) return null;
+    const lo = Math.min(...keeps), hi = Math.max(...keeps);
+    return lo === hi ? `${lo}%` : `${lo}–${hi}%`;
   };
   // Admin-configured sweep size window (GET /api/public/pricing → sweepRange).
   const rangeLabelFor = (id: string, fallback: string) => {
     const r = planPricing(id)?.sweepRange;
     if (!r) return fallback;
-    const span = r.max ? `${fmtBand(r.min)} – ${fmtBand(r.max)}` : `${fmtBand(r.min)}+`;
-    return `Sweeps ${span} · share locked at placement`;
+    return r.max ? `${fmtBand(r.min)} – ${fmtBand(r.max)}` : `${fmtBand(r.min)}+`;
   };
   useHashScroll();
   useDocumentMeta('SweepPro — Engine-Powered Overnight Liquidity Management', 'Turn idle corporate cash into earning assets automatically. Overnight sweeps into high-yield portfolios, AI forecasting engines, and bank-grade compliance. Fees from 0.06% per sweep.', '/');
@@ -213,28 +219,42 @@ export default function Landing() {
             {PLANS.map((p, i) => {
               const live = planPricing(p.id);
               const bands = bandsFor(p.id);
-              const fee = p.fee === 'Custom' ? 'Custom' : (feeRangeFor(p.id) ?? p.fee);
+              const keep = p.id === 'enterprise' ? null : keepRangeFor(p.id);
+              // Enterprise hides the tier table unless the admin explicitly
+              // configured bands for it — defaults would contradict "Custom".
+              const showBands = p.id !== 'enterprise'
+                || (Array.isArray(live?.shareTiers) && live.shareTiers.length > 0);
               return (
-              <Reveal key={p.id} variant="scale-in" delay={i * 130} className={`card p-6 transition hover:border-accent/40 ${p.featured ? 'border-accent/50 ring-1 ring-accent/20' : ''}`}>
-                {p.featured && (
-                  <div className="mb-3 inline-flex rounded-full bg-accent/10 px-3 py-1 text-xs font-bold text-accent">Most popular</div>
-                )}
-                <h3 className="text-[13px] font-semibold text-brandink">{live?.name ?? p.name}</h3>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">{fee}</span>
+              <Reveal key={p.id} variant="scale-in" delay={i * 130} className={`card flex flex-col p-6 transition hover:border-accent/40 ${p.featured ? 'border-accent/50 ring-1 ring-accent/20' : ''}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="text-[13px] font-semibold text-brandink">{live?.name ?? p.name}</h3>
+                  {p.featured && (
+                    <span className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-[11px] font-bold text-accent">Most popular</span>
+                  )}
                 </div>
-                <div className="text-sm text-muted">{p.feeNote}</div>
-                <div className="text-xs text-muted">{rangeLabelFor(p.id, p.min)}</div>
+                <div className="mt-3 flex items-baseline gap-1.5">
+                  {keep ? (
+                    <>
+                      <span className="text-[22px] font-bold tracking-[-0.01em] tabular-nums text-brandink">Keep {keep}</span>
+                      <span className="text-sm text-muted">of interest earned</span>
+                    </>
+                  ) : (
+                    <span className="text-[22px] font-bold tracking-[-0.01em] text-brandink">Custom share</span>
+                  )}
+                </div>
+                <div className="mt-1 text-sm text-muted">{p.note}</div>
                 {/* This plan's interest-share bands — admin-configured, locked at placement */}
+                {showBands && (
                 <div className="mt-4 space-y-1.5 rounded-[10px] border border-border bg-raised/60 px-3 py-2.5">
                   {bands.map((b, bi) => (
                     <div key={bi} className="flex items-center justify-between text-xs">
                       <span className="text-muted">Sweeps ≥ {fmtBand(b.minAmount)}</span>
-                      <span className="font-bold tabular-nums text-accent">{b.sharePct}% <span className="font-normal text-muted">our take</span></span>
+                      <span className="font-bold tabular-nums text-accent">you keep {100 - b.sharePct}%</span>
                     </div>
                   ))}
                 </div>
-                <ul className="mt-5 space-y-2.5 text-sm">
+                )}
+                <ul className="mt-5 flex-1 space-y-2.5 text-sm">
                   {p.features.map(f => (
                     <li key={f} className="flex items-start gap-2">
                       <span className="mt-0.5 shrink-0 text-accent"><Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /></span>
@@ -242,7 +262,12 @@ export default function Landing() {
                     </li>
                   ))}
                 </ul>
-                <Link to="/login" className={`mt-6 w-full ${p.featured ? 'btn-primary' : 'btn-ghost'}`}>{p.cta}</Link>
+                <div className="mt-6 space-y-3">
+                  <span className="inline-flex w-fit items-center rounded-full border border-border bg-raised/70 px-3 py-1 text-[11px] font-semibold text-muted">
+                    {p.id === 'enterprise' ? rangeLabelFor(p.id, p.min) : `Sweeps ${rangeLabelFor(p.id, p.min)}`}
+                  </span>
+                  <Link to="/login" className={`w-full ${p.featured ? 'btn-primary' : 'btn-ghost'}`}>{p.cta}</Link>
+                </div>
               </Reveal>
               );
             })}
